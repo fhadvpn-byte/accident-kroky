@@ -6850,6 +6850,7 @@ def _render_department_login_gate() -> None:
     st.markdown(
         """
         <style>
+        /* بوابة الدخول فقط: إخفاء القائمة أثناء شاشة PIN */
         [data-testid="stSidebar"] { display: none !important; }
         .bayyinah-login-wrap {
             max-width: 460px; margin: 4vh auto 0 auto; text-align: center;
@@ -7222,7 +7223,6 @@ def render_device_bootstrap():
         'img[src*="avatars.githubusercontent.com"],',
         '[data-testid="manage-app-button"],',
         '[data-testid="stToolbar"],',
-        'header[data-testid="stHeader"],',
         'footer',
         '{',
         '  display: none !important;',
@@ -7289,6 +7289,110 @@ def render_device_bootstrap():
 
 
 render_device_bootstrap()
+
+# قائمة جانبية يمنى موحّدة (كمبيوتر + جوال) — البلوك الوحيد للقائمة/الهيدر/زر الطي
+st.markdown("""
+<style id="bayyinah-rtl-sidebar-unified">
+/* إخفاء شريط أدوات ستريملت العلوي فقط مع إبقاء حاوية زر القائمة شغالة */
+[data-testid="stToolbar"],
+[data-testid="stDecoration"],
+#MainMenu {
+  display: none !important;
+}
+header[data-testid="stHeader"] {
+  background: transparent !important;
+  box-shadow: none !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+  pointer-events: none !important;
+}
+/* إلغاء الخط العمودي القاطع للشاشة (مقبض التحجيم) نهائياً */
+[data-testid="stSidebarResizeHandle"],
+section[data-testid="stSidebar"] div[style*="col-resize"] {
+  display: none !important;
+  width: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+/* عند إغلاق القائمة: إخفاؤها كلياً من الشاشة بدون إزاحة الصفحة أو ترك شريط تمرير */
+section[data-testid="stSidebar"][aria-expanded="false"] {
+  display: none !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+}
+/* عند فتح القائمة: درج أيمن ثابت وأنيق للكمبيوتر والجوال دون دفع الصفحة خارج الشاشة */
+section[data-testid="stSidebar"][aria-expanded="true"] {
+  display: block !important;
+  position: fixed !important;
+  top: 0 !important;
+  right: 0 !important;
+  left: auto !important;
+  width: 320px !important;
+  min-width: 320px !important;
+  max-width: 86vw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  margin: 0 !important;
+  transform: none !important;
+  z-index: 999990 !important;
+  overflow-y: auto !important;
+  border-left: 1px solid rgba(56, 189, 248, 0.45) !important;
+  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.55) !important;
+}
+/* تأكيد بقاء محتوى الصفحة الرئيسي بعرض الشاشة الكامل 100% دون انزياح */
+[data-testid="stAppViewContainer"],
+[data-testid="stMain"] {
+  margin-right: 0 !important;
+  margin-left: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+}
+/* تثبيت زر فتح القائمة الرسمي في أعلى اليمين بحجم واضح للماوس واللمس في الجوال */
+[data-testid="stSidebarCollapsedControl"],
+[data-testid="collapsedControl"] {
+  display: flex !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  position: fixed !important;
+  top: 12px !important;
+  right: 12px !important;
+  left: auto !important;
+  z-index: 999999 !important;
+  pointer-events: auto !important;
+}
+[data-testid="stExpandSidebarButton"],
+[data-testid="stSidebarCollapsedControl"] button,
+[data-testid="collapsedControl"] button {
+  pointer-events: auto !important;
+  visibility: visible !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+  background: linear-gradient(135deg, #0284c7, #0369a1) !important;
+  color: #ffffff !important;
+  border: 1px solid #38bdf8 !important;
+  border-radius: 10px !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35) !important;
+}
+/* إظهار زر الإغلاق داخل رأس القائمة المفتوحة بوضوح للكمبيوتر والجوال */
+[data-testid="stSidebarHeader"],
+[data-testid="stSidebarCollapseButton"],
+[data-testid="stSidebarCollapseButton"] button {
+  display: flex !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+</style>
+""", unsafe_allow_html=True)
+
 # تنسيق واجهة البرنامج باللون الأخضر الرسمي
 st.markdown("""
 <style>
@@ -7299,14 +7403,9 @@ st.markdown("""
         text-align: right;
     }
     .stApp,
-    [data-testid="stAppViewContainer"],
-    section[data-testid="stSidebar"],
-    [data-testid="stSidebarContent"] {
+    [data-testid="stAppViewContainer"] {
         background: #0a192f !important;
         color: #e2eafc;
-    }
-    section[data-testid="stSidebar"] {
-        display: flex !important;
     }
     [data-testid="stLogo"],
     [data-testid="stLogoSpacer"] {
@@ -7319,9 +7418,6 @@ st.markdown("""
     .main .block-container {
         max-width: 100% !important;
         width: 100% !important;
-    }
-    [data-testid="stHeader"] {
-        background: #0a192f !important;
     }
     h1, h2, h3,
     [data-testid="stHeading"],
@@ -7810,29 +7906,6 @@ st.markdown("""
         border-radius: 14px;
         border: 1px solid rgba(0, 242, 254, 0.35) !important;
     }
-    [data-testid="collapsedControl"],
-    [data-testid="stSidebarCollapsedControl"],
-    [data-testid="stExpandSidebarButton"],
-    [data-testid="stSidebarCollapseButton"] button,
-    [data-testid="stSidebarHeader"] button,
-    button[kind="headerNoPadding"] {
-        background-color: rgba(0, 229, 255, 0.18) !important;
-        border: 2px solid #00e5ff !important;
-        border-radius: 10px !important;
-        box-shadow: 0 0 15px #00e5ff, 0 0 25px rgba(0, 229, 255, 0.6), inset 0 0 8px rgba(0, 229, 255, 0.45) !important;
-        z-index: 999999 !important;
-    }
-    [data-testid="collapsedControl"] svg,
-    [data-testid="stSidebarCollapsedControl"] svg,
-    [data-testid="stExpandSidebarButton"] svg,
-    [data-testid="stSidebarCollapseButton"] button svg,
-    [data-testid="stSidebarHeader"] button svg,
-    button[kind="headerNoPadding"] svg {
-        fill: #00e5ff !important;
-        stroke: #00e5ff !important;
-        width: 24px !important;
-        height: 24px !important;
-    }
     @media screen and (max-width: 768px) {
         html, body,
         [data-testid="stAppViewContainer"],
@@ -7855,24 +7928,6 @@ st.markdown("""
             padding-right: 0.5rem !important;
             padding-top: 2rem !important;
         }
-        [data-testid="stSidebar"][aria-expanded="false"],
-        [data-testid="stSidebar"][data-collapsed="true"] {
-            width: 0 !important;
-            min-width: 0 !important;
-            max-width: 0 !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            border: none !important;
-            box-shadow: none !important;
-            transform: none !important;
-            overflow: hidden !important;
-        }
-        [data-testid="stSidebar"][data-collapsed="true"] [data-testid="stSidebarResizeHandle"] {
-            display: none !important;
-            width: 0 !important;
-            background: none !important;
-            box-shadow: none !important;
-        }
         iframe {
             width: 100% !important;
             max-width: 100% !important;
@@ -7886,31 +7941,9 @@ st.markdown("""
         h2 { font-size: 1.1rem !important; }
         h3 { font-size: 1rem !important; }
     }
-    @media print {
-        @page { size: A4 portrait; margin: 7mm 8mm; }
-        section[data-testid="stSidebar"],
-        [data-testid="stSidebar"],
-        [data-testid="stSidebarContent"],
-        [data-testid="stSidebarHeader"],
-        [data-testid="stSidebarCollapsedControl"],
-        [data-testid="collapsedControl"],
-        [data-testid="stHeader"],
-        [data-testid="stToolbar"],
-        [data-testid="stDecoration"],
-        [data-testid="stStatusWidget"],
-        .stButton, .stDownloadButton, button {
-            display: none !important;
-        }
-        .main .block-container {
-            max-width: 210mm !important;
-            width: 210mm !important;
-            padding: 0 !important;
-            margin: 0 !important;
-        }
-    }
+    /* طباعة A4 محصورة داخل HTML التقرير المستقل — ليست في واجهة Streamlit */
     .officer-role-card { background: rgba(8, 25, 48, 0.75); border: 1px solid rgba(56, 189, 248, 0.35); border-right: 3.5px solid #38bdf8; border-radius: 10px; padding: 8px 10px 4px 10px; margin: 10px 0 6px 0; }
     .officer-role-title { font-size: 13px; font-weight: 800; color: #7dd3fc; margin-bottom: 4px; }
-    section[data-testid="stSidebar"] > div:first-child { padding-bottom: 85px !important; }
     div[data-testid="stPopover"] > button p { font-size: 13px !important; white-space: nowrap !important; overflow: visible !important; }
     .st-key-officer_role_direct,
     .st-key-officer_role_supervisor,
@@ -11967,11 +12000,7 @@ def build_full_a4_report_html():
                 width: 100% !important; max-width: 100% !important;
                 min-width: 0 !important;
             }}
-            button, .no-print, .stButton, .stDownloadButton,
-            section[data-testid="stSidebar"], [data-testid="stSidebar"],
-            [data-testid="stSidebarContent"], [data-testid="stSidebarHeader"],
-            [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"],
-            [data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"] {{
+            button, .no-print, .stButton, .stDownloadButton {{
                 display: none !important;
             }}
             .report-viewport, .report-sheet {{
@@ -12742,25 +12771,6 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
     st.subheader("📄 معاينة حية للتقرير قبل الطباعة")
     st.components.v1.html(full_report_html, height=1200, scrolling=True)
 inject_tab_completion_badges(_report_tab_done_flags())
-st.markdown("""
-<style>
-@media screen and (max-width: 768px) {
-  html body section.stSidebar[data-testid="stSidebar"][data-collapsed="true"],
-  html body section[data-testid="stSidebar"][aria-expanded="false"] {
-    width: 0 !important;
-    min-width: 0 !important;
-    max-width: 0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    border: none !important;
-    box-shadow: none !important;
-    transform: none !important;
-    overflow: hidden !important;
-  }
-}
-
-</style>
-""", unsafe_allow_html=True)
 with header_slot:
     render_compact_command_header(
         on_save_callback=_quick_save_from_header,
