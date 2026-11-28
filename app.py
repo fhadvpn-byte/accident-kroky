@@ -1410,9 +1410,12 @@ PAGE1_STATIC_KEYS = {
     "p1_parties_records": _blank_parties(),
     "p1_vehicles_records": _blank_vehicles(),
 }
+DELETED_VEHICLE_LABELS_KEY = "deleted_vehicle_party_labels"
+_VEHICLE_CORE_FIELDS = ("نوع المركبة", "رقم اللوحة", "الرقم التسلسلي")
 PAGE1_EXTRA_SYNC_KEYS = (
     "p1_acc_type_choice",
     "p1_acc_weather_choice",
+    DELETED_VEHICLE_LABELS_KEY,
 )
 _PARTY_LABELS = {
     1: "الطرف الأول",
@@ -1486,7 +1489,7 @@ QUALIFICATION_OPTIONS = [
 HEALTH_OPTIONS = ["", "سليم", "مصاب", "متوفي", "غير معروف"]
 VEHICLE_REG_OPTIONS = ["", "خصوصي", "نقل خاص", "نقل عام", "دراجة آلية", "غير معروف", "لا ينطبق"]
 VEHICLE_INS_OPTIONS = ["", "ساري", "مؤمنة", "غير مؤمنة", "غير معروف", "لا ينطبق"]
-NON_DRIVER_ROLES = {"راكب", "مشاة", "غير سائق"}
+NON_DRIVER_ROLES = {"راكب", "مرافق", "مشاة", "غير سائق"}
 FLEEING_UNKNOWN_NAME = "لاذ بالفرار من موقع الحادث"
 FLEEING_UNKNOWN_VEHICLE_TYPE = "غير معروف (مركبة هاربة)"
 FLEEING_DAMAGE_TEXT = "غير معروفة لفرار المركبة من موقع الحادث"
@@ -1522,7 +1525,7 @@ def _is_non_driver_role(role) -> bool:
     if text in NON_DRIVER_ROLES:
         return True
     lowered = text.replace("أ", "ا")
-    if "راكب" in text or "مشاة" in text or "عابر" in text:
+    if "راكب" in text or "مرافق" in text or "مشاة" in text or "عابر" in text:
         return True
     if "غير سائق" in text or "غير سائق" in lowered:
         return True
@@ -1536,6 +1539,66 @@ def _is_pedestrian_party(party) -> bool:
         return False
     role = _clean_party_text(party.get("المشاركة"))
     return ("مشاة" in role) or ("عابر" in role)
+
+
+def _is_blank_vehicle_row(veh) -> bool:
+    """صف مركبة بلا بيانات أساسية (يتجاهل افتراضات الترخيص/التأمين مثل خصوصي/ساري)."""
+    if not isinstance(veh, dict):
+        return True
+    return not any(_clean_party_text(veh.get(key)) for key in _VEHICLE_CORE_FIELDS)
+
+
+def _get_deleted_vehicle_labels() -> set[str]:
+    raw = st.session_state.get(DELETED_VEHICLE_LABELS_KEY) or []
+    if isinstance(raw, set):
+        raw = list(raw)
+    if not isinstance(raw, (list, tuple)):
+        return set()
+    return {_clean_party_text(item) for item in raw if _clean_party_text(item)}
+
+
+def _set_deleted_vehicle_labels(labels) -> None:
+    cleaned = sorted({_clean_party_text(item) for item in (labels or []) if _clean_party_text(item)})
+    st.session_state[DELETED_VEHICLE_LABELS_KEY] = cleaned
+
+
+def _prune_deleted_vehicle_labels(parties) -> set[str]:
+    """أبقِ الحذف اليدوي لسائقيْن فقط؛ إن صار الطرف راكباً/مشاة أزل الحذف ليُعاد الصف عند عودته سائقاً."""
+    deleted = _get_deleted_vehicle_labels()
+    if not deleted:
+        return set()
+    keep: set[str] = set()
+    for label in deleted:
+        party = _party_by_label(parties, label)
+        if not party:
+            continue
+        if _is_non_driver_role(party.get("المشاركة")):
+            # لم يعد سائقاً — امسح علامة الحذف ليُولَّد صف مركبة عند عودته سائقاً
+            continue
+        keep.add(label)
+    if keep != deleted:
+        _set_deleted_vehicle_labels(keep)
+    return keep
+
+
+def _mark_missing_driver_vehicles_as_deleted(parties, vehicle_rows) -> set[str]:
+    """عند اعتماد الجدول: أي سائق بلا صف مركبة يُعدّ حذفاً يدوياً دائماً."""
+    deleted = _prune_deleted_vehicle_labels(parties)
+    present = {
+        _clean_party_text(veh.get("الطرف"))
+        for veh in (vehicle_rows or [])
+        if isinstance(veh, dict) and _clean_party_text(veh.get("الطرف"))
+    }
+    for party in parties or []:
+        if not isinstance(party, dict):
+            continue
+        label = _clean_party_text(party.get("الطرف"))
+        if not label or _is_non_driver_role(party.get("المشاركة")):
+            continue
+        if label not in present:
+            deleted.add(label)
+    _set_deleted_vehicle_labels(deleted)
+    return deleted
 
 
 def _is_fleeing_unknown_party(party) -> bool:
@@ -1566,6 +1629,19 @@ def _pedestrian_party_labels(parties) -> set[str]:
     return labels
 
 
+def _non_vehicle_party_labels(parties) -> set[str]:
+    """أطراف بلا مركبة في الجدول/التقرير: مشاة وركاب ومرافقون وغير السائقين."""
+    labels = set()
+    for party in parties or []:
+        if not isinstance(party, dict):
+            continue
+        if _is_non_driver_role(party.get("المشاركة")):
+            label = _clean_party_text(party.get("الطرف"))
+            if label:
+                labels.add(label)
+    return labels
+
+
 def _party_by_label(parties, label: str):
     wanted = _clean_party_text(label)
     for party in parties or []:
@@ -1577,14 +1653,14 @@ def _party_by_label(parties, label: str):
 
 
 def _deliverable_vehicle_parties(parties, vehicles=None) -> list:
-    """أطراف لديهم مركبة قابلة للتسليم (ليسوا مشاة ولا هاربين مجهولين)."""
+    """أطراف لديهم مركبة قابلة للتسليم (ليسوا مشاة/ركاباً ولا هاربين مجهولين)."""
     out = []
-    ped = _pedestrian_party_labels(parties)
+    excluded = _non_vehicle_party_labels(parties)
     for party in parties or []:
         if not isinstance(party, dict):
             continue
         label = _clean_party_text(party.get("الطرف"))
-        if not label or label in ped:
+        if not label or label in excluded:
             continue
         if _is_fleeing_unknown_party(party):
             continue
@@ -1862,35 +1938,42 @@ def _blank_vehicle_row_for_label(label: str) -> dict:
 
 
 def _vehicles_excluding_pedestrians(parties, vehicles) -> list:
-    """استبعاد صفوف مركبات أطراف المشاة من الجدول والتقرير."""
-    ped = _pedestrian_party_labels(parties)
+    """استبعاد صفوف مركبات المشاة/الركاب/المرافقين والصفوف الفارغة من الجدول والتقرير."""
+    excluded = _non_vehicle_party_labels(parties)
     out = []
     for veh in vehicles or []:
         if not isinstance(veh, dict):
             continue
         label = _clean_party_text(veh.get("الطرف"))
-        if label and label in ped:
+        if label and label in excluded:
+            continue
+        if _is_blank_vehicle_row(veh):
             continue
         out.append(dict(veh))
     return out
 
 
-def _align_vehicles_to_non_pedestrian_parties(parties, vehicles) -> list:
-    """ابنِ صفوف المركبات للأطراف غير المشاة فقط مع الحفاظ على البيانات القائمة."""
-    ped = _pedestrian_party_labels(parties)
+def _align_vehicles_to_non_pedestrian_parties(parties, vehicles, *, respect_deletions: bool = True) -> list:
+    """ابنِ صفوف المركبات للسائقين فقط (استبعاد مشاة/راكب/مرافق) مع احترام الحذف اليدوي."""
+    excluded = _non_vehicle_party_labels(parties)
+    deleted = _prune_deleted_vehicle_labels(parties) if respect_deletions else set()
     by_label = {}
     for veh in vehicles or []:
         if not isinstance(veh, dict):
             continue
         label = _clean_party_text(veh.get("الطرف"))
-        if label:
-            by_label[label] = dict(veh)
+        if not label or label in excluded:
+            continue
+        by_label[label] = dict(veh)
     aligned = []
     for party in parties or []:
         if not isinstance(party, dict):
             continue
         label = _clean_party_text(party.get("الطرف"))
-        if not label or label in ped:
+        if not label or label in excluded:
+            continue
+        # صف حُذف يدوياً وهو لا يزال سائقاً: لا تُعد توليده تلقائياً
+        if respect_deletions and label in deleted:
             continue
         if label in by_label:
             row = dict(by_label[label])
@@ -1899,6 +1982,12 @@ def _align_vehicles_to_non_pedestrian_parties(parties, vehicles) -> list:
         else:
             aligned.append(_blank_vehicle_row_for_label(label))
     return aligned
+
+
+def _filter_report_vehicle_records(parties, vehicles) -> list:
+    """سجلات مركبات التقرير: سائقون فقط + صفوف ذات بيانات أساسية غير فارغة."""
+    aligned = _align_vehicles_to_non_pedestrian_parties(parties, vehicles, respect_deletions=True)
+    return [row for row in aligned if not _is_blank_vehicle_row(row)]
 
 
 def _apply_fleeing_unknown_fill(party_index: int = 1) -> None:
@@ -3206,28 +3295,30 @@ def build_accident_results_text() -> str:
         elif health_norm in ("مصاب", "اصابة", "إصابة") or health_norm.startswith("مصاب"):
             lines.append(f"إصابة {label}")
 
-    ped_labels = _pedestrian_party_labels(parties)
-    vehicles = _vehicles_excluding_pedestrians(parties, st.session_state.get("vehicles") or [])
+    excluded_labels = _non_vehicle_party_labels(parties)
+    vehicles = _filter_report_vehicle_records(parties, st.session_state.get("vehicles") or [])
     for idx, veh in enumerate(vehicles, start=1):
         if not isinstance(veh, dict):
             continue
         party_label = str(veh.get("الطرف") or f"الطرف {idx}").strip()
-        if party_label in ped_labels:
+        if party_label in excluded_labels:
             continue
         party_row = _party_by_label(parties, party_label)
         if party_row and _is_fleeing_unknown_party(party_row):
             lines.append(FLEEING_DAMAGE_TEXT)
             continue
+        if _is_blank_vehicle_row(veh):
+            continue
         vtype = str(veh.get("نوع المركبة") or "").strip()
         plate = str(veh.get("رقم اللوحة") or "").strip()
         serial = str(veh.get("الرقم التسلسلي") or "").strip()
-        if not (vtype or plate or serial):
-            continue
         item = f"تلفيات مركبة {party_label}"
         if vtype:
             item += f" ({vtype})"
         if plate:
             item += f" لوحة {plate}"
+        if serial and not (vtype or plate):
+            item += f" تسلسلي {serial}"
         lines.append(item)
 
     if st.session_state.get(SAVED_HAS_ANIMALS):
@@ -3436,8 +3527,15 @@ def _flush_page1_editors_to_session() -> None:
     ed_v = st.session_state.get("p1_vehicles_editor")
     if isinstance(ed_v, pd.DataFrame):
         rows = _frame_records(ed_v)
-        st.session_state.vehicles = rows
-        st.session_state.p1_vehicles_records = _clone_page1_value(rows)
+        parties_now = st.session_state.get("parties") or []
+        _mark_missing_driver_vehicles_as_deleted(parties_now, rows)
+        aligned = _align_vehicles_to_non_pedestrian_parties(
+            parties_now,
+            rows,
+            respect_deletions=True,
+        )
+        st.session_state.vehicles = aligned
+        st.session_state.p1_vehicles_records = _clone_page1_value(aligned)
 
 def save_current_work():
     data_to_save = {}
@@ -3521,9 +3619,10 @@ def save_current_work():
     data_to_save["aerial_place"] = st.session_state.get("aerial_place", "below")
     data_to_save["studio_layout_mode"] = st.session_state.get("studio_layout_mode") or st.session_state.get("_studio_layout_mode")
     data_to_save["saved_satellite_state"] = sat_state if isinstance(sat_state, dict) else {}
-    # أطراف/مركبات معتمدة في الجلسة
+    # أطراف/مركبات معتمدة في الجلسة + صفوف المركبات المحذوفة يدوياً
     data_to_save["parties"] = list(st.session_state.get("parties") or [])
     data_to_save["vehicles"] = list(st.session_state.get("vehicles") or [])
+    data_to_save[DELETED_VEHICLE_LABELS_KEY] = list(_get_deleted_vehicle_labels())
     now_str = datetime.now(ZoneInfo("Asia/Riyadh")).strftime("%Y-%m-%d | %I:%M:%S %p")
     data_to_save["last_saved_time"] = now_str
     st.session_state["last_saved_time"] = now_str
@@ -5429,7 +5528,7 @@ def load_a4_report_fields_from_session(*, update_widget_state: bool = False) -> 
         "final_actions_html": final_actions_html or str(get_form_value("final_actions_html") or ""),
         "parties_df": pd.DataFrame(st.session_state.get("parties") or []),
         "vehicles_df": pd.DataFrame(
-            _align_vehicles_to_non_pedestrian_parties(
+            _filter_report_vehicle_records(
                 st.session_state.get("parties") or [],
                 st.session_state.get("vehicles") or [],
             )
@@ -6254,6 +6353,7 @@ _BAYYINAH_JSON_DATA_WHITELIST = frozenset({
     "hijri_date", "p1_acc_date", "p1_acc_time", "hijri_manual_date",
     "p1_acc_type", "p1_acc_weather", "p1_acc_injuries", "p1_acc_deaths",
     "p1_parties_records", "p1_vehicles_records", "parties", "vehicles",
+    DELETED_VEHICLE_LABELS_KEY,
     "selected_articles", "accident_results", "technical_description",
     "legal_opinion", "p1_reasons", "p2_reasons", "liability_html",
     SAVED_OPINION_TEXT,
@@ -7264,23 +7364,30 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
         _ed = fill_smart_table_defaults(st.session_state.p1_parties_editor, PARTY_SMART_DEFAULTS)
         _ed_rows, _ = _normalize_party_qualification_rows(_frame_records(_ed) if not _ed.empty else [])
         st.session_state.p1_parties_editor = pd.DataFrame(_ed_rows) if _ed_rows else _ed
-    # صفوف المركبات بلا أطراف المشاة
+    # صفوف المركبات للسائقين فقط (استبعاد مشاة/راكب/مرافق + احترام الحذف اليدوي)
+    _party_rows_for_veh = st.session_state.get("parties") or []
+    _prune_deleted_vehicle_labels(_party_rows_for_veh)
     _aligned_vehicles = _align_vehicles_to_non_pedestrian_parties(
-        st.session_state.get("parties") or [],
+        _party_rows_for_veh,
         st.session_state.get("vehicles") or [],
+        respect_deletions=True,
     )
     st.session_state.vehicles = _aligned_vehicles
     vehicles_source = fill_smart_table_defaults(pd.DataFrame(_aligned_vehicles), VEHICLE_SMART_DEFAULTS)
-    if isinstance(st.session_state.get("p1_vehicles_editor"), pd.DataFrame):
-        _ed_veh_rows = _frame_records(st.session_state.p1_vehicles_editor)
-        _ed_veh_aligned = _align_vehicles_to_non_pedestrian_parties(
-            st.session_state.get("parties") or [],
-            _ed_veh_rows,
+    # عند تغيّر مجموعة الأطراف المؤهلين لصف مركبة أعد بناء المحرر من المصدر (لا تُعد إدراج المحذوف)
+    _veh_eligible_sig = tuple(
+        sorted(
+            _clean_party_text(p.get("الطرف"))
+            for p in _party_rows_for_veh
+            if isinstance(p, dict)
+            and _clean_party_text(p.get("الطرف"))
+            and not _is_non_driver_role(p.get("المشاركة"))
+            and _clean_party_text(p.get("الطرف")) not in _get_deleted_vehicle_labels()
         )
-        st.session_state.p1_vehicles_editor = fill_smart_table_defaults(
-            pd.DataFrame(_ed_veh_aligned),
-            VEHICLE_SMART_DEFAULTS,
-        )
+    )
+    if st.session_state.get("_vehicles_eligible_sig") != _veh_eligible_sig:
+        st.session_state["_vehicles_eligible_sig"] = _veh_eligible_sig
+        st.session_state.pop("p1_vehicles_editor", None)
 
     # زر سريع: طرف أول هارب / مركبة مجهولة (خارج النموذج لإعادة الرسم فوراً)
     if st.button(
@@ -7304,7 +7411,10 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
                 "الطرف": st.column_config.TextColumn("الأطراف"),
                 "الاسم": st.column_config.TextColumn("الاسم"),
                 "الهوية": st.column_config.TextColumn("الهوية / الإقامة"),
-                "المشاركة": st.column_config.SelectboxColumn("نوع المشاركة", options=["", "سائق", "راكب", "مشاة"]),
+                "المشاركة": st.column_config.SelectboxColumn(
+                    "نوع المشاركة",
+                    options=["", "سائق", "راكب", "مرافق", "مشاة"],
+                ),
                 "الحالة": st.column_config.SelectboxColumn("الحالة الصحية", options=HEALTH_OPTIONS),
                 "التأهيل": st.column_config.SelectboxColumn(
                     "تأهيل للقيادة",
@@ -7323,7 +7433,7 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
             pass
         st.divider()
         st.subheader("جدول معلومات المركبات")
-        st.caption("أطراف المشاة لا يظهرون في جدول المركبات ولا في تلفيات المركبات بالتقرير.")
+        st.caption("أطراف المشاة والركاب لا يظهرون في جدول المركبات ولا في تلفيات المركبات بالتقرير.")
         vehicles_df = st.data_editor(
             vehicles_source,
             key="p1_vehicles_editor",
@@ -7346,12 +7456,18 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
         raw_parties = _frame_records(parties_df)
         cleaned_parties, _ = _normalize_party_qualification_rows(raw_parties)
         st.session_state.parties = cleaned_parties
+        _submitted_vehicles = _frame_records(vehicles_df)
+        # ثبّت الحذف اليدوي لصفوف السائقين الغائبة حتى لا تُعاد توليدها بعد الاعتماد/إعادة التشغيل
+        _mark_missing_driver_vehicles_as_deleted(cleaned_parties, _submitted_vehicles)
         st.session_state.vehicles = _align_vehicles_to_non_pedestrian_parties(
             cleaned_parties,
-            _frame_records(vehicles_df),
+            _submitted_vehicles,
+            respect_deletions=True,
         )
         st.session_state.p1_parties_records = _clone_page1_value(st.session_state.parties)
         st.session_state.p1_vehicles_records = _clone_page1_value(st.session_state.vehicles)
+        st.session_state.pop("p1_vehicles_editor", None)
+        st.session_state.pop("_vehicles_eligible_sig", None)
         # لا تنبيه رخصة للراكب/المشاة؛ تنبيه السائق غير المؤهل فقط
         _unqual_drivers = _unqualified_driver_parties(cleaned_parties)
         for _p in cleaned_parties:
@@ -9815,7 +9931,7 @@ def build_full_a4_report_html():
         _frame_records(parties_df) if isinstance(parties_df, pd.DataFrame) and not parties_df.empty
         else list(st.session_state.get("parties") or [])
     )
-    _a4_vehicles_records = _align_vehicles_to_non_pedestrian_parties(
+    _a4_vehicles_records = _filter_report_vehicle_records(
         _a4_party_records,
         (
             _frame_records(vehicles_df) if isinstance(vehicles_df, pd.DataFrame) and not vehicles_df.empty
