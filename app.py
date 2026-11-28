@@ -9652,22 +9652,56 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[1]:
     render_compact_sketch_legends(key_prefix="legend_key_")
     legend_keys = [str(st.session_state.get(f"legend_key_{index}") or "") for index in range(1, 11)]
 
-MAX_ACCIDENT_PHOTOS = 15
+MAX_ACCIDENT_PHOTOS = 50
+GALLERY_IMAGE_MAX_EDGE = 1400
+GALLERY_IMAGE_JPEG_QUALITY = 78
 
-def convert_gallery_image(uploaded_file):
-    """تصغير أي بُعد يتجاوز 1200px ثم تحويل JPEG بجودة 80 قبل Base64."""
+def _gallery_file_fingerprint(uploaded_file) -> str:
+    """بصمة ثابتة للملف (اسم + حجم) لربط نتيجة الضغط في الجلسة."""
+    name = str(getattr(uploaded_file, "name", "") or "")
+    size = getattr(uploaded_file, "size", None)
+    if size is None:
+        try:
+            pos = uploaded_file.tell()
+            uploaded_file.seek(0, os.SEEK_END)
+            size = uploaded_file.tell()
+            uploaded_file.seek(pos)
+        except Exception:
+            size = 0
+    return f"{name}_{size}"
+
+def convert_gallery_image(uploaded_file, cache_key: str | None = None):
+    """ضغط مرة واحدة لكل صورة جديدة: EXIF + أقصى بُعد 1400px + JPEG 78% ثم Base64 في session_state."""
+    key = cache_key or _gallery_file_fingerprint(uploaded_file)
+    cache = st.session_state.setdefault("_gallery_b64_cache", {})
+    cached = cache.get(key)
+    if isinstance(cached, str) and cached.startswith("data:image/"):
+        return cached
     try:
         uploaded_file.seek(0)
         with Image.open(uploaded_file) as source:
             image = ImageOps.exif_transpose(source)
             image = image.convert("RGB")
             width, height = image.size
-            if width > 1200 or height > 1200:
-                image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+            edge = int(GALLERY_IMAGE_MAX_EDGE)
+            if width > edge or height > edge:
+                image.thumbnail((edge, edge), Image.Resampling.LANCZOS)
             buffer = io.BytesIO()
-            image.save(buffer, format="JPEG", quality=80, optimize=True)
+            image.save(
+                buffer,
+                format="JPEG",
+                quality=int(GALLERY_IMAGE_JPEG_QUALITY),
+                optimize=True,
+            )
         encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
-        return f"data:image/jpeg;base64,{encoded}"
+        result = f"data:image/jpeg;base64,{encoded}"
+        cache[key] = result
+        # حافظ على حجم الكاش ضمن الحد الأقصى للصور
+        if len(cache) > MAX_ACCIDENT_PHOTOS * 2:
+            overflow = list(cache.keys())[:-MAX_ACCIDENT_PHOTOS]
+            for stale in overflow:
+                cache.pop(stale, None)
+        return result
     except Exception:
         return None
 
@@ -9852,7 +9886,7 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
         if _sk.startswith("mobile_gallery_uploader_") and _sk != _gallery_uploader_key:
             st.session_state.pop(_stale_key, None)
     gallery_uploads = st.file_uploader(
-        "📸 اضغط هنا لاختيار صور الحادث من معرض الجوال (حتى 15 صورة)",
+        "📸 اضغط هنا لاختيار صور الحادث من معرض الجوال (حتى 50 صورة)",
         type=None,
         accept_multiple_files=True,
         key=_gallery_uploader_key,
@@ -9861,9 +9895,9 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
         """
 <script>
 (function () {
-  var MAX = 15;
-  var EDGE = 1200;
-  var QUALITY = 0.80;
+  var MAX = 50;
+  var EDGE = 1400;
+  var QUALITY = 0.78;
   var doc;
   try { doc = window.parent.document; } catch (err) { return; }
   if (!doc || !doc.body) return;
@@ -9943,7 +9977,7 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
             if len(gallery_photos) >= _max_accident_photos:
                 photo_limit_hit = True
                 continue
-            image_b64 = convert_gallery_image(item)
+            image_b64 = convert_gallery_image(item, cache_key=uid)
             if not image_b64:
                 continue
             gallery_photos.append({
@@ -9958,7 +9992,7 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
     st.session_state.gallery_photos = gallery_photos
     st.session_state.uploaded_ids = uploaded_ids
     if photo_limit_hit:
-        st.warning("تم الوصول للحد الأقصى (15 صورة).")
+        st.warning("تم الوصول للحد الأقصى (50 صورة).")
     # مزامنة قائمة الحفظ/الاسترجاع بنفس الحد
     st.session_state["accident_photos_data"] = list(gallery_photos[:_max_accident_photos])
     if absorbed_uploads:
@@ -10255,7 +10289,7 @@ def build_full_a4_report_html():
         st.session_state.get("p1_dept_region", dept_region),
         st.session_state.get("p1_dept_branch", dept_branch),
     )
-    # صفحات ديناميكية: 1–6، 7–12، 13–15 مع ترقيم متسلسل حتى 15
+    # صفحات ديناميكية بالكامل: 6 صور/صفحة حتى MAX_ACCIDENT_PHOTOS مع ترقيم متسلسل 1…N
     photos_list = list(st.session_state.get("gallery_photos") or [])[:MAX_ACCIDENT_PHOTOS]
     # إذا اختار المستخدم حذف صفحة الكروكي (حادث قديم) تخطَّ الصفحة نهائياً حتى مع وجود كروكي/جوي
     _omit_sketch_page = st.session_state.get("include_sketch", True) is not True
@@ -10263,7 +10297,7 @@ def build_full_a4_report_html():
     photos_pages_html = ""
     photos_per_page = 6
     annex_first_page = 5 if include_sketch else 4
-    for page_idx in range(0, len(photos_list[:MAX_ACCIDENT_PHOTOS]), photos_per_page):
+    for page_idx in range(0, len(photos_list), photos_per_page):
         page_photos = photos_list[page_idx:page_idx + photos_per_page]
         if not page_photos:
             continue
