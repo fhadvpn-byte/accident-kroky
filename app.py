@@ -7290,108 +7290,213 @@ def render_device_bootstrap():
 
 render_device_bootstrap()
 
-# قائمة جانبية يمنى موحّدة (كمبيوتر + جوال) — البلوك الوحيد للقائمة/الهيدر/زر الطي
+# قائمة جانبية يمنى ثابتة (مفتوحة دائماً في DOM) + زر طي مخصص عبر body.bayanah-sb-closed
 st.markdown("""
 <style id="bayyinah-rtl-sidebar-unified">
-/* إخفاء شريط أدوات ستريملت العلوي فقط مع إبقاء حاوية زر القائمة شغالة */
+/* إخفاء شريط أدوات ستريملت العلوي ومقبض التحجيم المسبب للخط العمودي */
 [data-testid="stToolbar"],
 [data-testid="stDecoration"],
-#MainMenu {
+#MainMenu,
+[data-testid="stSidebarResizeHandle"],
+section[data-testid="stSidebar"] div[style*="col-resize"],
+[data-testid="stSidebarCollapseButton"] {
   display: none !important;
 }
+/* إبقاء زر التوسيع الداخلي لستريملت موجوداً في الـ DOM للنقر البرمجي التلقائي دون تشويه الشاشة */
 header[data-testid="stHeader"] {
   background: transparent !important;
-  box-shadow: none !important;
   height: 0 !important;
   min-height: 0 !important;
   overflow: visible !important;
-  pointer-events: none !important;
 }
-/* إلغاء الخط العمودي القاطع للشاشة (مقبض التحجيم) نهائياً */
-[data-testid="stSidebarResizeHandle"],
-section[data-testid="stSidebar"] div[style*="col-resize"] {
-  display: none !important;
-  width: 0 !important;
+[data-testid="stSidebarCollapsedControl"],
+[data-testid="collapsedControl"] {
   opacity: 0 !important;
   pointer-events: none !important;
+  position: fixed !important;
+  top: -200px !important;
 }
-/* عند إغلاق القائمة: إخفاؤها كلياً من الشاشة بدون إزاحة الصفحة أو ترك شريط تمرير */
-section[data-testid="stSidebar"][aria-expanded="false"] {
-  display: none !important;
-  width: 0 !important;
-  min-width: 0 !important;
-  max-width: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  border: none !important;
-}
-/* عند فتح القائمة: درج أيمن ثابت وأنيق للكمبيوتر والجوال دون دفع الصفحة خارج الشاشة */
-section[data-testid="stSidebar"][aria-expanded="true"] {
+/* تثبيت القائمة الجانبية دائماً في أقصى اليمين كدرج سلس لا يختفي محتواه أبداً */
+section[data-testid="stSidebar"] {
   display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
   position: fixed !important;
   top: 0 !important;
   right: 0 !important;
   left: auto !important;
-  width: 320px !important;
-  min-width: 320px !important;
-  max-width: 86vw !important;
+  width: 310px !important;
+  min-width: 310px !important;
+  max-width: 85vw !important;
   height: 100vh !important;
   height: 100dvh !important;
   margin: 0 !important;
-  transform: none !important;
+  padding-top: 48px !important;
+  transform: translateX(0%) !important;
+  transition: transform 0.25s ease-in-out !important;
   z-index: 999990 !important;
   overflow-y: auto !important;
-  border-left: 1px solid rgba(56, 189, 248, 0.45) !important;
-  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.55) !important;
+  overflow-x: hidden !important;
+  border-left: 1px solid rgba(56, 189, 248, 0.4) !important;
+  box-shadow: -6px 0 24px rgba(0, 0, 0, 0.45) !important;
+  background: #0a192f !important;
 }
-/* تأكيد بقاء محتوى الصفحة الرئيسي بعرض الشاشة الكامل 100% دون انزياح */
+/* عند إخفاء القائمة بزرنا المخصص تنزلق لخارج يمين الشاشة 100% بدون أي خط أو شريط تمرير */
+body.bayanah-sb-closed section[data-testid="stSidebar"] {
+  transform: translateX(105%) !important;
+  box-shadow: none !important;
+  pointer-events: none !important;
+}
+/* موازنة عرض الصفحة الرئيسية على الكمبيوتر بحيث تظهر القائمة اليمنى بجانبها دون قص أو تغطية */
 [data-testid="stAppViewContainer"],
 [data-testid="stMain"] {
-  margin-right: 0 !important;
-  margin-left: 0 !important;
+  margin: 0 !important;
   width: 100% !important;
   max-width: 100% !important;
 }
-/* تثبيت زر فتح القائمة الرسمي في أعلى اليمين بحجم واضح للماوس واللمس في الجوال */
-[data-testid="stSidebarCollapsedControl"],
-[data-testid="collapsedControl"] {
-  display: flex !important;
-  visibility: visible !important;
-  opacity: 1 !important;
-  position: fixed !important;
-  top: 12px !important;
-  right: 12px !important;
-  left: auto !important;
-  z-index: 999999 !important;
-  pointer-events: auto !important;
+@media (min-width: 992px) {
+  body:not(.bayanah-sb-closed) [data-testid="stMain"] .block-container {
+    padding-right: 330px !important;
+    transition: padding-right 0.25s ease-in-out !important;
+  }
 }
-[data-testid="stExpandSidebarButton"],
-[data-testid="stSidebarCollapsedControl"] button,
-[data-testid="collapsedControl"] button {
-  pointer-events: auto !important;
-  visibility: visible !important;
+/* زر الطي/الفتح المخصص — أعلى اليمين */
+#bayanah-sb-fab {
+  position: fixed !important;
+  top: 10px !important;
+  right: 10px !important;
+  left: auto !important;
+  z-index: 1000001 !important;
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+  border-radius: 10px !important;
+  border: 1px solid #38bdf8 !important;
+  background: linear-gradient(135deg, #0284c7, #0369a1) !important;
+  color: #ffffff !important;
+  font-size: 22px !important;
+  line-height: 1 !important;
+  cursor: pointer !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  min-width: 44px !important;
-  min-height: 44px !important;
-  background: linear-gradient(135deg, #0284c7, #0369a1) !important;
-  color: #ffffff !important;
-  border: 1px solid #38bdf8 !important;
-  border-radius: 10px !important;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35) !important;
-}
-/* إظهار زر الإغلاق داخل رأس القائمة المفتوحة بوضوح للكمبيوتر والجوال */
-[data-testid="stSidebarHeader"],
-[data-testid="stSidebarCollapseButton"],
-[data-testid="stSidebarCollapseButton"] button {
-  display: flex !important;
-  visibility: visible !important;
-  opacity: 1 !important;
   pointer-events: auto !important;
+  padding: 0 !important;
+}
+#bayanah-sb-fab:hover {
+  filter: brightness(1.08);
 }
 </style>
 """, unsafe_allow_html=True)
+
+
+def render_sidebar_force_open_controller():
+    """يفرض توسيع stSidebar داخلياً دائماً، ويوفّر زراً مخصصاً للطي بالانزلاق فقط (بدون display:none)."""
+    components.html(
+        """
+<script>
+(function () {
+  try {
+    if (window.frameElement) {
+      var wrap = window.frameElement.closest('[data-testid="stElementContainer"], .element-container');
+      if (wrap) {
+        wrap.style.cssText = "height:0!important;min-height:0!important;margin:0!important;padding:0!important;overflow:hidden!important;border:0!important;";
+      }
+      try {
+        window.frameElement.style.cssText = "height:0!important;min-height:0!important;border:0!important;position:absolute!important;opacity:0!important;pointer-events:none!important;";
+      } catch (e0) {}
+    }
+  } catch (e1) {}
+
+  function rootDoc() {
+    try {
+      if (window.parent && window.parent.document) return window.parent.document;
+    } catch (e) {}
+    return document;
+  }
+
+  function forceStreamlitExpanded(doc) {
+    try {
+      var sb = doc.querySelector('section[data-testid="stSidebar"]');
+      if (!sb) return;
+      var expanded = sb.getAttribute('aria-expanded');
+      if (expanded === 'false' || sb.getAttribute('data-collapsed') === 'true') {
+        var btn =
+          doc.querySelector('[data-testid="stExpandSidebarButton"]') ||
+          doc.querySelector('[data-testid="collapsedControl"] button') ||
+          doc.querySelector('[data-testid="stSidebarCollapsedControl"] button') ||
+          doc.querySelector('[data-testid="stBaseButton-headerNoPadding"]');
+        if (btn) {
+          try { btn.click(); } catch (eClick) {}
+        }
+      }
+      // أبقِ القائمة مرئية في CSS حتى لو بقيت مطوية لحظياً
+      sb.style.setProperty('display', 'block', 'important');
+      sb.style.setProperty('visibility', 'visible', 'important');
+      sb.style.setProperty('opacity', '1', 'important');
+    } catch (err) {}
+  }
+
+  function ensureFab(doc) {
+    try {
+      var body = doc.body;
+      if (!body) return;
+      var fab = doc.getElementById('bayanah-sb-fab');
+      if (!fab) {
+        fab = doc.createElement('button');
+        fab.id = 'bayanah-sb-fab';
+        fab.type = 'button';
+        fab.setAttribute('aria-label', 'فتح أو إغلاق القائمة الجانبية');
+        fab.title = 'فتح / إغلاق القائمة';
+        body.appendChild(fab);
+        fab.addEventListener('click', function (ev) {
+          try {
+            ev.preventDefault();
+            ev.stopPropagation();
+            body.classList.toggle('bayanah-sb-closed');
+            var closed = body.classList.contains('bayanah-sb-closed');
+            try { localStorage.setItem('bayanah-sb-closed', closed ? '1' : '0'); } catch (eLS) {}
+            fab.textContent = closed ? '☰' : '✕';
+            forceStreamlitExpanded(doc);
+          } catch (eToggle) {}
+        });
+      }
+      var closedNow = false;
+      try { closedNow = localStorage.getItem('bayanah-sb-closed') === '1'; } catch (eR) { closedNow = false; }
+      if (closedNow) body.classList.add('bayanah-sb-closed');
+      else body.classList.remove('bayanah-sb-closed');
+      fab.textContent = body.classList.contains('bayanah-sb-closed') ? '☰' : '✕';
+    } catch (eFab) {}
+  }
+
+  function tick() {
+    var doc = rootDoc();
+    if (!doc) return;
+    forceStreamlitExpanded(doc);
+    ensureFab(doc);
+  }
+
+  tick();
+  [60, 180, 400, 900, 1600, 3000].forEach(function (ms) { setTimeout(tick, ms); });
+  try {
+    var doc = rootDoc();
+    if (doc && doc.documentElement) {
+      var obs = new MutationObserver(function () { tick(); });
+      obs.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'data-collapsed', 'class'] });
+    }
+  } catch (eObs) {}
+})();
+</script>
+        """,
+        height=0,
+        width=0,
+    )
+
+
+render_sidebar_force_open_controller()
+
 
 # تنسيق واجهة البرنامج باللون الأخضر الرسمي
 st.markdown("""
