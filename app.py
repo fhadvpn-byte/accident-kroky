@@ -1142,8 +1142,17 @@ def _is_auto_managed_party_title(current: str, party_index: int) -> bool:
         return True
     return False
 
-def refresh_party_role_titles(parties=None, vehicles=None, force: bool = False):
-    """تحديث صفات الأطراف في الجلسة فور تعديل/اعتماد جداول الأطراف والمركبات."""
+def refresh_party_role_titles(
+    parties=None,
+    vehicles=None,
+    force: bool = False,
+    update_widget_state: bool = True,
+):
+    """تحديث صفات الأطراف في الجلسة فور تعديل/اعتماد جداول الأطراف والمركبات.
+
+    عند update_widget_state=False (معاينة/طباعة A4 بعد رسم الحقول): يُحسب قاموس المسميات فقط
+    دون أي كتابة على مفاتيح الودجات مثل p1_title_input / p2_role_select / p2_custom_title.
+    """
     parties = parties if parties is not None else (st.session_state.get("parties") or [])
     vehicles = vehicles if vehicles is not None else (st.session_state.get("vehicles") or [])
     titles = {}
@@ -1151,8 +1160,12 @@ def refresh_party_role_titles(parties=None, vehicles=None, force: bool = False):
     for idx in range(1, min(max_n, 10) + 1):
         title = build_driver_party_title(idx, parties=parties, vehicles=vehicles)
         titles[idx] = title
-        st.session_state[f"party_role_title_{idx}"] = title
-        st.session_state[f"_last_auto_party_title_{idx}"] = title
+        if update_widget_state:
+            st.session_state[f"party_role_title_{idx}"] = title
+            st.session_state[f"_last_auto_party_title_{idx}"] = title
+    if not update_widget_state:
+        # مسار القراءة فقط بعد رسم الودجات — لا تلمس session_state للودجات
+        return titles
     t1 = titles.get(1) or build_driver_party_title(1, parties=parties, vehicles=vehicles)
     t2 = titles.get(2) or build_driver_party_title(2, parties=parties, vehicles=vehicles)
     cur1 = str(st.session_state.get("p1_title_input") or "")
@@ -5316,13 +5329,18 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
 
 _LIABILITY_RATIO_LOOKUP = {"100% الطرف الأول | 0% الطرف الثاني": (100, 0), "75% الطرف الأول | 25% الطرف الثاني": (75, 25), "50% الطرف الأول | 50% الطرف الثاني": (50, 50), "25% الطرف الأول | 75% الطرف الثاني": (25, 75), "0% الطرف الأول | 100% الطرف الثاني": (0, 100)}
 
-def resolve_liability_ratios_from_session():
-    """قراءة نسب المسؤولية وصفات الأطراف من session مع fallback للظل."""
+def resolve_liability_ratios_from_session(*, update_widget_state: bool = True):
+    """قراءة نسب المسؤولية وصفات الأطراف من session مع fallback للظل.
+
+    عند update_widget_state=False لا تُكتب مفاتيح ودجات (مثل liability_ratio_select)
+    لأن الاستدعاء قد يأتي من بناء A4 بعد رسم الحقول.
+    """
     selected = str(get_form_value("liability_ratio_select") or "100% الطرف الأول | 0% الطرف الثاني")
     # نسب الفقرة (60/2) فقط: 100 و75 و50 و25 و0 دون قيم وسيطة
     if selected not in _LIABILITY_RATIO_LOOKUP:
         selected = "100% الطرف الأول | 0% الطرف الثاني"
-        st.session_state.liability_ratio_select = selected
+        if update_widget_state:
+            st.session_state.liability_ratio_select = selected
     p1_ratio, p2_ratio = _LIABILITY_RATIO_LOOKUP.get(selected, (100, 0))
     p1_title = str(
         get_form_value("p1_title_input")
@@ -5336,13 +5354,16 @@ def resolve_liability_ratios_from_session():
         p2_title = p2_role or str(st.session_state.get("party_role_title_2") or "قائد المركبة الثانية")
     p1_reasons = str(get_form_value("p1_reasons") or "")
     p2_reasons = str(get_form_value("p2_reasons") or "")
+    # نسب/عنوان مشتقّة — ليست مفاتيح ودجات Streamlit
     st.session_state["p1_ratio"] = int(p1_ratio)
     st.session_state["p2_ratio"] = int(p2_ratio)
     st.session_state["p2_title"] = p2_title
     return p1_title, int(p1_ratio), p1_reasons, p2_title, int(p2_ratio), p2_reasons
 
-def build_liability_html_from_session() -> str:
-    p1_title, p1_ratio, p1_reasons, p2_title, p2_ratio, p2_reasons = resolve_liability_ratios_from_session()
+def build_liability_html_from_session(*, update_widget_state: bool = True) -> str:
+    p1_title, p1_ratio, p1_reasons, p2_title, p2_ratio, p2_reasons = resolve_liability_ratios_from_session(
+        update_widget_state=update_widget_state,
+    )
     html_out = build_liability_section_html(
         p1_title=p1_title,
         p1_ratio=p1_ratio,
@@ -5354,12 +5375,13 @@ def build_liability_html_from_session() -> str:
     html_out = _refresh_saved_opinion_text(html_out)
     return html_out
 
-def load_a4_report_fields_from_session() -> dict:
-    """تهيئة كل حقول تقرير A4 من session مع fallback لظل _PERMANENT_FORM_DATA_."""
-    try:
-        reinject_permanent_form_data()
-    except Exception:
-        pass
+def load_a4_report_fields_from_session(*, update_widget_state: bool = False) -> dict:
+    """تهيئة كل حقول تقرير A4 من session مع fallback لظل _PERMANENT_FORM_DATA_.
+
+    افتراضياً update_widget_state=False لأن البناء يحدث بعد رسم حقول الأطراف/المسؤولية.
+    لا يُعاد حقن مفاتيح الودجات هنا — get_form_value يقرأ من الظل مباشرة.
+    """
+    # لا تستدعِ reinject_permanent_form_data هنا: قد يكتب مفاتيح ودجات بعد إنشائها.
     accident_nature = str(
         get_form_value("accident_nature")
         or get_form_value("acc_nature_sel")
@@ -5412,12 +5434,12 @@ def load_a4_report_fields_from_session() -> dict:
                 st.session_state.get("vehicles") or [],
             )
         ),
-        "liability_html": build_liability_html_from_session()
+        "liability_html": build_liability_html_from_session(update_widget_state=update_widget_state)
         or get_form_value(SAVED_OPINION_TEXT)
         or get_form_value("liability_html")
         or "",
     }
-    # مزامنة المفاتيح الأساسية في الجلسة لضمان الاتساق
+    # مزامنة قيم مشتقة غير مرتبطة بودجات (ليست مفاتيح text_input/selectbox)
     st.session_state["accident_nature"] = accident_nature
     st.session_state["rights_status"] = rights_status
     return fields
@@ -9783,7 +9805,13 @@ def build_full_a4_report_html():
         ),
     )
     vehicles_df = pd.DataFrame(_a4_vehicles_records)
-    refresh_party_role_titles(parties=_a4_party_records, vehicles=_a4_vehicles_records, force=False)
+    # بعد رسم حقول الأطراف: احسب المسميات فقط دون كتابة مفاتيح الودجات
+    refresh_party_role_titles(
+        parties=_a4_party_records,
+        vehicles=_a4_vehicles_records,
+        force=False,
+        update_widget_state=False,
+    )
     parties_rows = ""
     for _, row in parties_df.iterrows():
         cells = []
