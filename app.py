@@ -3708,13 +3708,24 @@ def inject_bayyinah_blue_styles():
     div[data-baseweb="textarea"] > div,
     .stTextInput input,
     .stTextArea textarea,
-    .stSelectbox div[role="button"],
-    .stMultiSelect div[role="button"] {
+    .stSelectbox div[role="button"] {
         background: linear-gradient(135deg, rgba(8, 56, 114, 0.88), rgba(4, 38, 84, 0.92)) !important;
         color: #ffffff !important;
         border: 1.5px solid #00d2ff !important;
         border-radius: 10px !important;
         box-shadow: 0 0 10px rgba(0, 210, 255, 0.2) !important;
+    }
+    /* MultiSelect: كحلي مطفي بدون توهج (لا يشارك الحدود الفسفورية) */
+    div[data-testid="stMultiSelect"] div[data-baseweb="select"] > div,
+    .stMultiSelect div[role="button"],
+    .stMultiSelect div[data-baseweb="select"] > div {
+        background: #0a1929 !important;
+        background-color: #0a1929 !important;
+        background-image: none !important;
+        color: #f8fafc !important;
+        border: 1px solid #1e4976 !important;
+        border-radius: 10px !important;
+        box-shadow: none !important;
     }
     .save-bar-container,
     [class*="st-key-save-bar"] {
@@ -6573,34 +6584,43 @@ _load_bayyinah_state_once()
 
 st.markdown("""<style id="tags-contrast-only">
 @media screen {
-  /* شرائح الاختيار: خلفية كحلية داكنة ونص أبيض واضح */
+  /* شرائح MultiSelect: كحلي مطفي مريح للعين */
   html body div#root [data-testid="stAppViewContainer"] [data-testid="stMultiSelect"] span[data-baseweb="tag"],
   html body div#root [data-testid="stAppViewContainer"] span[data-baseweb="tag"],
   html body div#root [data-testid="stAppViewContainer"] [data-baseweb="tag"] {
-    background: #0b2e40 !important;
-    background-color: #0b2e40 !important;
-    color: #ffffff !important;
-    border: 1.5px solid #22d3ee !important;
+    background: #102a43 !important;
+    background-color: #102a43 !important;
+    background-image: none !important;
+    color: #f8fafc !important;
+    border: 1px solid #3b82f6 !important;
     box-shadow: none !important;
     text-shadow: none !important;
     font-weight: 700 !important;
     height: auto !important;
     min-height: 28px !important;
     white-space: normal !important;
-    line-height: 1.5 !important;
+    line-height: 1.6 !important;
     max-width: 100% !important;
+    border-radius: 8px !important;
+    padding: 6px 12px !important;
+    margin: 4px 0 !important;
   }
   html body div#root [data-testid="stAppViewContainer"] span[data-baseweb="tag"] *,
-  html body div#root [data-testid="stAppViewContainer"] span[data-baseweb="tag"] svg,
   html body div#root [data-testid="stAppViewContainer"] [data-baseweb="tag"] * {
     background: transparent !important;
     background-color: transparent !important;
-    color: #ffffff !important;
-    fill: #ffffff !important;
+    color: #f8fafc !important;
+    -webkit-text-fill-color: #f8fafc !important;
     border: none !important;
     box-shadow: none !important;
     text-shadow: none !important;
     font-weight: 700 !important;
+  }
+  html body div#root [data-testid="stAppViewContainer"] span[data-baseweb="tag"] svg,
+  html body div#root [data-testid="stAppViewContainer"] [data-baseweb="tag"] svg,
+  html body div#root [data-testid="stAppViewContainer"] [data-baseweb="tag"] [role="presentation"] {
+    color: #93c5fd !important;
+    fill: #93c5fd !important;
   }
 }
 </style>""", unsafe_allow_html=True)
@@ -6829,21 +6849,30 @@ st.markdown("""
     [data-testid="stTextArea"] [data-baseweb="textarea"],
     [data-testid="stTextArea"] [data-baseweb="base-input"],
     [data-testid="stSelectbox"] [data-baseweb="select"] > div,
-    [data-testid="stMultiSelect"] [data-baseweb="select"] > div,
     [data-testid="stDateInput"] [data-baseweb="select"] > div,
     [data-testid="stTimeInput"] [data-baseweb="select"] > div,
     [data-testid="stTextInputRootElement"],
     [data-testid="stTextAreaRootElement"],
     [data-testid="stNumberInputContainer"],
     [data-testid="stSelectbox"] .react-aria-ComboBox > div,
-    [data-testid="stMultiSelect"] .react-aria-ComboBox > div,
-    [data-testid="stSelectboxVirtualDropdown"],
-    [data-testid="stMultiSelectVirtualDropdown"] {
+    [data-testid="stSelectboxVirtualDropdown"] {
         background: linear-gradient(180deg, #1b6cb8 0%, #14508f 100%) !important;
         color: #f7fcff !important;
         border: 1px solid #7ad7ff !important;
         border-radius: 10px !important;
         box-shadow: 0 0 14px rgba(0, 229, 255, 0.34), inset 0 0 10px rgba(0, 242, 254, 0.12) !important;
+    }
+    /* صندوق MultiSelect الخارجي: كحلي مطفي بدون تدرج أو توهج */
+    [data-testid="stMultiSelect"] [data-baseweb="select"] > div,
+    [data-testid="stMultiSelect"] .react-aria-ComboBox > div,
+    [data-testid="stMultiSelectVirtualDropdown"] {
+        background: #0a1929 !important;
+        background-color: #0a1929 !important;
+        background-image: none !important;
+        color: #f8fafc !important;
+        border: 1px solid #1e4976 !important;
+        border-radius: 10px !important;
+        box-shadow: none !important;
     }
     [data-testid="stRadioOption"] {
         background: #0f293a !important;
@@ -6860,9 +6889,9 @@ st.markdown("""
     [data-testid="stSelectbox"] input,
     [data-testid="stMultiSelect"] input {
         background: transparent !important;
-        color: #f7fcff !important;
-        -webkit-text-fill-color: #f7fcff !important;
-        caret-color: #00f2fe !important;
+        color: #f8fafc !important;
+        -webkit-text-fill-color: #f8fafc !important;
+        caret-color: #93c5fd !important;
         border: 0 !important;
         box-shadow: none !important;
     }
@@ -6871,8 +6900,8 @@ st.markdown("""
     [data-testid="stNumberInput"] input::placeholder,
     [data-testid="stSelectbox"] input::placeholder,
     [data-testid="stMultiSelect"] input::placeholder {
-        color: #d7f3ff !important;
-        -webkit-text-fill-color: #d7f3ff !important;
+        color: #94a3b8 !important;
+        -webkit-text-fill-color: #94a3b8 !important;
         opacity: 1 !important;
     }
     [data-testid="stTextInput"] input:-webkit-autofill,
@@ -6885,33 +6914,42 @@ st.markdown("""
     [data-testid="stNumberInput"] [data-baseweb="input"]:focus-within,
     [data-testid="stDateInput"] [data-baseweb="input"]:focus-within,
     [data-testid="stTextArea"] [data-baseweb="textarea"]:focus-within,
-    [data-testid="stSelectbox"] [data-baseweb="select"] > div:focus-within,
-    [data-testid="stMultiSelect"] [data-baseweb="select"] > div:focus-within {
+    [data-testid="stSelectbox"] [data-baseweb="select"] > div:focus-within {
         border-color: #00f2fe !important;
         box-shadow: 0 0 18px rgba(0, 242, 254, 0.62) !important;
     }
+    [data-testid="stMultiSelect"] [data-baseweb="select"] > div:focus-within {
+        border-color: #3b82f6 !important;
+        box-shadow: none !important;
+    }
     [data-testid="stSelectbox"] [data-baseweb="select"] span,
-    [data-testid="stMultiSelect"] [data-baseweb="select"] span,
-    [data-testid="stSelectbox"] [data-baseweb="select"] div,
-    [data-testid="stMultiSelect"] [data-baseweb="select"] div {
+    [data-testid="stSelectbox"] [data-baseweb="select"] div {
         color: #f7fcff !important;
+    }
+    [data-testid="stMultiSelect"] [data-baseweb="select"] span,
+    [data-testid="stMultiSelect"] [data-baseweb="select"] div {
+        color: #f8fafc !important;
     }
     [data-testid="stMultiSelect"] [data-baseweb="tag"],
     [data-testid="stMultiSelect"] span[data-baseweb="tag"],
     span[data-baseweb="tag"],
     [data-baseweb="tag"] {
-        background: #0b2e40 !important;
-        background-color: #0b2e40 !important;
-        color: #ffffff !important;
-        border: 1.5px solid #22d3ee !important;
+        background: #102a43 !important;
+        background-color: #102a43 !important;
+        background-image: none !important;
+        color: #f8fafc !important;
+        border: 1px solid #3b82f6 !important;
         box-shadow: none !important;
         text-shadow: none !important;
         font-weight: 700 !important;
         height: auto !important;
         min-height: 28px !important;
         white-space: normal !important;
-        line-height: 1.5 !important;
+        line-height: 1.6 !important;
         max-width: 100% !important;
+        border-radius: 8px !important;
+        padding: 6px 12px !important;
+        margin: 4px 0 !important;
     }
     [data-testid="stMultiSelect"] [data-baseweb="tag"] span,
     [data-testid="stMultiSelect"] span[data-baseweb="tag"] span,
@@ -6919,31 +6957,42 @@ st.markdown("""
     [data-baseweb="tag"] span {
         background: transparent !important;
         background-color: transparent !important;
-        color: #ffffff !important;
-        -webkit-text-fill-color: #ffffff !important;
+        color: #f8fafc !important;
+        -webkit-text-fill-color: #f8fafc !important;
         border: none !important;
         box-shadow: none !important;
         text-shadow: none !important;
         font-weight: 700 !important;
+        font-size: 14.5px !important;
         white-space: normal !important;
-        line-height: 1.5 !important;
+        line-height: 1.6 !important;
     }
     [data-testid="stMultiSelect"] [data-baseweb="tag"] svg,
     [data-testid="stMultiSelect"] span[data-baseweb="tag"] svg,
     span[data-baseweb="tag"] svg,
-    [data-baseweb="tag"] svg {
+    [data-baseweb="tag"] svg,
+    [data-baseweb="tag"] [role="presentation"] {
         background: transparent !important;
         background-color: transparent !important;
-        color: #ffffff !important;
-        fill: #ffffff !important;
+        color: #93c5fd !important;
+        fill: #93c5fd !important;
         border: none !important;
         box-shadow: none !important;
     }
+    [data-testid="stMultiSelect"] [data-baseweb="tag"]:hover svg,
+    [data-baseweb="tag"]:hover svg,
+    [data-baseweb="tag"] svg:hover,
+    [data-baseweb="tag"] [role="presentation"]:hover {
+        color: #f87171 !important;
+        fill: #f87171 !important;
+    }
     [data-testid="stSelectbox"] svg,
-    [data-testid="stMultiSelect"] svg,
     [data-testid="stDateInput"] svg,
     [data-testid="stNumberInput"] svg {
         fill: #67e8f9 !important;
+    }
+    [data-testid="stMultiSelect"] svg {
+        fill: #93c5fd !important;
     }
     [data-testid="stNumberInput"] button {
         background: #1d6ec4 !important;
@@ -6954,42 +7003,43 @@ st.markdown("""
     [data-baseweb="menu"],
     [data-baseweb="calendar"],
     [data-baseweb="datepicker"],
-    ul[role="listbox"] {
-        background: #0b2232 !important;
-        color: #ffffff !important;
-        border: 1px solid #38bdf8 !important;
+    ul[role="listbox"],
+    [data-baseweb="popover"] ul {
+        background: #0a1929 !important;
+        color: #f8fafc !important;
+        border: 1px solid #1e4976 !important;
         border-radius: 10px !important;
-        box-shadow: 0 0 18px rgba(14, 116, 144, 0.45) !important;
+        box-shadow: none !important;
     }
     [data-baseweb="popover"] li,
     [role="option"],
     li[role="option"] {
-        background: #0b2232 !important;
-        color: #ffffff !important;
-        -webkit-text-fill-color: #ffffff !important;
+        background: #0a1929 !important;
+        color: #f8fafc !important;
+        -webkit-text-fill-color: #f8fafc !important;
     }
     [data-baseweb="popover"] li *,
     [role="option"] *,
     li[role="option"] * {
-        color: #ffffff !important;
-        -webkit-text-fill-color: #ffffff !important;
+        color: #f8fafc !important;
+        -webkit-text-fill-color: #f8fafc !important;
     }
     [data-baseweb="popover"] li:hover,
     [role="option"]:hover,
     [role="option"][aria-selected="true"],
     li[role="option"]:hover,
     li[role="option"][aria-selected="true"] {
-        background: #0e7490 !important;
-        color: #ffffff !important;
-        -webkit-text-fill-color: #ffffff !important;
+        background: #163a5f !important;
+        color: #f8fafc !important;
+        -webkit-text-fill-color: #f8fafc !important;
     }
     [data-baseweb="popover"] li:hover *,
     [role="option"]:hover *,
     [role="option"][aria-selected="true"] *,
     li[role="option"]:hover *,
     li[role="option"][aria-selected="true"] * {
-        color: #ffffff !important;
-        -webkit-text-fill-color: #ffffff !important;
+        color: #f8fafc !important;
+        -webkit-text-fill-color: #f8fafc !important;
     }
     [data-testid="stRadioOption"],
     [data-testid="stRadio"] [role="radiogroup"] label,
@@ -11595,43 +11645,78 @@ with header_slot:
     if _save_banner:
         st.success(f"تم الحفظ بنجاح — آخر حفظ: {_save_banner}")
 
-# --- شرائح الاختيار: كحلي/تركوازي داكن ونص أبيض واضح (واجهة فقط) ---
-st.markdown("""<style id="final-contrast-tags-only">
-.stMultiSelect span[data-baseweb="tag"],
-[data-testid="stMultiSelect"] span[data-baseweb="tag"],
-.stMultiSelect [data-baseweb="tag"],
-span[data-baseweb="tag"],
-[data-baseweb="tag"] {
-    background: #0b2e40 !important;
-    background-color: #0b2e40 !important;
-    color: #ffffff !important;
-    -webkit-text-fill-color: #ffffff !important;
-    border: 1.5px solid #22d3ee !important;
+# --- MultiSelect كحلي مطفي بأعلى أولوية (واجهة فقط — لا يمس A4) ---
+st.markdown("""<style id="final-matte-multiselect-navy">
+@media screen {
+  div[data-testid="stMultiSelect"] div[data-baseweb="select"] > div,
+  [data-testid="stMultiSelect"] [data-baseweb="select"] > div {
+    background: #0a1929 !important;
+    background-color: #0a1929 !important;
+    background-image: none !important;
+    border: 1px solid #1e4976 !important;
     box-shadow: none !important;
-    text-shadow: none !important;
-    font-weight: 700 !important;
+    border-radius: 10px !important;
+  }
+  div[data-testid="stMultiSelect"] span[data-baseweb="tag"],
+  div[data-testid="stMultiSelect"] [data-baseweb="tag"],
+  [data-testid="stMultiSelect"] span[data-baseweb="tag"],
+  [data-baseweb="tag"] {
+    background: #102a43 !important;
+    background-color: #102a43 !important;
+    background-image: none !important;
+    border: 1px solid #3b82f6 !important;
+    box-shadow: none !important;
+    border-radius: 8px !important;
+    padding: 6px 12px !important;
+    margin: 4px 0 !important;
     height: auto !important;
-    min-height: 28px !important;
-    white-space: normal !important;
-    line-height: 1.5 !important;
     max-width: 100% !important;
-}
-.stMultiSelect span[data-baseweb="tag"] *,
-[data-testid="stMultiSelect"] span[data-baseweb="tag"] *,
-span[data-baseweb="tag"] *,
-[data-baseweb="tag"] * {
-    color: #ffffff !important;
-    -webkit-text-fill-color: #ffffff !important;
-    fill: #ffffff !important;
+    white-space: normal !important;
+  }
+  [data-baseweb="tag"] span,
+  div[data-testid="stMultiSelect"] [data-baseweb="tag"] span {
+    color: #f8fafc !important;
+    -webkit-text-fill-color: #f8fafc !important;
     font-weight: 700 !important;
+    font-size: 14.5px !important;
+    line-height: 1.6 !important;
+    white-space: normal !important;
+    text-shadow: none !important;
+  }
+  [data-baseweb="tag"] svg,
+  [data-baseweb="tag"] [role="presentation"],
+  div[data-testid="stMultiSelect"] [data-baseweb="tag"] svg,
+  div[data-testid="stMultiSelect"] [data-baseweb="tag"] [role="presentation"] {
+    color: #93c5fd !important;
+    fill: #93c5fd !important;
+  }
+  [data-baseweb="tag"]:hover svg,
+  [data-baseweb="tag"] svg:hover,
+  [data-baseweb="tag"] [role="presentation"]:hover,
+  div[data-testid="stMultiSelect"] [data-baseweb="tag"]:hover svg {
+    color: #f87171 !important;
+    fill: #f87171 !important;
+  }
+  [data-baseweb="popover"] ul,
+  [data-baseweb="popover"] li,
+  [role="option"],
+  li[role="option"] {
+    background: #0a1929 !important;
+    background-color: #0a1929 !important;
+    color: #f8fafc !important;
+    -webkit-text-fill-color: #f8fafc !important;
+    box-shadow: none !important;
+  }
+  [data-baseweb="popover"] li:hover,
+  [role="option"]:hover,
+  [role="option"][aria-selected="true"],
+  li[role="option"]:hover,
+  li[role="option"][aria-selected="true"] {
+    background: #163a5f !important;
+    color: #f8fafc !important;
+    -webkit-text-fill-color: #f8fafc !important;
+  }
 }
-.stMultiSelect span[data-baseweb="tag"] svg,
-[data-testid="stMultiSelect"] span[data-baseweb="tag"] svg,
-[data-baseweb="tag"] svg {
-    color: #ffffff !important;
-    fill: #ffffff !important;
-}
-
 </style>""", unsafe_allow_html=True)
 
 try:
