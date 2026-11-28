@@ -5123,6 +5123,113 @@ def _admin_violation_lines_for_zero_ratio(
             )
     return lines
 
+_LIABILITY_RATIO_CODE_SKIP = frozenset({
+    "100", "75", "25", "0", "60", "60/1", "60/2", "60/3", "60/2/1", "60/2/2", "60/2/3",
+})
+
+
+def _extract_statute_codes_from_text(raw) -> list[str]:
+    """استخراج أرقام المواد/الفقرات من نص عربي (للتنظيف فقط — لا لإقحام مواد في الإدانة)."""
+    rx_tbl = r"(?:الفقرة\s*\(\d+\)\s*من\s*)?جدول(?:\s+المخالفات)?(?:\s+رقم)?\s*\(?[0-9/]+\)?"
+    s = re.sub(rx_tbl, " ", str(raw or ""))
+    out: list[str] = []
+    pat = r"(?:المادة|المادتان|المادتين|المواد|اللائحة|الفقرة)\s*((?:\s*(?:و|،|,)?\s*\(?\d+(?:/(?:[0-9]+|[أ-ي]))*\)?)+)"
+    for m in re.finditer(pat, s):
+        for k in re.findall(r"\d+(?:/(?:[0-9]+|[أ-ي]))*", m.group(1)):
+            if k not in _LIABILITY_RATIO_CODE_SKIP and k not in out:
+                out.append(k)
+    for m in re.finditer(r"\b(\d+(?:/\d+){2,})\b", s):
+        if m.group(1) not in _LIABILITY_RATIO_CODE_SKIP and m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
+def _statute_codes_from_selected_articles(selected_ids=None) -> list[str]:
+    """المصدر الحصري لمواد الإدانة: statuteKeys (أو code فقط) للخيارات المحددة في القائمة."""
+    ids = list(selected_ids if selected_ids is not None else (st.session_state.get("selected_articles") or []))
+    art_map = globals().get("TRAFFIC_LAW_BY_ID") or {}
+    if not art_map:
+        raw = globals().get("TRAFFIC_LAW_ARTICLES") or []
+        if isinstance(raw, dict):
+            art_map = raw
+        else:
+            art_map = {
+                str(x.get("id") or "").strip(): x
+                for x in raw
+                if isinstance(x, dict) and str(x.get("id") or "").strip()
+            }
+    out: list[str] = []
+    for sid in ids:
+        ks = str(sid or "").strip()
+        alias_map = globals().get("_TRAFFIC_ARTICLE_ID_ALIASES") or {}
+        ks = str(alias_map.get(ks, ks)).strip()
+        art = art_map.get(ks) if isinstance(art_map, dict) else None
+        if not isinstance(art, dict):
+            continue
+        keys = art.get("statuteKeys")
+        if isinstance(keys, (list, tuple)) and keys:
+            for key in keys:
+                code = str(key or "").strip()
+                if code and code not in _LIABILITY_RATIO_CODE_SKIP and code not in out:
+                    out.append(code)
+            continue
+        # لا تمسح كل حقول الخيار (label/opinion) حتى لا تُقحم مواد مذكورة عرضاً
+        for code in _extract_statute_codes_from_text(str(art.get("code") or "")):
+            if code not in out:
+                out.append(code)
+    return out
+
+
+def _prune_conviction_reasons_to_allowed(text: str, allowed_codes: set[str]) -> str:
+    """احذف من نص أسباب الإدانة الأسطر التي تسند مواداً لم تَعُد مختارة في القائمة."""
+    allowed = set(allowed_codes or set())
+    lines_out = []
+    for line in str(text or "").splitlines():
+        raw = str(line or "")
+        codes = _extract_statute_codes_from_text(raw)
+        if not codes:
+            lines_out.append(raw)
+            continue
+        disallowed = [c for c in codes if c not in allowed]
+        if not disallowed:
+            lines_out.append(raw)
+            continue
+        # أسطر إسناد مواد فقط: احذفها إن لم يبقَ أي كود مسموح
+        allowed_in_line = [c for c in codes if c in allowed]
+        if not allowed_in_line:
+            continue
+        lines_out.append(raw)
+    return "\n".join(lines_out).strip()
+
+
+def sync_liability_reasons_to_selected_articles(selected_ids=None) -> None:
+    """عند تغيّر قائمة المواد: أزل من أسباب الإدانة المخزّنة أي مواد لم تَعُد مختارة."""
+    ids = list(selected_ids if selected_ids is not None else (st.session_state.get("selected_articles") or []))
+    sig = tuple(ids)
+    if st.session_state.get("_liability_selected_articles_sig") == sig:
+        return
+    allowed = set(_statute_codes_from_selected_articles(ids))
+    for field_id in ("p1_reasons", "p2_reasons"):
+        try:
+            current = _read_tab3_saved_text(field_id)
+        except Exception:
+            current = str(st.session_state.get(field_id) or "")
+        pruned = _prune_conviction_reasons_to_allowed(current, allowed)
+        if pruned != str(current or "").strip():
+            try:
+                manual = _tab3_text_is_manual(field_id)
+            except Exception:
+                manual = False
+            try:
+                _write_tab3_saved_text(field_id, pruned, mark_manual=manual)
+            except Exception:
+                st.session_state[field_id] = pruned
+    # أعد بناء HTML الرأي من المصدر الحصري عند الدورة التالية
+    st.session_state.pop("liability_html", None)
+    st.session_state.pop(SAVED_OPINION_TEXT, None)
+    st.session_state["_liability_selected_articles_sig"] = sig
+
+
 def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ratio, p2_reasons):
     # أولاً/ثانياً للأطراف فقط — مواد المدان تُرقَّم بحروف أ. ب. ج. مع إزاحة
     party_ords = ("أولاً", "ثانياً")
@@ -5259,60 +5366,24 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         t = re.sub(rx, "", t).strip()
         return t.strip("«»\"' ")
 
-    def _codes(s):
-        rx_tbl = r"(?:الفقرة\s*\(\d+\)\s*من\s*)?جدول(?:\s+المخالفات)?(?:\s+رقم)?\s*\(?[0-9/]+\)?"
-        s = re.sub(rx_tbl, " ", str(s or ""))
-        out = []
-        skip = {"100", "75", "25", "0", "60", "60/1", "60/2", "60/3", "60/2/1", "60/2/2", "60/2/3"}
-        pat = r"(?:المادة|المادتان|المادتين|المواد|اللائحة|الفقرة)\s*((?:\s*(?:و|،|,)?\s*\(?\d+(?:/(?:[0-9]+|[أ-ي]))*\)?)+)"
-        for m in re.finditer(pat, s):
-            for k in re.findall(r"\d+(?:/(?:[0-9]+|[أ-ي]))*", m.group(1)):
-                if k not in skip and k not in out:
-                    out.append(k)
-        for m in re.finditer(r"\b(\d+(?:/\d+){2,})\b", s):
-            if m.group(1) not in skip and m.group(1) not in out:
-                out.append(m.group(1))
-        return out
-
-    sel_c = []
-    _raw_arts = globals().get("TRAFFIC_LAW_ARTICLES") or []
-    art_d = _raw_arts if isinstance(_raw_arts, dict) else {
-        str(x.get("id") or x.get("code") or i).strip(): x
-        for i, x in enumerate(_raw_arts) if isinstance(x, dict)
-    }
-    for sid in list(st.session_state.get("selected_articles") or []):
-        ks = str(sid).strip()
-        v = art_d.get(ks)
-        if isinstance(v, dict):
-            s_in = f"المادة ({v.get('code','')}) " + " ".join(str(x) for x in v.values() if isinstance(x, (str, int)))
-        else:
-            s_in = ks
-        for c in _codes(s_in):
-            if c not in sel_c:
-                sel_c.append(c)
+    # المصدر الحصري لبنود الإدانة: خيارات قائمة المواد المختارة فقط (statuteKeys)
+    # لا تُستنتج مواد من نص الأسباب أو وصف الحادث أو كلمات المسار/التعدي/الوفاة
+    sel_c = _statute_codes_from_selected_articles(st.session_state.get("selected_articles") or [])
 
     def _collect(reasons_raw, unlic, sole):
-        ls = reasons_raw if isinstance(reasons_raw, (list, tuple)) else str(reasons_raw or "").splitlines()
-        cs = list(sel_c) if sole else []
-        for r in ls:
-            rw = str(r or "").strip()
-            if not rw or ("60/2/1" in rw and "60/2/2" in rw):
-                continue
-            if sole and sel_c and "(54)" in rw and "(57)" in rw and "54" not in sel_c:
-                continue
-            for c in _codes(rw):
-                if c not in cs:
-                    cs.append(c)
-        cs = cs or list(sel_c)
+        # reasons_raw / sole يُبقيان للتوافق في التوقيع فقط — لا يُستخرج منهما أي مواد
+        _ = (reasons_raw, sole)
+        cs = list(sel_c)
         out, seen = [], set()
         for c in cs:
-            # لا تحذف المادة 32 إذا اختارها المستخدم صراحة في selected_articles
+            # المادة 32: تبقى إن اختارها المستخدم؛ أو تُضاف إدارياً عند غير مؤهل للقيادة
             if c == "32" and not unlic and "32" not in sel_c:
                 continue
             tx = _txt(c)
             if c not in seen and tx:
                 seen.add(c)
                 out.append((c, tx))
+        # ملاحظة المخالفة الإدارية المستقلة للمادة (32) عند غير مؤهل للقيادة — دون تغيير
         if unlic and "32" not in seen:
             out.append(("32", _txt("32")))
         return out
@@ -5460,6 +5531,10 @@ def resolve_liability_ratios_from_session(*, update_widget_state: bool = True):
     return p1_title, int(p1_ratio), p1_reasons, p2_title, int(p2_ratio), p2_reasons
 
 def build_liability_html_from_session(*, update_widget_state: bool = True) -> str:
+    try:
+        sync_liability_reasons_to_selected_articles(st.session_state.get("selected_articles") or [])
+    except Exception:
+        pass
     p1_title, p1_ratio, p1_reasons, p2_title, p2_ratio, p2_reasons = resolve_liability_ratios_from_session(
         update_widget_state=update_widget_state,
     )
@@ -8228,6 +8303,8 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         format_func=lambda article_id: TRAFFIC_LAW_BY_ID[article_id]["label"],
         key="selected_articles"
     )
+    # القائمة هي المصدر الحصري: عند الحذف من القائمة تختفي فوراً من أسباب الإدانة المخزّنة والتقرير
+    sync_liability_reasons_to_selected_articles(selected_law_ids)
     render_legal_articles_inserter(
         [TRAFFIC_LAW_BY_ID[article_id]["code"] for article_id in selected_law_ids if article_id in TRAFFIC_LAW_BY_ID],
         p1_reasons_key="p1_reasons",
