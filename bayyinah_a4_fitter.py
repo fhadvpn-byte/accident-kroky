@@ -8,7 +8,7 @@ CLEAN_A4_ASSETS = """<!-- BAYYINAH_CLEAN_A4_START -->
 <style id="BAYYINAH_CLEAN_A4_STYLE">
 .page.report-page, .report-page.page, div.page.report-page {
   width: 210mm !important;
-  min-height: 296mm !important;
+  min-height: 297mm !important;
   height: auto !important;
   max-height: none !important;
   overflow: visible !important;
@@ -16,6 +16,18 @@ CLEAN_A4_ASSETS = """<!-- BAYYINAH_CLEAN_A4_START -->
   flex-direction: column !important;
   justify-content: space-between !important;
   box-sizing: border-box !important;
+}
+.a4-keep-together, .liability-section {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+.section-badge {
+  page-break-after: avoid;
+  break-after: avoid;
+}
+.section-badge + * {
+  page-break-before: avoid;
+  break-before: avoid;
 }
 .page.report-page .page-body,
 .page.report-page .page-body-flex,
@@ -148,23 +160,42 @@ table.sign-table th[colspan] {
   flex: 0 0 auto !important;
 }
 @media print {
-  @page { size: A4 portrait; margin: 0mm !important; }
-  .page.report-page, div.page.report-page {
-    width: 210mm !important;
-    min-height: 295mm !important;
-    height: 296mm !important;
-    max-height: 296mm !important;
+  @page { size: A4 portrait; margin: 7mm 8mm !important; }
+  .page.report-page, div.page.report-page, .page, .a4-page, .report-page {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    min-height: 283mm !important;
+    height: 283mm !important;
+    max-height: 283mm !important;
+    margin: 0 !important;
+    padding: 3mm 2mm !important;
+    box-sizing: border-box !important;
     overflow: hidden !important;
+    box-shadow: none !important;
     page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
-  .page.report-page:last-of-type { page-break-after: auto !important; }
+  .page.report-page:last-of-type,
+  .page:last-of-type,
+  .a4-page:last-of-type,
+  .report-page:last-of-type { page-break-after: auto !important; break-after: auto !important; }
+  .section-badge { page-break-after: avoid !important; break-after: avoid !important; }
+  .section-badge + *,
+  .a4-keep-together { page-break-inside: avoid !important; break-inside: avoid !important; }
+  .section-badge + * { page-break-before: avoid !important; break-before: avoid !important; }
   table.sign-table {
     display: table !important;
     table-layout: fixed !important;
     width: 100% !important;
     border-collapse: collapse !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-before: avoid !important;
   }
-  table.sign-table tr { display: table-row !important; }
+  table.sign-table tr { display: table-row !important; page-break-inside: avoid !important; }
   table.sign-table th, table.sign-table td {
     display: table-cell !important;
     width: 33.33% !important;
@@ -239,9 +270,9 @@ table.sign-table th[colspan] {
       );
       if (!boxes.length) return;
       var ruler = doc.createElement('div');
-      ruler.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:295mm;visibility:hidden;pointer-events:none;';
+      ruler.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:280mm;visibility:hidden;pointer-events:none;';
       page.appendChild(ruler);
-      var maxH = ruler.offsetHeight || 1116;
+      var maxH = ruler.offsetHeight || 1058;
       page.removeChild(ruler);
       var footer = page.querySelector(':scope > [class*="footer"], :scope > footer, .official-page-footer, .official-footer, .page-footer');
       var body = page.querySelector('.page-body-flex, .page-body, .p2-body-flex, .p3-body-flex, .autofit-page-body, [class*="-body-flex"]');
@@ -284,16 +315,28 @@ table.sign-table th[colspan] {
           if (fs <= minFont + 0.001) break;
         }
       }
-      page.style.setProperty('min-height', '296mm', 'important');
+      /* الشاشة: ورقة 297mm؛ الطباعة تُضبط بـ @media print إلى 283mm داخل هوامش @page */
+      page.style.setProperty('min-height', '297mm', 'important');
       if (footer) footer.style.setProperty('margin-top', 'auto', 'important');
       hardenSignTables(page);
     });
   }
   window.__fitBayyinahCleanA4 = fitReportPages;
+  function lockPrintPageBoxes(doc) {
+    if (!doc) return;
+    doc.querySelectorAll('.page, .a4-page, .report-page').forEach(function(page) {
+      page.style.setProperty('width', '100%', 'important');
+      page.style.setProperty('height', '283mm', 'important');
+      page.style.setProperty('min-height', '283mm', 'important');
+      page.style.setProperty('max-height', '283mm', 'important');
+      page.style.setProperty('margin', '0', 'important');
+      page.style.setProperty('overflow', 'hidden', 'important');
+    });
+  }
   function run() { fitReportPages(document); }
   [40, 180, 450, 900, 1600].forEach(function(ms) { setTimeout(run, ms); });
   window.addEventListener('load', run);
-  window.addEventListener('beforeprint', run);
+  window.addEventListener('beforeprint', function() { run(); lockPrintPageBoxes(document); });
   window.addEventListener('resize', run);
 })();
 </script>

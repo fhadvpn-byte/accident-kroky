@@ -4209,12 +4209,12 @@ def render_direct_print_button(
     <style>
         @page {
             size: A4 portrait;
-            margin: 0mm;
+            margin: 7mm 8mm;
         }
         @media print {
             button, .no-print, .print-btn, .toolbar, .bayyinah-print-bar { display: none !important; }
             html, body {
-                width: 210mm !important;
+                width: auto !important;
                 height: auto !important;
                 max-height: none !important;
                 margin: 0 !important;
@@ -4238,14 +4238,17 @@ def render_direct_print_button(
                 height: auto !important;
                 max-height: none !important;
                 overflow: visible !important;
+                width: 100% !important;
             }
             .page, .a4-page, .report-page {
-                width: 210mm !important;
-                height: 294mm !important;
-                min-height: 294mm !important;
-                max-height: 294mm !important;
-                margin: 0 auto !important;
-                padding: 6mm 11mm 5mm 11mm !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
+                height: 283mm !important;
+                min-height: 283mm !important;
+                max-height: 283mm !important;
+                margin: 0 !important;
+                padding: 3mm 2mm !important;
                 box-sizing: border-box !important;
                 overflow: hidden !important;
                 border: none !important;
@@ -4259,6 +4262,18 @@ def render_direct_print_button(
                 page-break-inside: avoid !important;
                 break-inside: avoid !important;
                 flex-shrink: 0 !important;
+            }
+            .a4-keep-together, .liability-section {
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+            }
+            .section-badge {
+                page-break-after: avoid !important;
+                break-after: avoid !important;
+            }
+            .section-badge + * {
+                page-break-before: avoid !important;
+                break-before: avoid !important;
             }
             .official-page-footer, .official-footer, .page-footer, .footer {
                 position: relative !important;
@@ -6011,8 +6026,10 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
 
     inner_content = "".join(blocks)
     return (
+        '<div class="a4-keep-together liability-section">'
         f'<div class="section-badge">الرأي والمسؤولية</div>'
         f'<div class="box-content liability-box autofit-box section-box content-box report-box" data-autofit="liability">{inner_content}</div>'
+        '</div>'
     )
 
 
@@ -7826,7 +7843,7 @@ st.markdown("""
         h3 { font-size: 1rem !important; }
     }
     @media print {
-        @page { size: A4; margin: 0; }
+        @page { size: A4 portrait; margin: 7mm 8mm; }
         section[data-testid="stSidebar"],
         [data-testid="stSidebar"],
         [data-testid="stSidebarContent"],
@@ -11229,8 +11246,10 @@ def build_full_a4_report_html():
         photos_pages_html += f"""
         <div class="page report-page photo-annex">
             {build_header()}
+            <div class="a4-keep-together" style="flex:1 1 auto; min-height:0;">
             <div class="section-badge">ملحق الصور الفوتوغرافية لموقع الحادث</div>
             <div class="photo-grid">{photo_cards}</div>
+            </div>
             {official_footer_html}
         </div>
         """
@@ -11260,11 +11279,13 @@ def build_full_a4_report_html():
         sketch_page_html = f"""
         <div class="page report-page">
             {build_header()}
+            <div class="a4-keep-together" style="flex:1 1 auto; min-height:0; display:flex; flex-direction:column;">
             <div class="section-badge">كروكي وتوثيق موقع الحادث</div>
-            <div style="width:100%; text-align:center; margin-top:2px;">
+            <div style="width:100%; text-align:center; margin-top:2px; flex:1 1 auto;">
                 {sketch_figure}
             </div>
             {legend_table_html}
+            </div>
             {official_footer_html}
         </div>
         """
@@ -11275,7 +11296,7 @@ def build_full_a4_report_html():
     <meta charset="UTF-8">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@500;700&display=swap');
-        @page {{ size: A4 portrait; margin: 0mm; }}
+        @page {{ size: A4 portrait; margin: 7mm 8mm; }}
         html, body {{
             height: auto !important; max-height: none !important; margin: 0;
             display: block !important; overflow: visible !important;
@@ -11830,10 +11851,10 @@ def build_full_a4_report_html():
         }}
         @media print {{
             html, body {{
-                width: 210mm !important;
+                width: auto !important;
                 height: auto !important; max-height: none !important;
                 display: block !important; overflow: visible !important;
-                background: #ffffff; margin: 0 !important; padding: 0 !important;
+                background: #ffffff !important; margin: 0 !important; padding: 0 !important;
                 -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
             }}
             body > div:not(.bayyinah-print-bar),
@@ -11853,17 +11874,20 @@ def build_full_a4_report_html():
             [data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"] {{
                 display: none !important;
             }}
-            .report-viewport {{
+            .report-viewport, .report-sheet {{
                 overflow: visible !important; height: auto !important; max-height: none !important;
-                width: 210mm; max-width: 210mm; display: block !important;
+                width: 100% !important; max-width: 100% !important; display: block !important;
+                margin: 0 !important; padding: 0 !important;
             }}
             .page, .a4-page, .report-page {{
-                width: 210mm !important;
-                height: 294mm !important;
-                min-height: 294mm !important;
-                max-height: 294mm !important;
-                margin: 0 auto !important;
-                padding: 6mm 11mm 5mm 11mm !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
+                height: 283mm !important;
+                min-height: 283mm !important;
+                max-height: 283mm !important;
+                margin: 0 !important;
+                padding: 3mm 2mm !important;
                 box-sizing: border-box !important;
                 overflow: hidden !important;
                 border: none !important;
@@ -11879,9 +11903,27 @@ def build_full_a4_report_html():
                 transform: none !important;
                 flex-shrink: 0 !important;
             }}
-            .page.page-p2 {{
-                height: 294mm !important;
-                max-height: 294mm !important;
+            .page.page-p2,
+            .page.page-p3,
+            .page.photo-annex {{
+                height: 283mm !important;
+                min-height: 283mm !important;
+                max-height: 283mm !important;
+            }}
+            .a4-keep-together,
+            .liability-section {{
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+            }}
+            .section-badge {{
+                page-break-after: avoid !important;
+                break-after: avoid !important;
+            }}
+            .section-badge + .box-content,
+            .section-badge + .a4-keep-together,
+            .section-badge + * {{
+                page-break-before: avoid !important;
+                break-before: avoid !important;
             }}
             .box-content, .box-content.liability-box, .liability-box,
             .autofit-box:not(.sign-table):not(table.sign-table),
@@ -12012,8 +12054,11 @@ def build_full_a4_report_html():
                 break-before: avoid !important;
             }}
             .photo-annex {{
-                overflow: hidden; height: 294mm; max-height: 294mm; min-height: 294mm;
-                padding: 7mm 11mm 6mm 11mm;
+                overflow: hidden !important;
+                height: 283mm !important;
+                max-height: 283mm !important;
+                min-height: 283mm !important;
+                padding: 3mm 2mm !important;
             }}
             .photo-annex .photo-card, .photo-annex .photo-meta {{ overflow: visible; max-height: none; }}
             .photo-annex .header-logo img {{ height: 72px; max-width: 80px; }}
@@ -12275,7 +12320,7 @@ def build_full_a4_report_html():
       }});
     }}
     function autoBalanceReportPages() {{
-      /* قياس .report-page بـ 295mm؛ صفّر min-height قبل القياس؛ ابدأ 13.5/1.42؛ حد أدنى 10.5؛ badge≥12.5 */
+      /* قياس .report-page بـ 280mm (مساحة الطباعة داخل هوامش 7mm)؛ صفّر min-height قبل القياس */
       var pages = document.querySelectorAll(".report-page, .a4-page, .page");
       var initialBase = 13.5;
       var minFont = 10.5;
@@ -12298,7 +12343,7 @@ def build_full_a4_report_html():
         );
         if (!boxes.length) continue;
         var ruler = document.createElement("div");
-        ruler.style.cssText = "position:absolute;top:0;left:0;width:1px;height:295mm;visibility:hidden;pointer-events:none;";
+        ruler.style.cssText = "position:absolute;top:0;left:0;width:1px;height:280mm;visibility:hidden;pointer-events:none;";
         page.appendChild(ruler);
         var maxH = ruler.offsetHeight || 1116;
         page.removeChild(ruler);
@@ -12339,7 +12384,7 @@ def build_full_a4_report_html():
             if (fontPx <= minFont + 0.001) break;
           }}
         }}
-        /* للشاشة فقط — أزل min-height قبل الطباعة حتى لا تتغلب على max-height: 294mm في @media print */
+        /* للشاشة فقط — أعد 297mm؛ الطباعة تفرض 283mm عبر @media print مع هوامش @page */
         page.style.minHeight = "296mm";
         if (footer) footer.style.setProperty("margin-top", "auto", "important");
       }}
@@ -12350,6 +12395,12 @@ def build_full_a4_report_html():
       var pages = document.querySelectorAll(".page, .a4-page, .report-page");
       for (var i = 0; i < pages.length; i++) {{
         pages[i].style.removeProperty("min-height");
+        pages[i].style.setProperty("width", "100%", "important");
+        pages[i].style.setProperty("height", "283mm", "important");
+        pages[i].style.setProperty("max-height", "283mm", "important");
+        pages[i].style.setProperty("min-height", "283mm", "important");
+        pages[i].style.setProperty("margin", "0", "important");
+        pages[i].style.setProperty("overflow", "hidden", "important");
       }}
     }}
     function _scheduleAutoBalance() {{
@@ -12416,10 +12467,14 @@ def build_full_a4_report_html():
         <div class="page report-page page-flow page-p2">
             {build_header()}
             <div class="page-body page-body-flex autofit-page-body">
+            <div class="a4-keep-together">
             <div class="section-badge">نتائج الحادث</div>
             <div class="box-content autofit-box section-box content-box report-box results-box" data-autofit="results">{results_html}</div>
+            </div>
+            <div class="a4-keep-together">
             <div class="section-badge">كيفية وقوع الحادث</div>
             <div class="box-content autofit-box section-box content-box report-box how-happened-box" data-autofit="how">{acc_how_html}</div>
+            </div>
             {liability_html}
             </div>
             {official_footer_html}
@@ -12440,6 +12495,7 @@ def build_full_a4_report_html():
                     <tr><td class="actions-body autofit-box" data-autofit="actions">{final_actions_html}</td></tr>
                 </table></div>
                 {criminal_details_html}
+                <div class="a4-keep-together sign-block">
                 <table class="sign-table" role="table">
                     <colgroup>{sign_colgroup}</colgroup>
                     <thead>
@@ -12452,6 +12508,7 @@ def build_full_a4_report_html():
                     <tr class="sig-row">{sign_sig_cells}</tr>
                     </tbody>
                 </table>
+                </div>
             </div>
             {official_footer_html}
         </div>
