@@ -8,7 +8,7 @@ CLEAN_A4_ASSETS = """<!-- BAYYINAH_CLEAN_A4_START -->
 <style id="BAYYINAH_CLEAN_A4_STYLE">
 .page.report-page, .report-page.page, div.page.report-page {
   width: 210mm !important;
-  min-height: 297mm !important;
+  min-height: 274mm !important;
   height: auto !important;
   max-height: none !important;
   overflow: visible !important;
@@ -166,19 +166,22 @@ table.sign-table th[colspan] {
     width: 100% !important;
     max-width: 100% !important;
     min-width: 0 !important;
-    min-height: 277mm !important;
-    height: 277mm !important;
-    max-height: 277mm !important;
+    min-height: 274mm !important;
+    height: auto !important;
+    max-height: none !important;
     margin: 0 auto !important;
     padding: 5mm 6mm !important;
     box-sizing: border-box !important;
     overflow: visible !important;
     box-shadow: none !important;
     transform: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
     page-break-after: always !important;
     break-after: page !important;
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
   }
   table:not(.sign-table) {
     table-layout: fixed !important;
@@ -334,8 +337,11 @@ table.sign-table th[colspan] {
           if (fs <= minFont + 0.001) break;
         }
       }
-      /* الشاشة: ورقة 297mm؛ الطباعة تُضبط بـ @media print إلى 277mm داخل هوامش @page 10mm */
-      page.style.setProperty('min-height', '297mm', 'important');
+      /* الشاشة/الطباعة: min-height مرن بلا قصّ؛ التذييل يستقر أسفل الورقة */
+      page.style.setProperty('min-height', '274mm', 'important');
+      page.style.setProperty('height', 'auto', 'important');
+      page.style.setProperty('max-height', 'none', 'important');
+      page.style.setProperty('overflow', 'visible', 'important');
       if (footer) footer.style.setProperty('margin-top', 'auto', 'important');
       hardenSignTables(page);
     });
@@ -345,11 +351,14 @@ table.sign-table th[colspan] {
     if (!doc) return;
     doc.querySelectorAll('.page, .a4-page, .report-page').forEach(function(page) {
       page.style.setProperty('width', '100%', 'important');
-      page.style.setProperty('height', '277mm', 'important');
-      page.style.setProperty('min-height', '277mm', 'important');
-      page.style.setProperty('max-height', '277mm', 'important');
+      page.style.setProperty('height', 'auto', 'important');
+      page.style.setProperty('min-height', '274mm', 'important');
+      page.style.setProperty('max-height', 'none', 'important');
       page.style.setProperty('margin', '0', 'important');
-      page.style.setProperty('overflow', 'hidden', 'important');
+      page.style.setProperty('overflow', 'visible', 'important');
+      page.style.setProperty('display', 'flex', 'important');
+      page.style.setProperty('flex-direction', 'column', 'important');
+      page.style.setProperty('justify-content', 'space-between', 'important');
     });
   }
   function run() { fitReportPages(document); }

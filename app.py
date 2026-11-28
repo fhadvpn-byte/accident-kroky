@@ -4246,9 +4246,9 @@ def render_direct_print_button(
                 width: 100% !important;
                 max-width: 100% !important;
                 min-width: 0 !important;
-                height: 277mm !important;
-                min-height: 277mm !important;
-                max-height: 277mm !important;
+                height: auto !important;
+                min-height: 274mm !important;
+                max-height: none !important;
                 margin: 0 auto !important;
                 padding: 5mm 6mm !important;
                 box-sizing: border-box !important;
@@ -4261,8 +4261,8 @@ def render_direct_print_button(
                 justify-content: space-between !important;
                 page-break-after: always !important;
                 break-after: page !important;
-                page-break-inside: avoid !important;
-                break-inside: avoid !important;
+                page-break-inside: auto !important;
+                break-inside: auto !important;
                 transform: none !important;
                 flex-shrink: 0 !important;
             }
@@ -5565,7 +5565,7 @@ def _admin_violation_lines_for_zero_ratio(
             f"• ثبتت مخالفة إدارية مستقلة على ({title}) بقيادة المركبة قبل الحصول على رخصة القيادة اللازمة "
             f"وفق المادة (32) من نظام المرور والفقرة (11) من جدول المخالفات رقم (5) الملحق به، "
             f"وهي مخالفة إدارية مستقلة لا علاقة سببية لها بوقوع الحادث وفق الفقرة (60/1) من اللائحة التنفيذية، "
-            f"ويُطبّق بشأنها الجزاء النظامي دون أن تؤثر على إعفائه من مسؤولية الحادث (0%)."
+            f"ولا تؤثر على إعفائه من مسؤولية الحادث (0%)."
         )
         if "art_77" in ids or re.search(r"المادة\s*\(\s*77\s*\)", blob):
             lines.append(
@@ -5591,13 +5591,14 @@ def _admin_violation_lines_for_zero_ratio(
                 f"• ثبتت مخالفة إدارية مستقلة على ({title}) بعدم وجود تأمين سارٍ للمركبة "
                 f"وفق المادة (8/ج) من نظام المرور والفقرة (3) من جدول المخالفات رقم (1) الملحق به، "
                 f"وهي مخالفة إدارية مستقلة لا علاقة سببية لها بوقوع الحادث وفق الفقرة (60/1) من اللائحة التنفيذية، "
-                f"ويُطبّق بشأنها الجزاء النظامي دون أن تؤثر على نسبة مسؤوليته عن الحادث."
+                f"ولا تؤثر على إعفائه من مسؤولية الحادث (0%)."
             )
         if has_33:
             lines.append(
                 f"• ثبتت مخالفة إدارية مستقلة على ({title}) تتعلق برخصة القيادة وفق المادة (33) من نظام المرور "
                 f"(انتهاء الصلاحية و/أو عدم الحمل مع الاعتداد بالرخصة الرقمية)، "
-                f"ويُطبّق بشأنها الجزاء النظامي دون أن تؤثر على إعفائه من مسؤولية الحادث (0%) إن ثبتت براءته."
+                f"وهي مخالفة إدارية مستقلة لا علاقة سببية لها بوقوع الحادث وفق الفقرة (60/1) من اللائحة التنفيذية، "
+                f"ولا تؤثر على إعفائه من مسؤولية الحادث (0%)."
             )
     return lines
 
@@ -5708,6 +5709,129 @@ def sync_liability_reasons_to_selected_articles(selected_ids=None) -> None:
     st.session_state["_liability_selected_articles_sig"] = sig
 
 
+
+def _accident_involves_pedestrians() -> bool:
+    """هل الحادث دهس أو فيه طرف ماشٍ/مشاة؟"""
+    acc_type = str(
+        st.session_state.get("p1_acc_type_choice")
+        or st.session_state.get("p1_acc_type")
+        or ""
+    ).strip()
+    if "دهس" in acc_type or "مشاة" in acc_type or "ماشي" in acc_type or "ماشٍ" in acc_type:
+        return True
+    for p in list(st.session_state.get("parties") or []):
+        if not isinstance(p, dict):
+            continue
+        if _is_pedestrian_party(p):
+            return True
+        role = str(p.get("المشاركة") or "")
+        if any(x in role for x in ("مشاة", "عابر", "ماشي", "ماشٍ")):
+            return True
+    return False
+
+
+def _weather_is_hazardous_for_speed() -> bool:
+    """أذكر الضباب/المطر/العواصف الرملية فقط إن كانت حالة الطقس المدخلة كذلك فعلاً."""
+    w = str(
+        st.session_state.get("p1_acc_weather_choice")
+        or st.session_state.get("p1_acc_weather")
+        or ""
+    ).strip()
+    return any(x in w for x in ("ضباب", "مطر", "أمطار", "غبار", "عاصف", "عواصف", "رمال", "رملية"))
+
+
+def _compact_conviction_texts(selected_ids=None) -> list[str]:
+    """بند مركّز واحد لكل سبب مختار من المحرك (أ، ب، ج...) بلا اقتباس مطوّل أو تكرار."""
+    ids = list(selected_ids if selected_ids is not None else (st.session_state.get("selected_articles") or []))
+    aliases = globals().get("_TRAFFIC_ARTICLE_ID_ALIASES") or {}
+    art_map = globals().get("TRAFFIC_LAW_BY_ID") or {}
+    has_ped = _accident_involves_pedestrians()
+    weather_hz = _weather_is_hazardous_for_speed()
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def _add(text: str):
+        t = re.sub(r"\s+", " ", str(text or "").strip()).rstrip(".")
+        if not t:
+            return
+        if t + "." not in out and t not in out:
+            out.append(t + ".")
+
+    for raw in ids:
+        aid = str(aliases.get(str(raw or "").strip(), str(raw or "").strip()) or "").strip()
+        if not aid or aid in seen:
+            continue
+        seen.add(aid)
+
+        if aid == "art_50_control_speed":
+            base = (
+                "المادة (50) من نظام المرور والفقرتان (50/2/4) و(50/9/3) من لائحته التنفيذية؛ "
+                "لعدم السيطرة على المركبة وعدم مواءمة سرعتها مع ظروف ومنعطفات الطريق لتفادي وقوع الحادث"
+            )
+            if weather_hz:
+                base += "، مع مراعاة ظروف الرؤية والطقس القائمة"
+            _add(base)
+            continue
+
+        if aid == "art_50_lanes":
+            _add(
+                "المادتان (50) و(51) من نظام المرور والفقرة (50/7/4) من لائحته التنفيذية "
+                "والفقرة (7) من جدول المخالفات رقم (3) الملحق بالنظام؛ "
+                "لعدم الالتزام بحدود المسارات المحددة على الطريق وتخطي الخطوط الطولية المتصلة"
+            )
+            continue
+
+        if aid == "art_50_60_1_pedestrian_caution":
+            if has_ped:
+                _add(
+                    "المادة (60) من نظام المرور والفقرة (50/2/1) من اللائحة التنفيذية؛ "
+                    "لعدم أخذ الحيطة والحذر اللازمين أثناء السير وعدم تخفيف السرعة لتفادي تعريض المشاة للخطر"
+                )
+            else:
+                _add(
+                    "المادة (60) من نظام المرور والفقرة (50/2/1) من اللائحة التنفيذية؛ "
+                    "لعدم أخذ الحيطة والحذر اللازمين أثناء السير"
+                )
+            continue
+
+        # مواد المشاة: لا تُدرج في الإدانة إن لم يكن الحادث دهساً/فيه مشاة
+        if not has_ped and aid in {
+            "art_55_driver",
+            "art_55_pedestrian",
+            "art_50_54_pedestrian_priority",
+            "art_56_1_2_pedestrian_crossing",
+            "art_56_table1_5_pedestrian_signals",
+        }:
+            continue
+
+        art = art_map.get(aid) if isinstance(art_map, dict) else None
+        if not isinstance(art, dict):
+            continue
+        compact = str(art.get("compactConviction") or "").strip()
+        if compact:
+            _add(compact)
+            continue
+        # صياغة مختصرة من legalOpinion دون اقتباس نصوص النظام المطوّلة
+        lo = str(art.get("legalOpinion") or "").strip()
+        if lo:
+            lo = re.sub(r"\s+", " ", lo).strip()
+            # أزل ذكر المشاة من الرأي إن لم ينطبق
+            if not has_ped:
+                lo = re.sub(r"لتفادي تعريض المشاة للخطر", "", lo)
+                lo = re.sub(r"تعريض المشاة للخطر", "تعريض مستخدمي الطريق للخطر", lo)
+                lo = re.sub(r"\s{2,}", " ", lo).strip(" ،.")
+            _add(lo)
+            continue
+        rp = str(art.get("resultPoint") or "").strip().rstrip(".")
+        code = str(art.get("code") or "").strip()
+        if rp and code:
+            _add(f"{code}؛ ل{rp}" if not rp.startswith(("عدم", "قياد", "استعمال", "تجاوز")) else f"{code}؛ ل{rp}")
+        elif rp:
+            _add(rp)
+    return out
+
+
+
 def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ratio, p2_reasons):
     # أولاً/ثانياً للأطراف فقط — مواد المدان تُرقَّم بحروف أ. ب. ج. مع إزاحة
     party_ords = ("أولاً", "ثانياً")
@@ -5726,7 +5850,6 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         drv = ts.split("/", 1)[1].strip() if "/" in ts else ts
         lbl = "الطرف الأول" if int(idx) == 1 else "الطرف الثاني"
 
-        # 1) الفحص القطعي عبر مطابقة الاسم في جميع هياكل جدول الأطراف داخل الجلسة
         cand_rows = []
         p_main = st.session_state.get("parties")
         if isinstance(p_main, list):
@@ -5787,7 +5910,6 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
             if "مؤهل" in qual_v:
                 return False
 
-        # 2) إذا وجد محرر جدول Streamlit (edited_rows) نقرأ التعديل المباشر حسب ترتيب الصف (0 للطرف الأول، 1 للطرف الثاني)
         for k_s, v_s in list(st.session_state.items()):
             if isinstance(v_s, dict) and "edited_rows" in v_s and isinstance(v_s["edited_rows"], dict):
                 ed = v_s["edited_rows"].get(int(idx) - 1) or v_s["edited_rows"].get(str(int(idx) - 1))
@@ -5805,121 +5927,7 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
                     if "مؤهل" in q_ed:
                         return False
 
-        # 3) صمام أمان صارم: لا تُسند مخالفة رخصة أبداً إلا بتحقق صريح ومؤكد
         return False
-
-    _fb = {
-        "32": "يحظر على أي شخص قيادة أي مركبة قبل الحصول على رخصة القيادة اللازمة وفقاً لأحكام هذا النظام ولائحته.",
-        "50": "يجب الالتزام بتنظيمات السير على الطريق، وفقاً لما يحدده النظام واللائحة.",
-        "51": "تحدد اللائحة قواعد السير على الطرق والمسارات والتجاوز والأفضلية وعلامات الطريق وإشاراته.",
-        "54": "تكون أفضلية المرور في التقاطعات غير المنظمة وفق القواعد المحددة في هذا النظام ولائحته التنفيذية.",
-        "57": "يجب على قائدي المركبات وركابها استخدام أحزمة الأمان أثناء السير على الطرق.",
-    }
-
-    def _txt(c):
-        c = str(c or "").strip()
-        if not c:
-            return ""
-        fn_lk = globals().get("_lookup_statutory_text")
-        t = str(fn_lk(c) or "").strip() if callable(fn_lk) else ""
-        st_map = globals().get("TRAFFIC_STATUTORY_TEXTS")
-        if not t and isinstance(st_map, dict):
-            t = str(st_map.get(c) or "").strip()
-        if not t:
-            try:
-                import traffic_law_1443 as tl
-                for a in vars(tl).values():
-                    vs = a.values() if isinstance(a, dict) else (a if isinstance(a, (list, tuple)) else [])
-                    for v in vs:
-                        if isinstance(v, dict) and str(v.get("code") or "").strip() == c:
-                            t = str(v.get("statute") or v.get("text") or "").strip()
-                            if t:
-                                break
-                    if t:
-                        break
-            except Exception:
-                pass
-        t = t or _fb.get(c, "")
-        rx = r"^•?\s*(?:نص\s+)?(?:المادة|اللائحة|الفقرة)\s*\([^)]+\)[^«:\"]*[:«\"]\s*"
-        t = re.sub(rx, "", t).strip()
-        return t.strip("«»\"' ")
-
-    # المصدر الحصري لبنود الإدانة: خيارات قائمة المواد المختارة فقط (statuteKeys)
-    # لا تُستنتج مواد من نص الأسباب أو وصف الحادث أو كلمات المسار/التعدي/الوفاة
-    sel_c = _statute_codes_from_selected_articles(st.session_state.get("selected_articles") or [])
-
-    def _clean_quote_body(tx: str) -> str:
-        """نص داخل «...» بلا نقاط مكررة في النهاية."""
-        body = str(tx or "").strip().strip("«»\"' ")
-        body = re.sub(r"[\s.。…]+$", "", body)
-        return body.strip()
-
-    def _expand_codes_for_print(codes):
-        """كل مادة/فقرة بند مستقل؛ أدرج المادة الأم قبل فقرات اللائحة دون تكرار."""
-        out, seen = [], set()
-        for raw in codes:
-            c = str(raw or "").strip()
-            if not c or c in _LIABILITY_RATIO_CODE_SKIP:
-                continue
-            is_reg = False
-            try:
-                is_reg = bool(_is_regulation_paragraph_key(c))
-            except Exception:
-                is_reg = ("/" in c) and (c not in ("8/ج",))
-            if is_reg:
-                try:
-                    parent = str(_parent_system_article_key(c) or "").strip()
-                except Exception:
-                    parent = c.split("/", 1)[0] if "/" in c else ""
-                if parent and parent not in seen:
-                    ptx = _clean_quote_body(_txt(parent))
-                    if ptx:
-                        seen.add(parent)
-                        out.append((parent, ptx))
-            if c in seen:
-                continue
-            tx = _clean_quote_body(_txt(c))
-            if not tx:
-                continue
-            seen.add(c)
-            out.append((c, tx))
-        return out
-
-    def _collect(reasons_raw, unlic, sole):
-        # reasons_raw / sole يُبقيان للتوافق في التوقيع فقط — لا يُستخرج منهما أي مواد
-        _ = (reasons_raw, sole)
-        cs = list(sel_c)
-        # المادة 32 تُضاف إدارياً عند غير مؤهل دون أن تُستبعد إن اختارها المستخدم
-        if unlic and "32" not in cs:
-            cs = list(cs) + ["32"]
-        return _expand_codes_for_print(cs)
-
-    def _statute_li(c, tx, letter, cset):
-        """بند أبجدي مستقل لكل مادة أو فقرة — بلا دمج مادتين في سطر واحد."""
-        _ = cset
-        ec = html.escape(str(c))
-        etx = html.escape(_clean_quote_body(tx))
-        mark = html.escape(letter)
-        is_reg = False
-        try:
-            is_reg = bool(_is_regulation_paragraph_key(c))
-        except Exception:
-            is_reg = ("/" in str(c)) and (str(c) not in ("8/ج",))
-        if is_reg:
-            try:
-                parent = str(_parent_system_article_key(c) or "").strip()
-            except Exception:
-                parent = str(c).split("/", 1)[0]
-            era = html.escape(parent or str(c).split("/", 1)[0])
-            return (
-                f"<li class='liability-reason'><strong>{mark}.</strong> "
-                f"الفقرة ({ec}) من اللائحة التنفيذية للمادة ({era}) "
-                f"والتي تنص على: «{etx}».</li>"
-            )
-        return (
-            f"<li class='liability-reason'><strong>{mark}.</strong> "
-            f"المادة ({ec}) من نظام المرور والتي تنص على: «{etx}».</li>"
-        )
 
     def _party_is_deceased(title_html: str, idx: int) -> bool:
         raw = html.unescape(str(title_html or ""))
@@ -5934,26 +5942,39 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         health = str((row or {}).get("الحالة") or "").strip().replace("ى", "ي")
         return ("متوف" in health) or health in ("وفاة", "متوفي")
 
-    def _conv(ord_label, ts, ratio, st_list, party_idx: int = 1):
-        """طرف مدان بنسبة >0: أولاً/ثانياً ثم مواد بحروف."""
-        cset = {x[0] for x in st_list}
+    def _conviction_lis(unlic: bool) -> str:
+        texts = list(_compact_conviction_texts(st.session_state.get("selected_articles") or []))
+        if unlic:
+            lic_line = (
+                "المادة (32) من نظام المرور والفقرة (11) من جدول المخالفات رقم (5) الملحق به؛ "
+                "لقيادة المركبة قبل الحصول على رخصة القيادة اللازمة."
+            )
+            if not any("المادة (32)" in t for t in texts):
+                texts.append(lic_line)
         li = []
-        for i, (c, tx) in enumerate(st_list):
+        for i, tx in enumerate(texts):
             letter = letter_marks[i] if i < len(letter_marks) else str(i + 1)
-            li.append(_statute_li(c, tx, letter, cset))
-        ul = f"<ul class='liability-reasons'>{''.join(li)}</ul>" if li else ""
+            li.append(
+                f"<li class='liability-reason'><strong>{html.escape(letter)}.</strong> "
+                f"{html.escape(tx)}</li>"
+            )
+        return f"<ul class='liability-reasons'>{''.join(li)}</ul>" if li else ""
+
+    def _conv(ord_label, ts, ratio, unlic, party_idx: int = 1):
+        """طرف مدان بنسبة >0: أولاً/ثانياً ثم بنود مركّزة بحروف."""
+        ul = _conviction_lis(unlic)
         deceased_note = ""
         if _party_is_deceased(ts, party_idx):
             deceased_note = (
-                "<div class='liability-admin-note' style='margin-top:4px;'>"
-                "• مع مراعاة أن المخالفات المرورية الإدارية تسقط بوفاة المخالف بموجب المادة (79/2) من نظام المرور، "
-                "مع بقاء المسؤولية في الحقوق الخاصة وفق الوجه الشرعي والنظامي."
+                "<div class='liability-admin-note liability-deceased-note'>"
+                "علماً بأن المخالفات المرورية الإدارية تسقط عن المتوفى بموجب المادة (79/2) من نظام المرور، "
+                "دون إخلال بما يتقرر للحقوق الخاصة شرعاً ونظاماً."
                 "</div>"
             )
         return (
             "<div class='liability-block'>"
             f"<div class='liability-heading'><strong>{html.escape(ord_label)}:</strong> "
-            f"تحمّل مسؤولية وقوع الحادث على {ts} بنسبة ({ratio}%) من المسؤولية؛ لمخالفته الآتي:</div>"
+            f"تقع مسؤولية الحادث على {ts} بنسبة ({ratio}%)؛ لمخالفته الأحكام النظامية الآتية:</div>"
             f"{ul}{deceased_note}</div>"
         )
 
@@ -5962,19 +5983,18 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         adm_bits = []
         if _party_is_deceased(ts, party_idx):
             adm_bits.append(
-                "<div class='liability-innocent liability-admin-note' style='margin-top:4px;'>"
-                f"• بالنسبة لـ({ts}): تسقط المخالفات المرورية الإدارية بوفاة المخالف بموجب المادة (79/2) من نظام المرور، "
-                "مع بقاء المسؤولية في الحقوق الخاصة وفق الوجه الشرعي والنظامي."
+                "<div class='liability-innocent liability-admin-note'>"
+                f"علماً بأن المخالفات المرورية الإدارية تسقط عن المتوفى ({ts}) بموجب المادة (79/2) من نظام المرور، "
+                "دون إخلال بما يتقرر للحقوق الخاصة شرعاً ونظاماً."
                 "</div>"
             )
         elif unlic:
-            t32 = html.escape(_txt("32"))
             adm_bits.append(
-                "<div class='liability-innocent liability-admin-note' style='margin-top:4px;'>"
-                f"• ثبتت مخالفة إدارية مستقلة على ({ts}) بقيادة المركبة قبل الحصول على رخصة القيادة اللازمة "
-                f"وفق المادة (32) من نظام المرور والفقرة (11) من جدول المخالفات رقم (5) الملحق به والتي تنص على: «{t32}»، "
+                "<div class='liability-innocent liability-admin-note'>"
+                f"ثبتت مخالفة إدارية مستقلة على ({ts}) بقيادة المركبة قبل الحصول على رخصة القيادة اللازمة "
+                f"وفق المادة (32) من نظام المرور والفقرة (11) من جدول المخالفات رقم (5) الملحق به، "
                 "وهي مخالفة إدارية مستقلة لا علاقة سببية لها بوقوع الحادث وفق الفقرة (60/1) من اللائحة التنفيذية، "
-                "ويُطبّق بشأنها الجزاء النظامي دون أن تؤثر على إعفائه من مسؤولية الحادث (0%)."
+                "ولا تؤثر على إعفائه من مسؤولية الحادث (0%)."
                 "</div>"
             )
         try:
@@ -5988,10 +6008,11 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
                     vins = str(veh.get("التأمين") or "")
                     if any(x in vins for x in ("غير مؤمن", "غير مؤمنة", "منته")) and not _party_is_deceased(ts, party_idx):
                         adm_bits.append(
-                            "<div class='liability-innocent liability-admin-note' style='margin-top:4px;'>"
-                            f"• ثبتت مخالفة إدارية مستقلة على ({ts}) بعدم وجود تأمين سارٍ للمركبة "
+                            "<div class='liability-innocent liability-admin-note'>"
+                            f"ثبتت مخالفة إدارية مستقلة على ({ts}) بعدم وجود تأمين سارٍ للمركبة "
                             "وفق المادة (8/ج) من نظام المرور والفقرة (3) من جدول المخالفات رقم (1) الملحق به، "
-                            "وهي مخالفة إدارية مستقلة لا علاقة سببية لها بوقوع الحادث وفق الفقرة (60/1) من اللائحة التنفيذية."
+                            "وهي مخالفة إدارية مستقلة لا علاقة سببية لها بوقوع الحادث وفق الفقرة (60/1) من اللائحة التنفيذية، "
+                            "ولا تؤثر على إعفائه من مسؤولية الحادث (0%)."
                             "</div>"
                         )
                     break
@@ -6007,7 +6028,6 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         )
 
     u1, u2 = _unlic(1, p1_title), _unlic(2, p2_title)
-    # عدد الأطراف الفعليين في جدول الأطراف (اسم أو هوية غير فارغين)
     _actual_party_rows = []
     _p_src = st.session_state.get("parties")
     if isinstance(_p_src, list):
@@ -6024,36 +6044,37 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         if _nm or _idv:
             _actual_party_count += 1
     _solo_single_party = (_actual_party_count <= 1) and (p2_ratio == 0)
-    # تمهيد ثابت بالمادة (60) فقط — لا تُدرج مواد الإدانة في الديباجة
     preamble = (
         "<div class='liability-heading liability-preamble'>"
         "بعد المعاينة واستكمال إجراءات الاستدلال، واستناداً إلى المادة (60) من نظام المرور والفقرة (60/2) من لائحته التنفيذية، "
         "تتحدد المسؤولية على النحو الآتي:"
         "</div>"
     )
-    blocks = [preamble]
-    # أولاً = الطرف الأول، ثانياً = الطرف الثاني
+    party_blocks = []
     if p1_ratio > 0:
-        blocks.append(
-            _conv(party_ords[0], safe_p1_title, p1_ratio, _collect(p1_reasons, u1, p1_ratio == 100), party_idx=1)
-        )
+        party_blocks.append(_conv(party_ords[0], safe_p1_title, p1_ratio, u1, party_idx=1))
     else:
-        blocks.append(_inn(party_ords[0], safe_p1_title, u1, party_idx=1))
+        party_blocks.append(_inn(party_ords[0], safe_p1_title, u1, party_idx=1))
     if p2_ratio > 0:
-        blocks.append(
-            _conv(party_ords[1], safe_p2_title, p2_ratio, _collect(p2_reasons, u2, p2_ratio == 100), party_idx=2)
-        )
+        party_blocks.append(_conv(party_ords[1], safe_p2_title, p2_ratio, u2, party_idx=2))
     elif not _solo_single_party:
-        # لا تُضف كتلة إعفاء الطرف الثاني في الحوادث المفردة (طرف واحد فقط)
-        blocks.append(_inn(party_ords[1], safe_p2_title, u2, party_idx=2))
+        party_blocks.append(_inn(party_ords[1], safe_p2_title, u2, party_idx=2))
 
-    inner_content = "".join(blocks)
+    joined_parties = party_blocks[0] if party_blocks else ""
+    if len(party_blocks) > 1:
+        joined_parties = (
+            party_blocks[0]
+            + "<hr class='liability-divider' />"
+            + "".join(party_blocks[1:])
+        )
+    inner_content = preamble + joined_parties
     return (
         '<div class="a4-keep-together liability-section">'
         f'<div class="section-badge">الرأي والمسؤولية</div>'
         f'<div class="box-content liability-box autofit-box section-box content-box report-box" data-autofit="liability">{inner_content}</div>'
         '</div>'
     )
+
 
 
 
@@ -8454,13 +8475,14 @@ TRAFFIC_LAW_ARTICLES = [
     {
         "id": "art_50_control_speed",
         "code": "اللائحة (50/2/4)",
-        "label": "المادة (50) واللائحة (50/2/4) و(50/9/1) و(50/9/3) - عدم السيطرة على المركبة وعدم تكييف السرعة مع ظروف ومنعطفات الطريق",
+        "label": "المادة (50) واللائحة (50/2/4) و(50/9/3) - عدم السيطرة على المركبة وعدم تكييف السرعة مع ظروف ومنعطفات الطريق",
         "category": "قواعد السير والسيطرة (المادة 50)",
         "isQuasiCriminal": False,
-        "statuteKeys": ["50", "50/2/4", "50/9/1", "50/9/3"],
+        "statuteKeys": ["50", "50/2/4", "50/9/3"],
         "resultPoint": "عدم السيطرة على المركبة وعدم تكييف السرعة مع ظروف ومنعطفات الطريق.",
         "technicalDraft": "نتيجة عدم سيطرة قائد المركبة على مركبته وعدم مواءمة سرعته مع ظروف ومنعطفات الطريق بما يحقق السلامة العامة لمستخدمي الطريق.",
-        "legalOpinion": "ثبوت المسؤولية استناداً إلى المادة (50) واللائحتين (50/2/4) و(50/9/3) لعدم السيطرة وتكييف السرعة.",
+        "legalOpinion": "ثبوت المسؤولية استناداً إلى المادة (50) والفقرتين (50/2/4) و(50/9/3) لعدم السيطرة وتكييف السرعة.",
+        "compactConviction": "المادة (50) من نظام المرور والفقرتان (50/2/4) و(50/9/3) من لائحته التنفيذية؛ لعدم السيطرة على المركبة وعدم مواءمة سرعتها مع ظروف ومنعطفات الطريق لتفادي وقوع الحادث.",
     },
     {
         "id": "art_50_sudden_brake",
@@ -8476,13 +8498,14 @@ TRAFFIC_LAW_ARTICLES = [
     {
         "id": "art_50_lanes",
         "code": "المادة (51)",
-        "label": "المادة (50) والمادة (51) واللائحة (50/6/2/7/9) والفقرة (7) من جدول المخالفات رقم (3) - عدم الالتزام بحدود المسارات المحددة على الطريق",
+        "label": "المادة (50) والمادة (51) واللائحة (50/7/4) والفقرة (7) من جدول المخالفات رقم (3) - عدم الالتزام بحدود المسارات المحددة على الطريق",
         "category": "قواعد السير والسيطرة (المادة 50)",
         "isQuasiCriminal": False,
-        "statuteKeys": ["50", "51", "50/6/2/7/9"],
+        "statuteKeys": ["50", "51", "50/7/4"],
         "resultPoint": "عدم الالتزام بحدود المسارات المحددة على الطريق أو تخطي الخطوط الطولية المتصلة.",
-        "technicalDraft": "لم يلتزم قائد المركبة بحدود المسارات المحددة، أو سار على خطوط طولية متصلة / تخطاها بالمخالفة لعلامات الطريق.",
-        "legalOpinion": "ثبوت المسؤولية استناداً إلى المادتين (50) و(51) واللائحة (50/6/2/7/9).",
+        "technicalDraft": "لم يلتزم قائد المركبة بحدود المسارات المحددة وتخطى الخطوط الطولية المتصلة بالمخالفة لعلامات الطريق.",
+        "legalOpinion": "ثبوت المسؤولية استناداً إلى المادتين (50) و(51) والفقرة (50/7/4) والفقرة (7) من جدول المخالفات رقم (3).",
+        "compactConviction": "المادتان (50) و(51) من نظام المرور والفقرة (50/7/4) من لائحته التنفيذية والفقرة (7) من جدول المخالفات رقم (3) الملحق بالنظام؛ لعدم الالتزام بحدود المسارات المحددة على الطريق وتخطي الخطوط الطولية المتصلة.",
     },
     {
         "id": "art_50_right_side",
@@ -8696,13 +8719,14 @@ TRAFFIC_LAW_ARTICLES = [
     {
         "id": "art_50_60_1_pedestrian_caution",
         "code": "المادة (50)",
-        "label": "المادة (50) والمادة (60/1) من اللائحة التنفيذية - عدم أخذ الحيطة والحذر اللازمين أثناء السير وعدم تخفيف السرعة لتفادي تعريض المشاة للخطر",
+        "label": "المادة (60) والفقرة (50/2/1) من اللائحة التنفيذية - عدم أخذ الحيطة والحذر اللازمين أثناء السير",
         "category": "المشاة والهروب من الموقع",
         "isQuasiCriminal": False,
-        "statuteKeys": ["50", "60/1", "50/9/3"],
-        "resultPoint": "عدم أخذ الحيطة والحذر اللازمين أثناء السير وعدم تخفيف السرعة لتفادي تعريض المشاة للخطر.",
-        "technicalDraft": "كما تبين من المعاينة الفنية عدم أخذ قائد المركبة الحيطة والحذر اللازمين أثناء السير وعدم تخفيف السرعة بما يكفي لتفادي تعريض المشاة للخطر.",
-        "legalOpinion": "ثبوت مسؤولية السائق استناداً إلى المادة (50) والمادة (60/1) من اللائحة التنفيذية لعدم أخذ الحيطة والحذر اللازمين أثناء السير وعدم تخفيف السرعة لتفادي تعريض المشاة للخطر.",
+        "statuteKeys": ["60", "50/2/1"],
+        "resultPoint": "عدم أخذ الحيطة والحذر اللازمين أثناء السير.",
+        "technicalDraft": "كما تبين من المعاينة الفنية عدم أخذ قائد المركبة الحيطة والحذر اللازمين أثناء السير.",
+        "legalOpinion": "ثبوت مسؤولية السائق استناداً إلى المادة (60) والفقرة (50/2/1) من اللائحة التنفيذية لعدم أخذ الحيطة والحذر اللازمين أثناء السير.",
+        "compactConviction": "المادة (60) من نظام المرور والفقرة (50/2/1) من اللائحة التنفيذية؛ لعدم أخذ الحيطة والحذر اللازمين أثناء السير.",
     },
     {
         "id": "art_50_54_pedestrian_priority",
@@ -8811,6 +8835,7 @@ TRAFFIC_STATUTORY_TEXTS = {
     "50/2/5": "يلتزم سائق المركبة بعدم استعمال المكابح (الفرامل) فجأة إلا للضرورة أو بداعي السلامة وألا يحول دون سير المركبات الأخرى أو يعاكس المنتفعين بالطريق.",
     "51": "تعد علامات الطريق والعاكسات والشاخصات الملحقة بهذا النظام جزءاً منه، ويجب على السائق التقيد بها وبالتعليمات الصادرة من الجهات المختصة، وفقاً لأحكام هذا النظام ولائحته.",
     "50/6/2/7/9": "يحظر التخطي في مسارات المرور المحددة بخطوط طولية متصلة تفصل بينها ولا يجوز السير على هذه الخطوط أو تخطيها.",
+    "50/7/4": "يحظر التخطي في مسارات المرور المحددة بخطوط طولية متصلة تفصل بينها ولا يجوز السير على هذه الخطوط أو تخطيها.",
     "53": "جهة السير على الطرق هي الجهة اليمنى.",
     "50/2/20": "على كل سائق مركبة عند التلاقي أن يقترب بقدر الإمكان من حافة مسار المركبات المخصص لاتجاه حركة المرور بحيث يترك مسافة جانبية كافية، ويجب عليه تهدئة سرعته أو التوقف عند الضرورة لحين مرور مستعملي الطريق القادمين من الجهة المقابلة.",
     "50/2/24": "على كل سائق قبل القيام بأي حركة خاصة بالانحراف بسيارته يميناً أو شمالاً أو الدوران إلى الخلف في الاتجاه المعاكس لخط سيره مراعاة التأكد من إمكان إجراء ذلك دون أن يعرض نفسه أو غيره من مستعملي الطريق للخطر، وإعطاء الإشارات اللازمة قبل بداية إجراء الحركة بوقت كاف، وألا ينعطف إلى الاتجاه الذي يرغب الدخول فيه إلا بعد التأكد من خلوه من المركبات والمشاة وأن يتم ذلك ببطء.",
@@ -8877,7 +8902,7 @@ _TRAFFIC_REGULATION_PARAGRAPH_KEYS = frozenset({
     "8/4", "32/3", "28/1", "33/2",
     "50/1/9", "50/2/1", "50/2/3", "50/2/4", "50/2/5", "50/2/12", "50/2/13", "50/2/14",
     "50/2/19", "50/2/20", "50/2/23", "50/2/24",
-    "50/6/1/1", "50/6/1/1/2", "50/6/1/1/8", "50/6/1/1/12", "50/6/2/3", "50/6/2/7", "50/6/2/7/9",
+    "50/6/1/1", "50/6/1/1/2", "50/6/1/1/8", "50/6/1/1/12", "50/6/2/3", "50/6/2/7", "50/6/2/7/9", "50/7/4",
     "50/7/5", "50/8/1", "50/9/1", "50/9/3", "50/10/1/1",
     "55/7/3", "55/10", "55/15",
     "56/1", "56/2",
@@ -9135,7 +9160,7 @@ _ARTICLE_NARRATIVE_ACTIONS = {
     "art_63_hit_and_run": "عدم توقفه في مكان الحادث وعدم إبلاغ الإدارة المختصة",
     "art_62_serious": "تسببه في حادث مروري مقترن بالتعدي والتفريط نتج عنه وفاة وإصابة جسيمة",
     "art_62_2_grave": "ارتكابه حادثاً مرورياً متعدياً ومفرطاً نتج عنه وفاة وإصابة جسيمة",
-    "art_50_60_1_pedestrian_caution": "عدم أخذه الحيطة والحذر اللازمين أثناء السير وعدم تخفيف السرعة لتفادي تعريض المشاة للخطر",
+    "art_50_60_1_pedestrian_caution": "عدم أخذه الحيطة والحذر اللازمين أثناء السير",
     "art_50_54_pedestrian_priority": "عدم إعطائه أفضلية المرور للمشاة أثناء عبورهم في المسارات المخصصة لهم",
     "art_56_1_2_pedestrian_crossing": "عبور المشاة للطريق من غير الأماكن المخصصة لهم دون التأكد من خلو الطريق",
     "art_56_table1_5_pedestrian_signals": "عدم تقيد المشاة بالإشارات الخاصة بهم وسيرهم داخل نهر الطريق",
@@ -9217,8 +9242,17 @@ def _describe_party_vehicle_intro(party_index: int, *, counterpart: bool = False
 
 def _article_action_phrase(article: dict) -> str:
     aid = str((article or {}).get("id") or "")
+    if aid == "art_50_60_1_pedestrian_caution" and not _accident_involves_pedestrians():
+        return "عدم أخذه الحيطة والحذر اللازمين أثناء السير"
+    if aid in {"art_55_driver", "art_50_54_pedestrian_priority", "art_55_pedestrian",
+               "art_56_1_2_pedestrian_crossing", "art_56_table1_5_pedestrian_signals"} and not _accident_involves_pedestrians():
+        return ""
     if aid in _ARTICLE_NARRATIVE_ACTIONS:
-        return _ARTICLE_NARRATIVE_ACTIONS[aid]
+        phrase = _ARTICLE_NARRATIVE_ACTIONS[aid]
+        if not _accident_involves_pedestrians():
+            phrase = phrase.replace("لتفادي تعريض المشاة للخطر", "").replace("تعريض المشاة للخطر", "تعريض مستخدمي الطريق للخطر")
+            phrase = re.sub(r"\s{2,}", " ", phrase).strip(" ،")
+        return phrase
     # من resultPoint: حوّل إلى مصدر مضاف بعد تنظيف «أو»
     rp = str((article or {}).get("resultPoint") or (article or {}).get("label") or "").strip()
     if " - " in rp:
@@ -9401,9 +9435,14 @@ def generate_full_accident_narrative(selected_article_ids=None, **_kwargs) -> st
                         joined = actions[0]
                     else:
                         joined = "، و".join(actions[:-1]) + f"، و{actions[-1]}" if len(actions) > 1 else actions[0]
+                    risk_tail = (
+                        " وتعريض المشاة للخطر"
+                        if _accident_involves_pedestrians()
+                        else " وانحرافها عن مسارها الآمن"
+                    )
                     clause = (
                         f"وبسبب عدم التزام قائد المركبة {ord_ar} بواجبات القيادة الآمنة، "
-                        f"و{joined}، مما أدى إلى فقدانه السيطرة على مسار مركبته وتعريض مستخدمي الطريق للخطر"
+                        f"و{joined}، مما أدى إلى فقدانه السيطرة على مسار مركبته{risk_tail}"
                     )
                 cause_parts.append(clause)
         else:
@@ -9450,16 +9489,13 @@ def generate_full_accident_narrative(selected_article_ids=None, **_kwargs) -> st
         collide_line = "وقد نتج عن ذلك اصطدام بجسم ثابت في موقع الحادث"
     elif "حيوان" in collision or "سائب" in (paragraphs[0] if paragraphs else ""):
         collide_line = "وقد نتج عن ذلك اصطدام بحيوان سائب في حرم الطريق"
-    paragraphs.append(_strip_doubt_or(collide_line + "."))
-
-    # 4) الاستقرار والنتائج
+    # 3–4) التصادم والاستقرار في فقرة واحدة مترابطة
     summary = _results_summary_phrase()
-    paragraphs.append(
-        _strip_doubt_or(
-            "واستقرت المركبات بوضعها النهائي الموضح في الرسم الكروكي المرفق، "
-            f"وقد نجم عن الحادث {summary} وفق الموضح تفصيلاً في بند نتائج الحادث."
-        )
+    collide_and_settle = (
+        f"{collide_line}، واستقرت المركبات بوضعها النهائي الموضح في الرسم الكروكي المرفق، "
+        f"وقد نجم عن الحادث {summary} وفق الموضح تفصيلاً في بند نتائج الحادث."
     )
+    paragraphs.append(_strip_doubt_or(collide_and_settle))
 
     # اضبط الطول: ادمج إلى 4–6 أسطر منطقية
     # كل عنصر في paragraphs سطر؛ إن قلّت عن 4 أضف سياقاً مختصراً
@@ -9477,7 +9513,13 @@ def generate_full_accident_narrative(selected_article_ids=None, **_kwargs) -> st
         paragraphs = paragraphs[:6]
 
     narrative = "\n".join(p.strip() for p in paragraphs if p and p.strip())
-    return _scrub_regulation_phrasing(_strip_doubt_or(narrative)).strip()
+    narrative = _scrub_regulation_phrasing(_strip_doubt_or(narrative)).strip()
+    if not _accident_involves_pedestrians():
+        narrative = re.sub(r"لتفادي\s+تعريض\s+المشاة\s+للخطر", "", narrative)
+        narrative = re.sub(r"و?تعريض\s+المشاة\s+للخطر", "", narrative)
+        narrative = re.sub(r"\s{2,}", " ", narrative)
+        narrative = re.sub(r"\s+([،.])", r"\1", narrative)
+    return narrative.strip()
 
 def apply_full_accident_narrative(*, force: bool = False, selected_article_ids=None) -> str:
     """اكتب السرد الكامل في حقل كيفية وقوع الحادث (مع تجاوز القفل اليدوي عند force)."""
@@ -11410,15 +11452,15 @@ def build_full_a4_report_html():
         .report-sheet th {{ font-weight: 700; }}
         .page, .report-page, .a4-page {{
             --shared-box-font: {a4_autofit_base_font_px}px;
-            --shared-line-height: 1.42;
+            --shared-line-height: 1.48;
             --shared-box-pad: 14px;
             --section-gap: 10px;
             background: white; width: 210mm; min-width: 210mm; max-width: 210mm;
-            min-height: 297mm; height: 297mm; max-height: 297mm;
+            min-height: 274mm; height: auto; max-height: none;
             margin: 0 auto 20px auto;
             padding: 6mm 11mm 5mm 11mm; box-sizing: border-box; position: relative;
             display: flex; flex-direction: column; justify-content: space-between;
-            overflow: hidden;
+            overflow: visible;
             box-shadow: 0 4px 12px rgba(0,0,0,0.15); page-break-after: always;
             transform: none; flex-shrink: 0;
         }}
@@ -11476,10 +11518,23 @@ def build_full_a4_report_html():
             white-space: normal;
             overflow-wrap: anywhere;
         }}
+        .page .liability-box,
+        .a4-page .liability-box,
+        .box-content.liability-box {{
+            text-align: justify !important;
+            direction: rtl !important;
+            line-height: 1.48 !important;
+            font-size: 11px !important;
+            padding: 10px 14px !important;
+            overflow: visible !important;
+            max-height: none !important;
+            height: auto !important;
+        }}
         .page .liability-admin-note,
         .a4-page .liability-admin-note {{
             font-weight: 600 !important;
             margin: 6px 0 4px;
+            text-align: justify !important;
         }}
         .page .liability-heading,
         .a4-page .liability-heading,
@@ -11487,32 +11542,43 @@ def build_full_a4_report_html():
         .a4-page .liability-nonresp {{
             font-weight: 700 !important;
             margin-bottom: 4px;
+            color: #0f3d2e !important;
+            text-align: justify !important;
+        }}
+        .page .liability-heading strong,
+        .a4-page .liability-heading strong {{
+            font-weight: 700 !important;
+            color: #0f3d2e !important;
         }}
         .page .liability-preamble,
         .a4-page .liability-preamble {{
             margin-bottom: 8px;
+            font-weight: 600 !important;
+            color: #1a1a1a !important;
         }}
         .page .liability-reasons,
         .a4-page .liability-reasons {{
-            margin: 4px 28px 10px 0;
-            padding: 0 6px 0 0;
+            margin: 4px 0 8px 0;
+            padding: 0;
             list-style-type: none;
         }}
         .page .liability-reason,
         .a4-page .liability-reason {{
-            margin-bottom: 6px;
-            padding-right: 4px;
+            margin-bottom: 4px;
+            padding-right: 10px;
             text-indent: 0;
+            text-align: justify !important;
+            line-height: 1.48 !important;
         }}
         .page .liability-block,
         .a4-page .liability-block {{
-            margin-bottom: 10px;
+            margin-bottom: 8px;
         }}
         .page .liability-divider,
         .a4-page .liability-divider {{
             border: 0;
-            border-top: 1px dashed #666;
-            margin: 10px 0;
+            border-top: 1px solid #d1fae5;
+            margin: 7px 0;
         }}
         .page .liability-nonresp,
         .a4-page .liability-nonresp {{
@@ -11866,9 +11932,9 @@ def build_full_a4_report_html():
             }}
             .page, .report-page, .a4-page {{
                 width: 210mm !important; min-width: 210mm !important; max-width: 210mm !important;
-                min-height: 297mm !important; height: 297mm !important; max-height: 297mm !important;
+                min-height: 274mm !important; height: auto !important; max-height: none !important;
                 margin: 0 auto 20px auto !important;
-                overflow: hidden !important;
+                overflow: visible !important;
                 transform: none !important;
                 display: flex !important; flex-direction: column !important;
                 justify-content: space-between !important; box-sizing: border-box !important;
@@ -11897,9 +11963,9 @@ def build_full_a4_report_html():
             .report-viewport {{ width: 100%; max-width: none; }}
             .page, .report-page, .a4-page {{
                 width: 210mm !important; min-width: 210mm !important; max-width: 210mm !important;
-                min-height: 297mm !important; height: 297mm !important; max-height: 297mm !important;
+                min-height: 274mm !important; height: auto !important; max-height: none !important;
                 margin: 0 auto 20px auto !important;
-                overflow: hidden !important;
+                overflow: visible !important;
                 transform: none !important;
                 display: flex !important; flex-direction: column !important;
                 justify-content: space-between !important; box-sizing: border-box !important;
@@ -11953,9 +12019,9 @@ def build_full_a4_report_html():
                 width: 100% !important;
                 max-width: 100% !important;
                 min-width: 0 !important;
-                height: 277mm !important;
-                min-height: 277mm !important;
-                max-height: 277mm !important;
+                height: auto !important;
+                min-height: 274mm !important;
+                max-height: none !important;
                 margin: 0 auto !important;
                 padding: 5mm 6mm !important;
                 box-sizing: border-box !important;
@@ -11968,17 +12034,18 @@ def build_full_a4_report_html():
                 justify-content: space-between !important;
                 page-break-after: always !important;
                 break-after: page !important;
-                page-break-inside: avoid !important;
-                break-inside: avoid !important;
+                page-break-inside: auto !important;
+                break-inside: auto !important;
                 transform: none !important;
                 flex-shrink: 0 !important;
             }}
             .page.page-p2,
             .page.page-p3,
             .page.photo-annex {{
-                height: 277mm !important;
-                min-height: 277mm !important;
-                max-height: 277mm !important;
+                height: auto !important;
+                min-height: 274mm !important;
+                max-height: none !important;
+                overflow: visible !important;
                 padding: 5mm 6mm !important;
             }}
             .header-Title {{
@@ -12223,9 +12290,9 @@ def build_full_a4_report_html():
             }}
             .photo-annex {{
                 overflow: visible !important;
-                height: 277mm !important;
-                max-height: 277mm !important;
-                min-height: 277mm !important;
+                height: auto !important;
+                max-height: none !important;
+                min-height: 274mm !important;
                 padding: 5mm 6mm !important;
                 width: 100% !important;
                 max-width: 100% !important;
@@ -12555,8 +12622,8 @@ def build_full_a4_report_html():
             if (fontPx <= minFont + 0.001) break;
           }}
         }}
-        /* للشاشة فقط — أعد 297mm؛ الطباعة تفرض 277mm عبر @media print مع هوامش @page */
-        page.style.minHeight = "296mm";
+        /* للشاشة: min-height مرن؛ الطباعة min-height 274mm بلا قصّ overflow */
+        page.style.minHeight = "274mm";
         if (footer) footer.style.setProperty("margin-top", "auto", "important");
       }}
       fitReportFrame();
@@ -12567,11 +12634,14 @@ def build_full_a4_report_html():
       for (var i = 0; i < pages.length; i++) {{
         pages[i].style.removeProperty("min-height");
         pages[i].style.setProperty("width", "100%", "important");
-        pages[i].style.setProperty("height", "277mm", "important");
-        pages[i].style.setProperty("max-height", "277mm", "important");
-        pages[i].style.setProperty("min-height", "277mm", "important");
+        pages[i].style.setProperty("height", "auto", "important");
+        pages[i].style.setProperty("max-height", "none", "important");
+        pages[i].style.setProperty("min-height", "274mm", "important");
         pages[i].style.setProperty("margin", "0", "important");
-        pages[i].style.setProperty("overflow", "hidden", "important");
+        pages[i].style.setProperty("overflow", "visible", "important");
+        pages[i].style.setProperty("display", "flex", "important");
+        pages[i].style.setProperty("flex-direction", "column", "important");
+        pages[i].style.setProperty("justify-content", "space-between", "important");
       }}
     }}
     function _scheduleAutoBalance() {{
