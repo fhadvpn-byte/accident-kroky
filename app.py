@@ -9736,6 +9736,24 @@ def build_full_a4_report_html():
         "signature_manager.jpg",
         "signature_manager.jpeg",
     )
+    # تهيئة محلية صريحة من session_state — يمنع UnboundLocalError بعد فصل الدالة عن نطاق السايدبار
+    _dept_defaults = default_dept_staff_for()
+    dept_region = _page1_cell(
+        st.session_state.get("p1_dept_region")
+        or _dept_defaults.get("dept_region")
+        or ""
+    )
+    dept_branch = _page1_cell(
+        st.session_state.get("p1_dept_branch")
+        or _dept_defaults.get("dept_section")
+        or ""
+    )
+    officer_1_name = _page1_cell(st.session_state.get("officer_1_name") or "")
+    officer_1_rank = _page1_cell(st.session_state.get("officer_1_rank") or "")
+    officer_2_name = _page1_cell(st.session_state.get("officer_2_name") or "")
+    officer_2_rank = _page1_cell(st.session_state.get("officer_2_rank") or "")
+    manager_name = _page1_cell(st.session_state.get("manager_name") or "")
+    manager_rank = _page1_cell(st.session_state.get("manager_rank") or "")
     def build_header():
         logo_html = f'<img src="{logo_src}" alt="شعار المرور">' if logo_src else '<div class="logo-fallback">الأمن العام<br>المرور</div>'
         return f"""
@@ -9845,14 +9863,7 @@ def build_full_a4_report_html():
     acc_cause = _page1_cell(acc_cause)
     acc_results = _page1_cell(acc_results)
     acc_how = _page1_cell(acc_how)
-    dept_region = _page1_cell(dept_region)
-    dept_branch = _page1_cell(dept_branch)
-    officer_1_name = _page1_cell(st.session_state.get("officer_1_name") or officer_1_name)
-    officer_1_rank = _page1_cell(st.session_state.get("officer_1_rank") or officer_1_rank)
-    officer_2_name = _page1_cell(st.session_state.get("officer_2_name") or officer_2_name)
-    officer_2_rank = _page1_cell(st.session_state.get("officer_2_rank") or officer_2_rank)
-    manager_name = _page1_cell(st.session_state.get("manager_name") or manager_name)
-    manager_rank = _page1_cell(st.session_state.get("manager_rank") or manager_rank)
+    # dept_region/dept_branch/officer_*/manager_* مُهيَّأة أعلاه من session_state قبل build_header
     # أعمدة جدول معد التقرير الفعلية فقط — بلا td/th فارغة يساراً؛ colspan = عدد الأعمدة
     _mgr_title = str(
         st.session_state.get("manager_title")
