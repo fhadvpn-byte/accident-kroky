@@ -887,12 +887,20 @@ PROCEDURES_IS_MANUAL = "procedures_is_manual"
 PROCEDURES_REV = "procedures_rev"
 PROC_TA_VER = "proc_ta_ver"
 PREV_SELECTED_PROCS = "prev_selected_procs"
+# مفاتيح واجهة المستخدم المطلوبة لآلية القفل الثابتة
+ACTIONS_FINAL_TEXT = "actions_final_text"
+ACTIONS_TEXTAREA_WIDGET = "actions_textarea_widget"
+ACTIONS_MANUAL_LOCKED = "actions_manual_locked"
+PREV_ACTIONS_SELECTION = "_prev_actions_selection"
 PROCEDURES_PERSIST_KEYS = (
     SAVED_PROCEDURES_TEXT,
     PROCEDURES_IS_MANUAL,
     PROCEDURES_REV,
     PROC_TA_VER,
     PREV_SELECTED_PROCS,
+    ACTIONS_FINAL_TEXT,
+    ACTIONS_MANUAL_LOCKED,
+    PREV_ACTIONS_SELECTION,
 )
 
 
@@ -902,12 +910,35 @@ def _ensure_procedures_defaults() -> None:
     st.session_state.setdefault(PROCEDURES_REV, 0)
     st.session_state.setdefault(PROC_TA_VER, int(st.session_state.get(PROCEDURES_REV) or 0))
     st.session_state.setdefault(PREV_SELECTED_PROCS, [])
+    st.session_state.setdefault(ACTIONS_FINAL_TEXT, "")
+    st.session_state.setdefault(ACTIONS_MANUAL_LOCKED, False)
+    st.session_state.setdefault(PREV_ACTIONS_SELECTION, [])
     # ترحيل النص القديم من actions_taken_editor إن وُجد
     if _is_blank_form_value(st.session_state.get(SAVED_PROCEDURES_TEXT)):
         legacy = st.session_state.get("actions_taken_editor")
         if not _is_blank_form_value(legacy):
             st.session_state[SAVED_PROCEDURES_TEXT] = str(legacy)
-    # مواءمة إصداري مفتاح الودجت
+    # مواءمة الأسماء الجديدة ↔ القديمة
+    if _is_blank_form_value(st.session_state.get(ACTIONS_FINAL_TEXT)) and not _is_blank_form_value(
+        st.session_state.get(SAVED_PROCEDURES_TEXT)
+    ):
+        st.session_state[ACTIONS_FINAL_TEXT] = str(st.session_state.get(SAVED_PROCEDURES_TEXT) or "")
+    elif not _is_blank_form_value(st.session_state.get(ACTIONS_FINAL_TEXT)) and _is_blank_form_value(
+        st.session_state.get(SAVED_PROCEDURES_TEXT)
+    ):
+        st.session_state[SAVED_PROCEDURES_TEXT] = str(st.session_state.get(ACTIONS_FINAL_TEXT) or "")
+    # قفل يدوي موحّد
+    locked = bool(st.session_state.get(ACTIONS_MANUAL_LOCKED)) or bool(
+        st.session_state.get(PROCEDURES_IS_MANUAL)
+    )
+    st.session_state[ACTIONS_MANUAL_LOCKED] = locked
+    st.session_state[PROCEDURES_IS_MANUAL] = locked
+    # بصمة الاختيارات
+    if not isinstance(st.session_state.get(PREV_SELECTED_PROCS), list):
+        st.session_state[PREV_SELECTED_PROCS] = []
+    if not isinstance(st.session_state.get(PREV_ACTIONS_SELECTION), list):
+        st.session_state[PREV_ACTIONS_SELECTION] = list(st.session_state.get(PREV_SELECTED_PROCS) or [])
+    # لا نغيّر مفتاح الودجت — ثابت actions_textarea_widget
     try:
         ver = int(st.session_state.get(PROC_TA_VER) or 0)
     except (TypeError, ValueError):
@@ -919,16 +950,15 @@ def _ensure_procedures_defaults() -> None:
     synced = max(ver, rev)
     st.session_state[PROC_TA_VER] = synced
     st.session_state[PROCEDURES_REV] = synced
-    if not isinstance(st.session_state.get(PREV_SELECTED_PROCS), list):
-        st.session_state[PREV_SELECTED_PROCS] = []
 
 
 def _procedures_widget_key() -> str:
-    rev = int(st.session_state.get(PROC_TA_VER) or st.session_state.get(PROCEDURES_REV) or 0)
-    return f"procedures_ta_{rev}"
+    """مفتاح ثابت لنص الإجراءات — لا يتغيّر مع rerun حتى لا يُفقد التعديل اليدوي."""
+    return ACTIONS_TEXTAREA_WIDGET
 
 
 def _bump_procedures_rev() -> None:
+    """للتوافق فقط — لا يغيّر مفتاح الودجت الثابت."""
     try:
         new_ver = int(st.session_state.get(PROC_TA_VER) or st.session_state.get(PROCEDURES_REV) or 0) + 1
     except (TypeError, ValueError):
@@ -938,11 +968,30 @@ def _bump_procedures_rev() -> None:
 
 
 def _procedures_is_manual() -> bool:
-    return bool(st.session_state.get(PROCEDURES_IS_MANUAL))
+    return bool(st.session_state.get(ACTIONS_MANUAL_LOCKED)) or bool(
+        st.session_state.get(PROCEDURES_IS_MANUAL)
+    )
+
+
+def _dedupe_procedure_bodies(bodies) -> list:
+    """أزل الأسطر المتطابقة قبل الترقيم مع الإبقاء على الترتيب."""
+    out = []
+    seen = set()
+    for body in bodies or []:
+        clean = str(body or "").strip()
+        clean = re.sub(r"^\d+\s*[-–—.)]\s*", "", clean).strip()
+        if not clean:
+            continue
+        key = re.sub(r"\s+", " ", clean)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(clean)
+    return out
 
 
 def _build_procedures_text_from_selection(selected_keys=None) -> str:
-    """ابنِ نص الإجراءات من المفاتيح المختارة (مع جمع بنود الوفيات)."""
+    """ابنِ نص الإجراءات من المفاتيح المختارة مع إزالة التكرار قبل الترقيم."""
     if selected_keys is None:
         selected_keys = [
             key for key in (st.session_state.get("selected_actions_multi") or [])
@@ -959,14 +1008,11 @@ def _build_procedures_text_from_selection(selected_keys=None) -> str:
         deaths_count = int(st.session_state.get("p1_acc_deaths") or 0)
     except (TypeError, ValueError):
         deaths_count = 0
-    if "action_scenario_text" in globals():
-        lines = [
-            f"{idx}- {action_scenario_text(key, deaths_count)}"
-            for idx, key in enumerate(selected_keys, start=1)
-        ]
-    else:
-        lines = []
-        for idx, key in enumerate(selected_keys, start=1):
+    bodies = []
+    for key in selected_keys:
+        if "action_scenario_text" in globals():
+            text = action_scenario_text(key, deaths_count)
+        else:
             text = ACTIONS_SCENARIOS[key]
             try:
                 num = int(str(key).strip().split(".", 1)[0].strip())
@@ -979,7 +1025,12 @@ def _build_procedures_text_from_selection(selected_keys=None) -> str:
                     .replace("للمتوفى", "للمتوفين")
                     .replace("المتوفى", "المتوفين")
                 )
-            lines.append(f"{idx}- {text}")
+        for part in str(text or "").splitlines():
+            bodies.append(part)
+    deduped = _dedupe_procedure_bodies(bodies)
+    lines = []
+    for idx, body in enumerate(deduped, start=1):
+        lines.append(f"{idx}- {body}")
     return "\n".join(lines)
 
 
@@ -988,9 +1039,11 @@ def _write_saved_procedures(
     *,
     mark_manual: bool | None = None,
     bump_rev: bool = False,
+    sync_widget: bool = True,
 ) -> None:
     cleaned = str(text or "")
     st.session_state[SAVED_PROCEDURES_TEXT] = cleaned
+    st.session_state[ACTIONS_FINAL_TEXT] = cleaned
     # مرآة للتوافق مع المسارات القديمة
     st.session_state["actions_taken_editor"] = cleaned
     try:
@@ -999,8 +1052,13 @@ def _write_saved_procedures(
         st.session_state["final_actions_html"] = ""
     if mark_manual is True:
         st.session_state[PROCEDURES_IS_MANUAL] = True
+        st.session_state[ACTIONS_MANUAL_LOCKED] = True
     elif mark_manual is False:
         st.session_state[PROCEDURES_IS_MANUAL] = False
+        st.session_state[ACTIONS_MANUAL_LOCKED] = False
+    if sync_widget:
+        # حدّث الودجت الثابت قبل الرسم فقط — لا تستخدم value= مع key=
+        st.session_state[ACTIONS_TEXTAREA_WIDGET] = cleaned
     if bump_rev:
         _bump_procedures_rev()
     try:
@@ -1008,6 +1066,94 @@ def _write_saved_procedures(
     except (TypeError, ValueError):
         deaths_count = 0
     st.session_state["_actions_plural_deaths_sig"] = deaths_count
+
+
+def _sync_actions_widget_into_final(*, lock_if_changed: bool = False) -> str:
+    """انسخ قيمة ودجت الإجراءات إلى النص المعتمد للتقرير (قبل A4 / عند مغادرة التبويب)."""
+    _ensure_procedures_defaults()
+    widget_val = st.session_state.get(ACTIONS_TEXTAREA_WIDGET)
+    if widget_val is None:
+        # ترحيل من مفتاح الودجت القديم المتغيّر إن وُجد
+        for k, v in list(st.session_state.items()):
+            if str(k).startswith("procedures_ta_") and not _is_blank_form_value(v):
+                widget_val = v
+                st.session_state[ACTIONS_TEXTAREA_WIDGET] = str(v)
+                break
+    if widget_val is None:
+        return str(
+            st.session_state.get(ACTIONS_FINAL_TEXT)
+            or st.session_state.get(SAVED_PROCEDURES_TEXT)
+            or ""
+        )
+    text = str(widget_val)
+    prev = str(
+        st.session_state.get(ACTIONS_FINAL_TEXT)
+        or st.session_state.get(SAVED_PROCEDURES_TEXT)
+        or ""
+    )
+    if text != prev:
+        _write_saved_procedures(
+            text,
+            mark_manual=True if (lock_if_changed or _procedures_is_manual()) else None,
+            bump_rev=False,
+            sync_widget=False,
+        )
+    else:
+        # ثبّت المرايا حتى لو تطابق النص
+        st.session_state[ACTIONS_FINAL_TEXT] = text
+        st.session_state[SAVED_PROCEDURES_TEXT] = text
+        st.session_state["actions_taken_editor"] = text
+        try:
+            st.session_state["final_actions_html"] = build_final_actions_html(text)
+        except Exception:
+            pass
+    return text
+
+
+def _on_actions_textarea_change() -> None:
+    """on_change: اعتماد الكتابة فوراً في النص النهائي مع تفعيل القفل اليدوي."""
+    _write_saved_procedures(
+        st.session_state.get(ACTIONS_TEXTAREA_WIDGET, ""),
+        mark_manual=True,
+        bump_rev=False,
+        sync_widget=False,
+    )
+    try:
+        sync_permanent_form_data(reason="procedures_onchange")
+    except Exception:
+        pass
+
+
+def _on_actions_save_click() -> None:
+    """on_click لزر حفظ النص — يعتمد الودجت ويقفل للطباعة."""
+    _write_saved_procedures(
+        st.session_state.get(ACTIONS_TEXTAREA_WIDGET, ""),
+        mark_manual=True,
+        bump_rev=False,
+        sync_widget=False,
+    )
+    st.session_state["_actions_save_toast"] = True
+    try:
+        sync_permanent_form_data(reason="procedures_save")
+    except Exception:
+        pass
+
+
+def _on_actions_restore_click() -> None:
+    """on_click لاستعادة القالب التلقائي من البنود المختارة مع تصفير القفل."""
+    restored = _build_procedures_text_from_selection()
+    _write_saved_procedures(restored, mark_manual=False, bump_rev=False, sync_widget=True)
+    sel = [
+        key
+        for key in (st.session_state.get("selected_actions_multi") or [])
+        if "ACTIONS_SCENARIOS" in globals() and key in ACTIONS_SCENARIOS
+    ]
+    st.session_state[PREV_SELECTED_PROCS] = list(sel)
+    st.session_state[PREV_ACTIONS_SELECTION] = list(sel)
+    try:
+        sync_permanent_form_data(reason="procedures_restore")
+    except Exception:
+        pass
 
 
 def _write_actions_editor(cur_acts):
@@ -1020,16 +1166,27 @@ def _write_actions_editor(cur_acts):
         key for key in (cur_acts or [])
         if key in ACTIONS_SCENARIOS
     ]
-    prev_keys = list(st.session_state.get(PREV_SELECTED_PROCS) or [])
+    prev_keys = list(
+        st.session_state.get(PREV_ACTIONS_SELECTION)
+        or st.session_state.get(PREV_SELECTED_PROCS)
+        or []
+    )
+    if tuple(prev_keys) == tuple(new_keys):
+        return
     if _procedures_is_manual():
-        current = str(st.session_state.get(SAVED_PROCEDURES_TEXT) or "")
+        current = str(
+            st.session_state.get(ACTIONS_FINAL_TEXT)
+            or st.session_state.get(SAVED_PROCEDURES_TEXT)
+            or ""
+        )
         merged = _smart_merge_procedures_text(prev_keys, new_keys, current)
         if merged != current:
-            _write_saved_procedures(merged, mark_manual=True, bump_rev=True)
+            _write_saved_procedures(merged, mark_manual=True, bump_rev=False, sync_widget=True)
     else:
         text = _build_procedures_text_from_selection(new_keys)
-        _write_saved_procedures(text, mark_manual=False, bump_rev=True)
+        _write_saved_procedures(text, mark_manual=False, bump_rev=False, sync_widget=True)
     st.session_state[PREV_SELECTED_PROCS] = list(new_keys)
+    st.session_state[PREV_ACTIONS_SELECTION] = list(new_keys)
 
 _VEHICLE_ORDINALS_AR = {
     1: "الأولى",
@@ -3457,21 +3614,28 @@ def get_form_value(key: str, default=None):
             sh_legacy = shadow.get(key)
             if not _is_blank_form_value(sh_legacy):
                 return sh_legacy
-    # الإجراءات المتخذة: المصدر saved_procedures_text
-    if key in (SAVED_PROCEDURES_TEXT, "actions_taken_editor", "final_actions_html"):
+    # الإجراءات المتخذة: المصدر actions_final_text / saved_procedures_text حصراً
+    if key in (
+        SAVED_PROCEDURES_TEXT,
+        ACTIONS_FINAL_TEXT,
+        "actions_taken_editor",
+        "final_actions_html",
+        ACTIONS_TEXTAREA_WIDGET,
+    ):
         if key != "final_actions_html":
-            saved_proc = st.session_state.get(SAVED_PROCEDURES_TEXT)
-            if not _is_blank_form_value(saved_proc):
-                return saved_proc
+            for cand in (
+                st.session_state.get(ACTIONS_FINAL_TEXT),
+                st.session_state.get(SAVED_PROCEDURES_TEXT),
+                st.session_state.get(ACTIONS_TEXTAREA_WIDGET),
+            ):
+                if not _is_blank_form_value(cand):
+                    return cand
             shadow = st.session_state.get("_PERMANENT_FORM_DATA_")
             if isinstance(shadow, dict):
-                sh_proc = shadow.get(SAVED_PROCEDURES_TEXT)
-                if not _is_blank_form_value(sh_proc):
-                    return sh_proc
-                if key == "actions_taken_editor":
-                    sh_legacy = shadow.get("actions_taken_editor")
-                    if not _is_blank_form_value(sh_legacy):
-                        return sh_legacy
+                for sk in (ACTIONS_FINAL_TEXT, SAVED_PROCEDURES_TEXT, "actions_taken_editor"):
+                    sh_proc = shadow.get(sk)
+                    if not _is_blank_form_value(sh_proc):
+                        return sh_proc
     if key in st.session_state and not _is_blank_form_value(st.session_state.get(key)):
         return st.session_state.get(key)
     shadow = st.session_state.get("_PERMANENT_FORM_DATA_")
@@ -5928,8 +6092,14 @@ def load_a4_report_fields_from_session(*, update_widget_state: bool = False) -> 
     )
     if rights_status == RIGHTS_CUSTOM_OPTION:
         rights_status = str(get_form_value("rights_custom") or "")
+    try:
+        _sync_actions_widget_into_final(lock_if_changed=True)
+    except Exception:
+        pass
     actions_raw = str(
-        get_form_value(SAVED_PROCEDURES_TEXT)
+        get_form_value(ACTIONS_FINAL_TEXT)
+        or get_form_value(SAVED_PROCEDURES_TEXT)
+        or get_form_value(ACTIONS_TEXTAREA_WIDGET)
         or get_form_value("actions_taken_editor")
         or ""
     )
@@ -7817,6 +7987,10 @@ def _on_active_tab_change():
     except Exception:
         pass
     try:
+        _sync_actions_widget_into_final(lock_if_changed=True)
+    except Exception:
+        pass
+    try:
         sync_permanent_form_data(reason="tab_change")
     except Exception:
         pass
@@ -9689,12 +9863,18 @@ def _parse_procedure_bodies(text: str) -> list[str]:
 
 def _format_procedure_bodies(bodies: list[str]) -> str:
     lines = []
-    for idx, body in enumerate(bodies, start=1):
+    seen = set()
+    for body in bodies or []:
         clean = _normalize_procedure_body(body)
         if not clean:
             continue
-        lines.append(f"{idx}- {clean}")
+        sig = re.sub(r"\s+", " ", clean)
+        if sig in seen:
+            continue
+        seen.add(sig)
+        lines.append(f"{len(lines) + 1}- {clean}")
     return "\n".join(lines)
+
 
 
 def _procedures_text_maps() -> tuple[dict, dict, dict]:
@@ -9771,15 +9951,18 @@ def _append_missing_selected_procedures_once() -> bool:
         _write_saved_procedures(
             merged,
             mark_manual=True if _procedures_is_manual() else None,
-            bump_rev=True,
+            bump_rev=False,
+            sync_widget=True,
         )
     if not st.session_state.get(PREV_SELECTED_PROCS):
         st.session_state[PREV_SELECTED_PROCS] = list(selected)
+    if not st.session_state.get(PREV_ACTIONS_SELECTION):
+        st.session_state[PREV_ACTIONS_SELECTION] = list(selected)
     return changed
 
 
 def sync_selected_actions():
-    """on_change للقائمة: توليد كامل أو دمج ذكي مع is_manual + رفع proc_ta_ver."""
+    """on_change للقائمة: أعد التوليد فقط عند تغيّر الاختيار الفعلي؛ مع القفل ادمج البنود الجديدة فقط."""
     _ensure_procedures_defaults()
     allowed = set(_filter_actions_options_for_case(list(ACTIONS_SCENARIOS.keys()))) if "ACTIONS_SCENARIOS" in globals() else set()
     new_keys = [
@@ -9787,16 +9970,27 @@ def sync_selected_actions():
         for key in (st.session_state.get("selected_actions_multi") or [])
         if "ACTIONS_SCENARIOS" in globals() and key in ACTIONS_SCENARIOS and key in allowed
     ]
-    prev_keys = list(st.session_state.get(PREV_SELECTED_PROCS) or [])
+    prev_keys = list(
+        st.session_state.get(PREV_ACTIONS_SELECTION)
+        or st.session_state.get(PREV_SELECTED_PROCS)
+        or []
+    )
+    if tuple(prev_keys) == tuple(new_keys):
+        return
     if _procedures_is_manual():
-        current = str(st.session_state.get(SAVED_PROCEDURES_TEXT) or "")
+        current = str(
+            st.session_state.get(ACTIONS_FINAL_TEXT)
+            or st.session_state.get(SAVED_PROCEDURES_TEXT)
+            or ""
+        )
         merged = _smart_merge_procedures_text(prev_keys, new_keys, current)
-        if merged != current or set(prev_keys) != set(new_keys):
-            _write_saved_procedures(merged, mark_manual=True, bump_rev=True)
+        if merged != current:
+            _write_saved_procedures(merged, mark_manual=True, bump_rev=False, sync_widget=True)
     else:
         text = _build_procedures_text_from_selection(new_keys)
-        _write_saved_procedures(text, mark_manual=False, bump_rev=True)
+        _write_saved_procedures(text, mark_manual=False, bump_rev=False, sync_widget=True)
     st.session_state[PREV_SELECTED_PROCS] = list(new_keys)
+    st.session_state[PREV_ACTIONS_SELECTION] = list(new_keys)
     try:
         sync_permanent_form_data(reason="procedures_multiselect")
     except Exception:
@@ -9839,7 +10033,7 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         for key in st.session_state.selected_actions_multi
         if key in ACTIONS_SCENARIOS and key in _actions_options_set
     ]
-    # إن حُذفت 27/28 لعدم وجود مركبة قابلة للتسليم — أعد توليد النص غير اليدوي
+    # إن حُذفت 27/28 لعدم وجود مركبة قابلة للتسليم — أعد توليد النص غير اليدوي فقط عند تغيّر الاختيار
     if (
         _prev_selected_actions != st.session_state.selected_actions_multi
         and not _procedures_is_manual()
@@ -9847,28 +10041,36 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         _write_saved_procedures(
             _build_procedures_text_from_selection(st.session_state.selected_actions_multi),
             mark_manual=False,
-            bump_rev=True,
+            bump_rev=False,
+            sync_widget=True,
         )
         st.session_state[PREV_SELECTED_PROCS] = list(st.session_state.selected_actions_multi)
+        st.session_state[PREV_ACTIONS_SELECTION] = list(st.session_state.selected_actions_multi)
     _ensure_procedures_defaults()
-    if _is_blank_form_value(st.session_state.get(SAVED_PROCEDURES_TEXT)):
+    if _is_blank_form_value(st.session_state.get(ACTIONS_FINAL_TEXT)) and _is_blank_form_value(
+        st.session_state.get(SAVED_PROCEDURES_TEXT)
+    ):
         seed = _build_procedures_text_from_selection()
         if not seed:
             seed = f"1- {ACTIONS_SCENARIOS['1. صلح وتنازل ميداني نهائي']}"
-        _write_saved_procedures(seed, mark_manual=False, bump_rev=False)
-        st.session_state[PREV_SELECTED_PROCS] = [
+        _write_saved_procedures(seed, mark_manual=False, bump_rev=False, sync_widget=True)
+        _sel = [
             key
             for key in (st.session_state.get("selected_actions_multi") or [])
             if key in ACTIONS_SCENARIOS
         ]
-    # إن كان 27/28 (أو غيرهما) محدداً ونصّه غائب — ألحق مرة حتى مع procedures_is_manual
+        st.session_state[PREV_SELECTED_PROCS] = list(_sel)
+        st.session_state[PREV_ACTIONS_SELECTION] = list(_sel)
+    # إن كان 27/28 (أو غيرهما) محدداً ونصّه غائب — ألحق مرة حتى مع القفل اليدوي
     _append_missing_selected_procedures_once()
-    if not st.session_state.get(PREV_SELECTED_PROCS):
-        st.session_state[PREV_SELECTED_PROCS] = [
+    if not st.session_state.get(PREV_ACTIONS_SELECTION):
+        _sel = [
             key
             for key in (st.session_state.get("selected_actions_multi") or [])
             if key in ACTIONS_SCENARIOS
         ]
+        st.session_state[PREV_SELECTED_PROCS] = list(_sel)
+        st.session_state[PREV_ACTIONS_SELECTION] = list(_sel)
 
     def _on_rights_sel_change() -> None:
         selected = str(st.session_state.get("rights_sel") or "")
@@ -9936,73 +10138,53 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         key="selected_actions_multi",
         on_change=sync_selected_actions,
     )
-    _proc_rev = int(st.session_state.get(PROC_TA_VER) or st.session_state.get(PROCEDURES_REV) or 0)
-    _proc_widget_key = _procedures_widget_key()
-    if _proc_widget_key not in st.session_state:
-        st.session_state[_proc_widget_key] = str(
-            st.session_state.get(SAVED_PROCEDURES_TEXT) or ""
-        )
+    # تهيئة الودجت الثابت من النص المعتمد قبل الرسم (بدون value=)
+    _canonical_actions = str(
+        st.session_state.get(ACTIONS_FINAL_TEXT)
+        or st.session_state.get(SAVED_PROCEDURES_TEXT)
+        or ""
+    )
+    if ACTIONS_TEXTAREA_WIDGET not in st.session_state:
+        st.session_state[ACTIONS_TEXTAREA_WIDGET] = _canonical_actions
     _proc_head_l, _proc_head_r = st.columns([3.2, 2.2])
     with _proc_head_r:
         if _procedures_is_manual():
             st.caption("🔒 تعديل يدوي محفوظ")
         _btn_save, _btn_restore = st.columns(2)
         with _btn_save:
-            if st.button(
+            st.button(
                 "حفظ النص",
-                key=f"procedures_save_{_proc_rev}",
+                key="procedures_save_btn",
                 use_container_width=True,
-            ):
-                _write_saved_procedures(
-                    st.session_state.get(_proc_widget_key, ""),
-                    mark_manual=True,
-                    bump_rev=False,
-                )
-                try:
-                    sync_permanent_form_data(reason="procedures_save")
-                except Exception:
-                    pass
-                st.rerun()
+                on_click=_on_actions_save_click,
+            )
         with _btn_restore:
-            if st.button(
-                "استعادة تلقائية",
-                key=f"procedures_restore_{_proc_rev}",
+            st.button(
+                "استعادة القالب التلقائي",
+                key="procedures_restore_btn",
                 use_container_width=True,
-            ):
-                st.session_state[PROCEDURES_IS_MANUAL] = False
-                restored = _build_procedures_text_from_selection()
-                _write_saved_procedures(restored, mark_manual=False, bump_rev=True)
-                try:
-                    sync_permanent_form_data(reason="procedures_restore")
-                except Exception:
-                    pass
-                st.rerun()
+                on_click=_on_actions_restore_click,
+            )
+        if st.session_state.pop("_actions_save_toast", None):
+            try:
+                st.toast("✅ تم حفظ نص الإجراءات المتخذة واعتماده في التقرير المطبوع")
+            except Exception:
+                st.success("✅ تم حفظ نص الإجراءات المتخذة واعتماده في التقرير المطبوع")
     with _proc_head_l:
         st.caption("النص النهائي لـ (الإجراءات المتخذة) — احفظ بعد التعديل اليدوي")
-
-    def _on_procedures_text_change(_widget_key=_proc_widget_key):
-        _write_saved_procedures(
-            st.session_state.get(_widget_key, ""),
-            mark_manual=True,
-            bump_rev=False,
-        )
-        st.session_state["final_actions_html"] = build_final_actions_html(
-            st.session_state.get(SAVED_PROCEDURES_TEXT) or ""
-        )
-        try:
-            sync_permanent_form_data(reason="procedures_onchange")
-        except Exception:
-            pass
 
     actions_taken_raw = st.text_area(
         "النص النهائي لـ (الإجراءات المتخذة) في التقرير — يمكنك التعديل أو إضافة تفاصيل (مثل نوع العهدة أو اسم المستشفى):",
         height=120,
-        key=_proc_widget_key,
-        on_change=_on_procedures_text_change,
+        key=ACTIONS_TEXTAREA_WIDGET,
+        on_change=_on_actions_textarea_change,
     )
-    # A4 والمعاينة يقرآن saved_procedures_text فقط (بعد حفظ يدوي أو توليد القائمة)
+    # ثبّت النص المعتمد من الودجت قبل بناء HTML الطباعة
+    _sync_actions_widget_into_final(lock_if_changed=_procedures_is_manual())
     final_actions_html = build_final_actions_html(
-        st.session_state.get(SAVED_PROCEDURES_TEXT) or ""
+        st.session_state.get(ACTIONS_FINAL_TEXT)
+        or st.session_state.get(SAVED_PROCEDURES_TEXT)
+        or ""
     )
     st.session_state["final_actions_html"] = final_actions_html
     accident_nature = str(st.session_state.get("accident_nature") or accident_nature_val or "")
