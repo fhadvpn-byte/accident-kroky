@@ -7360,142 +7360,52 @@ body.bayanah-sb-closed section[data-testid="stSidebar"] {
     transition: padding-right 0.25s ease-in-out !important;
   }
 }
-/* زر الطي/الفتح المخصص — أعلى اليمين */
-#bayanah-sb-fab {
-  position: fixed !important;
-  top: 10px !important;
-  right: 10px !important;
-  left: auto !important;
-  z-index: 1000001 !important;
-  width: 44px !important;
-  height: 44px !important;
-  min-width: 44px !important;
-  min-height: 44px !important;
-  border-radius: 10px !important;
-  border: 1px solid #38bdf8 !important;
-  background: linear-gradient(135deg, #0284c7, #0369a1) !important;
-  color: #ffffff !important;
-  font-size: 22px !important;
-  line-height: 1 !important;
-  cursor: pointer !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35) !important;
-  pointer-events: auto !important;
-  padding: 0 !important;
-}
-#bayanah-sb-fab:hover {
-  filter: brightness(1.08);
-}
 </style>
 """, unsafe_allow_html=True)
 
-
-def render_sidebar_force_open_controller():
-    """يفرض توسيع stSidebar داخلياً دائماً، ويوفّر زراً مخصصاً للطي بالانزلاق فقط (بدون display:none)."""
-    components.html(
-        """
+# زر قائمة خفيف لمرة واحدة — بدون MutationObserver / setInterval
+st.components.v1.html("""
 <script>
-(function () {
+(function() {
   try {
-    if (window.frameElement) {
-      var wrap = window.frameElement.closest('[data-testid="stElementContainer"], .element-container');
-      if (wrap) {
-        wrap.style.cssText = "height:0!important;min-height:0!important;margin:0!important;padding:0!important;overflow:hidden!important;border:0!important;";
-      }
+    var doc = window.parent.document;
+    setTimeout(function() {
       try {
-        window.frameElement.style.cssText = "height:0!important;min-height:0!important;border:0!important;position:absolute!important;opacity:0!important;pointer-events:none!important;";
-      } catch (e0) {}
-    }
-  } catch (e1) {}
-
-  function rootDoc() {
-    try {
-      if (window.parent && window.parent.document) return window.parent.document;
-    } catch (e) {}
-    return document;
-  }
-
-  function forceStreamlitExpanded(doc) {
-    try {
-      var sb = doc.querySelector('section[data-testid="stSidebar"]');
-      if (!sb) return;
-      var expanded = sb.getAttribute('aria-expanded');
-      if (expanded === 'false' || sb.getAttribute('data-collapsed') === 'true') {
-        var btn =
-          doc.querySelector('[data-testid="stExpandSidebarButton"]') ||
-          doc.querySelector('[data-testid="collapsedControl"] button') ||
-          doc.querySelector('[data-testid="stSidebarCollapsedControl"] button') ||
-          doc.querySelector('[data-testid="stBaseButton-headerNoPadding"]');
-        if (btn) {
-          try { btn.click(); } catch (eClick) {}
+        var sb = doc.querySelector('section[data-testid="stSidebar"]');
+        if (sb && sb.getAttribute('aria-expanded') === 'false') {
+          var expBtn = doc.querySelector('[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"] button, [data-testid="collapsedControl"] button');
+          if (expBtn) expBtn.click();
         }
+      } catch(e) {}
+    }, 400);
+    if (!doc.getElementById('bayanah-right-menu-toggle')) {
+      if (window.parent.innerWidth < 992) {
+        doc.body.classList.add('bayanah-sb-closed');
       }
-      // أبقِ القائمة مرئية في CSS حتى لو بقيت مطوية لحظياً
-      sb.style.setProperty('display', 'block', 'important');
-      sb.style.setProperty('visibility', 'visible', 'important');
-      sb.style.setProperty('opacity', '1', 'important');
-    } catch (err) {}
-  }
-
-  function ensureFab(doc) {
-    try {
-      var body = doc.body;
-      if (!body) return;
-      var fab = doc.getElementById('bayanah-sb-fab');
-      if (!fab) {
-        fab = doc.createElement('button');
-        fab.id = 'bayanah-sb-fab';
-        fab.type = 'button';
-        fab.setAttribute('aria-label', 'فتح أو إغلاق القائمة الجانبية');
-        fab.title = 'فتح / إغلاق القائمة';
-        body.appendChild(fab);
-        fab.addEventListener('click', function (ev) {
-          try {
-            ev.preventDefault();
-            ev.stopPropagation();
-            body.classList.toggle('bayanah-sb-closed');
-            var closed = body.classList.contains('bayanah-sb-closed');
-            try { localStorage.setItem('bayanah-sb-closed', closed ? '1' : '0'); } catch (eLS) {}
-            fab.textContent = closed ? '☰' : '✕';
-            forceStreamlitExpanded(doc);
-          } catch (eToggle) {}
-        });
+      var btn = doc.createElement('button');
+      btn.id = 'bayanah-right-menu-toggle';
+      btn.type = 'button';
+      function updateLabel() {
+        var closed = doc.body.classList.contains('bayanah-sb-closed');
+        btn.innerHTML = closed ? '☰ بيانات القسم' : '✕ إخفاء القائمة';
       }
-      var closedNow = false;
-      try { closedNow = localStorage.getItem('bayanah-sb-closed') === '1'; } catch (eR) { closedNow = false; }
-      if (closedNow) body.classList.add('bayanah-sb-closed');
-      else body.classList.remove('bayanah-sb-closed');
-      fab.textContent = body.classList.contains('bayanah-sb-closed') ? '☰' : '✕';
-    } catch (eFab) {}
-  }
-
-  function tick() {
-    var doc = rootDoc();
-    if (!doc) return;
-    forceStreamlitExpanded(doc);
-    ensureFab(doc);
-  }
-
-  tick();
-  [60, 180, 400, 900, 1600, 3000].forEach(function (ms) { setTimeout(tick, ms); });
-  try {
-    var doc = rootDoc();
-    if (doc && doc.documentElement) {
-      var obs = new MutationObserver(function () { tick(); });
-      obs.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'data-collapsed', 'class'] });
+      btn.style.cssText = 'position:fixed;top:10px;right:12px;z-index:9999999;padding:7px 14px;border-radius:10px;font-family:Tajawal,Arial,sans-serif;font-weight:700;font-size:13px;cursor:pointer;background:linear-gradient(135deg,#0284c7,#0f172a);color:#ffffff;border:1px solid #38bdf8;box-shadow:0 4px 12px rgba(0,0,0,0.35);';
+      updateLabel();
+      btn.onclick = function() {
+        doc.body.classList.toggle('bayanah-sb-closed');
+        updateLabel();
+        var sb = doc.querySelector('section[data-testid="stSidebar"]');
+        if (!doc.body.classList.contains('bayanah-sb-closed') && sb && sb.getAttribute('aria-expanded') === 'false') {
+          var expBtn = doc.querySelector('[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"] button, [data-testid="collapsedControl"] button');
+          if (expBtn) expBtn.click();
+        }
+      };
+      doc.body.appendChild(btn);
     }
-  } catch (eObs) {}
+  } catch (err) {}
 })();
 </script>
-        """,
-        height=0,
-        width=0,
-    )
-
-
-render_sidebar_force_open_controller()
+""", height=0)
 
 
 # تنسيق واجهة البرنامج باللون الأخضر الرسمي
