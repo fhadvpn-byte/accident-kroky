@@ -3037,23 +3037,37 @@ def compute_results_data_fingerprint() -> tuple:
 
 
 def _party_result_role_name(party_index: int, party_row: dict) -> str:
-    """صفة الطرف مع الاسم لبند الوفاة/الإصابة في نتائج الحادث."""
+    """صفة موحّدة لنتائج الحادث: قائد/مرافق مركبة الطرف (…) / الاسم."""
     name = str(party_row.get("الاسم") or "").strip()
     participation = str(party_row.get("المشاركة") or "").strip()
     party_label = str(party_row.get("الطرف") or f"الطرف {party_index}").strip()
-    role = str(st.session_state.get(f"party_role_title_{party_index}") or "").strip()
-    if not role:
-        if participation in ("سائق", "قائد"):
-            role = build_driver_party_title(party_index)
-        elif participation:
-            role = participation
-        else:
-            role = party_label
+    if "الأول" in party_label:
+        slot = "الطرف الأول"
+    elif "الثاني" in party_label:
+        slot = "الطرف الثاني"
+    else:
+        slot = party_label or f"الطرف {party_index}"
+    veh_type = ""
+    try:
+        veh_type = _vehicle_type_for_party_index(
+            st.session_state.get("vehicles") or [],
+            int(party_index) or 1,
+        )
+    except Exception:
+        veh_type = ""
+    if participation in ("مشاة",) or "مشاة" in participation or "عابر" in participation:
+        role = f"عابر الطريق (المشاة) {slot}"
+    elif participation in ("راكب", "مرافق") or "مرافق" in participation or "راكب" in participation:
+        role = f"مرافق مركبة {slot}"
+        if veh_type:
+            role += f" ({veh_type})"
+    else:
+        role = f"قائد مركبة {slot}"
+        if veh_type:
+            role += f" ({veh_type})"
     if name and name not in role:
         return f"{role} / {name}"
-    if role:
-        return role
-    return name or party_label
+    return role
 
 
 def _strip_results_lead_in(text: str) -> str:
@@ -5254,20 +5268,21 @@ def _admin_violation_lines_for_zero_ratio(
     party_index: int = None,
     party_row: dict = None,
 ) -> list:
-    """مخالفة إدارية مستقلة عند نسبة 0% — مربوطة بالسائق الفعلي وتأهيله فقط."""
+    """مخالفة إدارية مستقلة — رخصة/تأمين/المادة 77؛ تسقط عن المتوفى وفق (79/2)."""
     parties = list(st.session_state.get("parties") or [])
     party = party_row or _resolve_party_for_liability_slot(party_title, party_index=party_index, parties=parties)
     display_name = (party.get("الاسم") if party else "") or party_title or "الطرف"
     title = html.escape(str(display_name))
     blob = str(reasons_text or "")
     ids = set(selected_ids or [])
-    # ترحيل المعرّفات القديمة عبر aliases إن وُجدت
     aliases = globals().get("_TRAFFIC_ARTICLE_ID_ALIASES") or {}
     for old_id, new_id in aliases.items():
         if old_id in ids:
             ids.add(new_id)
 
     role = (party.get("المشاركة") if party else "") or ""
+    health = str((party or {}).get("الحالة") or "").strip().replace("ى", "ي")
+    is_deceased = ("متوف" in health) or health in ("وفاة", "متوفي")
     is_non_driver = bool(party) and (
         _is_non_driver_role(role)
         or (party.get("التأهيل") == QUALIFICATION_EXEMPT)
@@ -5275,36 +5290,72 @@ def _admin_violation_lines_for_zero_ratio(
     is_unqualified_driver = _is_unqualified_driver_party(party)
     is_qualified_driver = _is_qualified_driver_party(party)
 
+    veh_ins = ""
+    try:
+        plabel = str((party or {}).get("الطرف") or "").strip()
+        for veh in list(st.session_state.get("vehicles") or []):
+            if not isinstance(veh, dict):
+                continue
+            vparty = str(veh.get("الطرف") or "").strip()
+            if plabel and vparty == plabel:
+                veh_ins = str(veh.get("التأمين") or "").strip()
+                break
+            if party_index:
+                want = "الطرف الأول" if int(party_index) == 1 else "الطرف الثاني"
+                if vparty == want or vparty == f"الطرف {int(party_index)}":
+                    veh_ins = str(veh.get("التأمين") or "").strip()
+                    break
+    except Exception:
+        veh_ins = ""
+    ins_uninsured = any(x in veh_ins for x in ("غير مؤمن", "غير مؤمنة", "منته"))
+
     lines = []
-    # المادة (32): حصرياً للسائق غير المؤهل الذي كان يقود — ممنوع على المؤهل وعلى الراكب/المشاة
-    has_32 = False
-    if is_unqualified_driver and not is_non_driver and not is_qualified_driver:
-        has_32 = True
+    if is_deceased:
+        lines.append(
+            f"• بالنسبة لـ({title}): تسقط المخالفات المرورية الإدارية بوفاة المخالف بموجب المادة (79/2) من نظام المرور، "
+            "مع بقاء المسؤولية في الحقوق الخاصة وفق الوجه الشرعي والنظامي."
+        )
+        return lines
+
+    has_32 = bool(is_unqualified_driver and not is_non_driver and not is_qualified_driver)
     if has_32:
         lines.append(
-            f"• ثبتت مخالفة إدارية على ({title}) بقيادة المركبة قبل الحصول على رخصة القيادة اللازمة وفق المادة (32)، "
-            f"وتُحال للعقوبة النظامية دون أن تؤثر على براءته من مسؤولية وقوع الاصطدام (نسبة المسؤولية 0%)."
+            f"• ثبتت مخالفة إدارية مستقلة على ({title}) بقيادة المركبة قبل الحصول على رخصة القيادة اللازمة "
+            f"وفق المادة (32) من نظام المرور والفقرة (11) من جدول المخالفات رقم (5) الملحق به، "
+            f"وهي مخالفة إدارية مستقلة لا علاقة سببية لها بوقوع الحادث وفق الفقرة (60/1) من اللائحة التنفيذية، "
+            f"ويُطبّق بشأنها الجزاء النظامي دون أن تؤثر على إعفائه من مسؤولية الحادث (0%)."
         )
+        if "art_77" in ids or re.search(r"المادة\s*\(\s*77\s*\)", blob):
+            lines.append(
+                f"• يُشار إلى مسؤولية مالك المركبة أو المسؤول عن قيادتها أو حائزها وفق المادة (77) "
+                f"(غرامة 1000–2000 ريال والتضامن في المسؤولية المادية وفقاً لتقدير المحكمة المختصة) "
+                f"عند السماح لـ({title}) بقيادتها دون رخصة."
+            )
 
-    # التأمين و(33) لا تُسند لراكب/مشاة أبداً
     if not is_non_driver and party:
         has_8c = (
             "art_8_c" in ids
             or re.search(r"المادة\s*\(\s*8\s*/\s*ج\s*\)|8/ج", blob) is not None
+            or ins_uninsured
         )
-        # (33) فقط إن وردت في أسباب هذا الطرف أو اختيرت، وليست بديلاً تلقائياً عن تأهيله
         has_33 = (not has_32) and (
-            "art_33" in ids or re.search(r"المادة\s*\(\s*33\s*\)", blob) is not None
+            "art_33" in ids
+            or "art_33_expired" in ids
+            or "art_33_carry" in ids
+            or re.search(r"المادة\s*\(\s*33\s*\)", blob) is not None
         )
-        if has_8c:
+        if has_8c or ins_uninsured:
             lines.append(
-                f"• ثبتت مخالفة إدارية على ({title}) بعدم وجود وثيقة تأمين سارية وفق المادة (8/ج)، "
-                f"وتُحال للعقوبة النظامية دون أن تؤثر على براءته من مسؤولية وقوع الاصطدام (نسبة المسؤولية 0%)."
+                f"• ثبتت مخالفة إدارية مستقلة على ({title}) بعدم وجود تأمين سارٍ للمركبة "
+                f"وفق المادة (8/ج) من نظام المرور والفقرة (3) من جدول المخالفات رقم (1) الملحق به، "
+                f"وهي مخالفة إدارية مستقلة لا علاقة سببية لها بوقوع الحادث وفق الفقرة (60/1) من اللائحة التنفيذية، "
+                f"ويُطبّق بشأنها الجزاء النظامي دون أن تؤثر على نسبة مسؤوليته عن الحادث."
             )
         if has_33:
             lines.append(
-                f"• ثبتت مخالفة إدارية على ({title}) بعدم حمل رخصة قيادة سارية المفعول وفق المادة (33)، "
-                f"وتُحال للعقوبة النظامية دون أن تؤثر على براءته من مسؤولية وقوع الاصطدام (نسبة المسؤولية 0%)."
+                f"• ثبتت مخالفة إدارية مستقلة على ({title}) تتعلق برخصة القيادة وفق المادة (33) من نظام المرور "
+                f"(انتهاء الصلاحية و/أو عدم الحمل مع الاعتداد بالرخصة الرقمية)، "
+                f"ويُطبّق بشأنها الجزاء النظامي دون أن تؤثر على إعفائه من مسؤولية الحادث (0%) إن ثبتت براءته."
             )
     return lines
 
@@ -5517,7 +5568,7 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
 
     _fb = {
         "32": "يحظر على أي شخص قيادة أي مركبة قبل الحصول على رخصة القيادة اللازمة وفقاً لأحكام هذا النظام ولائحته.",
-        "50": "يجب الالتزام بتنظيمات السير على الطريق، وفقًا لما يحدده النظام واللائحة.",
+        "50": "يجب الالتزام بتنظيمات السير على الطريق، وفقاً لما يحدده النظام واللائحة.",
         "51": "تحدد اللائحة قواعد السير على الطرق والمسارات والتجاوز والأفضلية وعلامات الطريق وإشاراته.",
         "54": "تكون أفضلية المرور في التقاطعات غير المنظمة وفق القواعد المحددة في هذا النظام ولائحته التنفيذية.",
         "57": "يجب على قائدي المركبات وركابها استخدام أحزمة الأمان أثناء السير على الطرق.",
@@ -5628,7 +5679,20 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
             f"المادة ({ec}) من نظام المرور والتي تنص على: «{etx}».</li>"
         )
 
-    def _conv(ord_label, ts, ratio, st_list):
+    def _party_is_deceased(title_html: str, idx: int) -> bool:
+        raw = html.unescape(str(title_html or ""))
+        parties = list(st.session_state.get("parties") or [])
+        row = None
+        try:
+            row = _resolve_party_for_liability_slot(raw, party_index=idx, parties=parties)
+        except Exception:
+            row = None
+        if not isinstance(row, dict) and 0 <= idx - 1 < len(parties) and isinstance(parties[idx - 1], dict):
+            row = parties[idx - 1]
+        health = str((row or {}).get("الحالة") or "").strip().replace("ى", "ي")
+        return ("متوف" in health) or health in ("وفاة", "متوفي")
+
+    def _conv(ord_label, ts, ratio, st_list, party_idx: int = 1):
         """طرف مدان بنسبة >0: أولاً/ثانياً ثم مواد بحروف."""
         cset = {x[0] for x in st_list}
         li = []
@@ -5636,29 +5700,67 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
             letter = letter_marks[i] if i < len(letter_marks) else str(i + 1)
             li.append(_statute_li(c, tx, letter, cset))
         ul = f"<ul class='liability-reasons'>{''.join(li)}</ul>" if li else ""
+        deceased_note = ""
+        if _party_is_deceased(ts, party_idx):
+            deceased_note = (
+                "<div class='liability-admin-note' style='margin-top:4px;'>"
+                "• مع مراعاة أن المخالفات المرورية الإدارية تسقط بوفاة المخالف بموجب المادة (79/2) من نظام المرور، "
+                "مع بقاء المسؤولية في الحقوق الخاصة وفق الوجه الشرعي والنظامي."
+                "</div>"
+            )
         return (
             "<div class='liability-block'>"
             f"<div class='liability-heading'><strong>{html.escape(ord_label)}:</strong> "
-            f"جرى إدانة ({ts}) بنسبة ({ratio}%) من المسؤولية، بالآتي:</div>"
-            f"{ul}</div>"
+            f"تحمّل مسؤولية وقوع الحادث على {ts} بنسبة ({ratio}%) من المسؤولية؛ لمخالفته الآتي:</div>"
+            f"{ul}{deceased_note}</div>"
         )
 
-    def _inn(ord_label, ts, unlic):
-        """طرف بريء 0%: إعفاء استناداً للمادة (60) بصيغة أولاً/ثانياً — بلا المادة (50)."""
-        adm = ""
-        if unlic:
-            t32 = html.escape(_txt("32"))
-            adm = (
+    def _inn(ord_label, ts, unlic, party_idx: int = 1):
+        """طرف بريء 0%: إعفاء استناداً للمادة (60) + مخالفات إدارية مستقلة عند الاقتضاء."""
+        adm_bits = []
+        if _party_is_deceased(ts, party_idx):
+            adm_bits.append(
                 "<div class='liability-innocent liability-admin-note' style='margin-top:4px;'>"
-                f"• ثبتت مخالفة إدارية مستقلة على ({ts}) بقيادة المركبة قبل الحصول على "
-                f"رخصة القيادة اللازمة وفق المادة (32) من نظام المرور والتي تنص على: «{t32}»، "
-                "وتُحال للعقوبة النظامية دون أن تؤثر على براءته من مسؤولية وقوع الحادث (0%).</div>"
+                f"• بالنسبة لـ({ts}): تسقط المخالفات المرورية الإدارية بوفاة المخالف بموجب المادة (79/2) من نظام المرور، "
+                "مع بقاء المسؤولية في الحقوق الخاصة وفق الوجه الشرعي والنظامي."
+                "</div>"
             )
+        elif unlic:
+            t32 = html.escape(_txt("32"))
+            adm_bits.append(
+                "<div class='liability-innocent liability-admin-note' style='margin-top:4px;'>"
+                f"• ثبتت مخالفة إدارية مستقلة على ({ts}) بقيادة المركبة قبل الحصول على رخصة القيادة اللازمة "
+                f"وفق المادة (32) من نظام المرور والفقرة (11) من جدول المخالفات رقم (5) الملحق به والتي تنص على: «{t32}»، "
+                "وهي مخالفة إدارية مستقلة لا علاقة سببية لها بوقوع الحادث وفق الفقرة (60/1) من اللائحة التنفيذية، "
+                "ويُطبّق بشأنها الجزاء النظامي دون أن تؤثر على إعفائه من مسؤولية الحادث (0%)."
+                "</div>"
+            )
+        try:
+            parties = list(st.session_state.get("parties") or [])
+            row = _resolve_party_for_liability_slot(html.unescape(str(ts)), party_index=party_idx, parties=parties)
+            plabel = str((row or {}).get("الطرف") or "").strip()
+            for veh in list(st.session_state.get("vehicles") or []):
+                if not isinstance(veh, dict):
+                    continue
+                if plabel and str(veh.get("الطرف") or "").strip() == plabel:
+                    vins = str(veh.get("التأمين") or "")
+                    if any(x in vins for x in ("غير مؤمن", "غير مؤمنة", "منته")) and not _party_is_deceased(ts, party_idx):
+                        adm_bits.append(
+                            "<div class='liability-innocent liability-admin-note' style='margin-top:4px;'>"
+                            f"• ثبتت مخالفة إدارية مستقلة على ({ts}) بعدم وجود تأمين سارٍ للمركبة "
+                            "وفق المادة (8/ج) من نظام المرور والفقرة (3) من جدول المخالفات رقم (1) الملحق به، "
+                            "وهي مخالفة إدارية مستقلة لا علاقة سببية لها بوقوع الحادث وفق الفقرة (60/1) من اللائحة التنفيذية."
+                            "</div>"
+                        )
+                    break
+        except Exception:
+            pass
+        adm = "".join(adm_bits)
         return (
             "<div class='liability-block liability-innocent-wrap'>"
             f"<div class='liability-heading liability-innocent'><strong>{html.escape(ord_label)}:</strong> "
             f"يُعفى {ts} من أي مسؤولية تجاه الحادث المروري "
-            "استناداً للمادة (60) من نظام المرور ولائحته التنفيذية.</div>"
+            "استناداً إلى المادة (60) من نظام المرور والفقرة (60/2) من لائحته التنفيذية.</div>"
             f"{adm}</div>"
         )
 
@@ -5683,7 +5785,7 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
     # تمهيد ثابت بالمادة (60) فقط — لا تُدرج مواد الإدانة في الديباجة
     preamble = (
         "<div class='liability-heading liability-preamble'>"
-        "بعد المعاينة ومجريات التحقيق، واستناداً إلى المادة (60) من نظام المرور ولائحته التنفيذية، "
+        "بعد المعاينة واستكمال إجراءات الاستدلال، واستناداً إلى المادة (60) من نظام المرور والفقرة (60/2) من لائحته التنفيذية، "
         "تتحدد المسؤولية على النحو الآتي:"
         "</div>"
     )
@@ -5691,18 +5793,41 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
     # أولاً = الطرف الأول، ثانياً = الطرف الثاني
     if p1_ratio > 0:
         blocks.append(
-            _conv(party_ords[0], safe_p1_title, p1_ratio, _collect(p1_reasons, u1, p1_ratio == 100))
+            _conv(party_ords[0], safe_p1_title, p1_ratio, _collect(p1_reasons, u1, p1_ratio == 100), party_idx=1)
         )
     else:
-        blocks.append(_inn(party_ords[0], safe_p1_title, u1))
+        blocks.append(_inn(party_ords[0], safe_p1_title, u1, party_idx=1))
     if p2_ratio > 0:
         blocks.append(
-            _conv(party_ords[1], safe_p2_title, p2_ratio, _collect(p2_reasons, u2, p2_ratio == 100))
+            _conv(party_ords[1], safe_p2_title, p2_ratio, _collect(p2_reasons, u2, p2_ratio == 100), party_idx=2)
         )
     elif not _solo_single_party:
         # لا تُضف كتلة إعفاء الطرف الثاني في الحوادث المفردة (طرف واحد فقط)
-        blocks.append(_inn(party_ords[1], safe_p2_title, u2))
+        blocks.append(_inn(party_ords[1], safe_p2_title, u2, party_idx=2))
 
+    # حادث جسيم (وفاة/إصابة): إشارة تلقائية للمادة (61/1)
+    _serious = False
+    try:
+        for _pr in _actual_party_rows:
+            _h = str(_pr.get("الحالة") or "").strip().replace("ى", "ي")
+            if "متوف" in _h or _h in ("وفاة", "متوفي") or "مصاب" in _h:
+                _serious = True
+                break
+        _nat = str(
+            st.session_state.get("accident_nature")
+            or st.session_state.get("acc_nature_sel")
+            or ""
+        )
+        if any(x in _nat for x in ("جسيم", "وفاة", "إصاب")):
+            _serious = True
+    except Exception:
+        pass
+    if _serious:
+        blocks.append(
+            "<div class='liability-heading liability-admin-note' style='margin-top:8px;'>"
+            "• استكمال إجراءات الاستدلال وإشعار النيابة العامة ورفع ملف القضية وفقاً للمادة (61/1) من نظام المرور."
+            "</div>"
+        )
     inner_content = "".join(blocks)
     return (
         f'<div class="section-badge">الرأي والمسؤولية</div>'
@@ -7974,24 +8099,24 @@ TRAFFIC_LAW_ARTICLES = [
     {
         "id": "art_8_c",
         "code": "المادة (8/ج)",
-        "label": "المادة (8/ج) والفقرة (3) من جدول المخالفات رقم (1) - قيادة المركبة دون وجود تأمين ساري المفعول",
+        "label": "المادة (8/ج) والفقرة (3) من جدول المخالفات رقم (1) - عدم وجود تأمين سارٍ للمركبة",
         "category": "الأهلية والتأمين والحمولة",
         "isQuasiCriminal": False,
         "statuteKeys": ["8/ج", "8/4"],
-        "resultPoint": "قيادة المركبة دون وجود تأمين ساري المفعول وقت وقوع الحادث.",
+        "resultPoint": "عدم وجود تأمين سارٍ للمركبة وقت وقوع الحادث.",
         "technicalDraft": "ثبت من تدقيق بيانات المركبة عدم وجود وثيقة تأمين سارية المفعول تغطي المسؤولية المدنية وقت وقوع الحادث.",
-        "legalOpinion": "تطبيق المادة (8/ج) من نظام المرور واللائحة (8/4) بشأن إلزام مالك المركبة بالتأمين وفق الوثيقة الموحدة، مع الإحالة لجدول المخالفات رقم (1) الفقرة (3).",
+        "legalOpinion": "تطبيق المادة (8/ج) من نظام المرور والفقرة (3) من جدول المخالفات رقم (1) الملحق به بشأن عدم وجود تأمين سارٍ للمركبة، مع مراعاة اللائحة (8/4) بشأن الوثيقة الموحدة.",
     },
     {
         "id": "art_28",
         "code": "المادة (28)",
-        "label": "المادة (28) واللائحة (28/1) والفقرة (62/2/2) - التسبب في حادث نتيجة نقل أحمال مخالفة أو عدم تثبيتها وتغطيتها",
+        "label": "المادة (28) واللائحة (28/1) والفقرة (25) من جدول المخالفات رقم (4) - التسبب في حادث نتيجة نقل أحمال مخالفة أو عدم تغطية الحمولة المنقولة وتثبيتها",
         "category": "الأهلية والتأمين والحمولة",
         "isQuasiCriminal": False,
-        "statuteKeys": ["28", "62/2/2"],
-        "resultPoint": "التسبب في حادث نتيجة نقل أحمال مخالفة للأوزان أو الأبعاد أو عدم تثبيتها وتغطيتها.",
-        "technicalDraft": "وقع الحادث نتيجة نقل أحمال مخالفة أو عدم مراعاة قواعد السلامة في التحميل والتثبيت والتغطية، مما أدى إلى تضرر الأرواح أو الممتلكات.",
-        "legalOpinion": "ثبوت مسؤولية السائق استناداً إلى المادة (28) من نظام المرور، مع الاستئناس باللائحة (28/1) والفقرة (62/2/2) عند الاقتضاء.",
+        "statuteKeys": ["28", "28/1"],
+        "resultPoint": "التسبب في حادث نتيجة نقل أحمال مخالفة أو عدم تغطية الحمولة المنقولة وتثبيتها.",
+        "technicalDraft": "وقع الحادث نتيجة نقل أحمال مخالفة للأوزان أو الأبعاد أو عدم تغطية الحمولة المنقولة وتثبيتها وفق قواعد السلامة.",
+        "legalOpinion": "ثبوت مسؤولية السائق استناداً إلى المادة (28) واللائحة (28/1) والفقرة (25) من جدول المخالفات رقم (4). وفي الحوادث التي ينتج عنها إصابة لا تتجاوز مدة شفائها خمسة عشر يوماً يُستأنس بالفقرة (62/2/2) كحالة تفريط، أما عند الوفاة أو الإصابة التي تزيد مدة شفائها على خمسة عشر يوماً فيُستند إلى المادتين (61/1) و(62/1) أو (62/2).",
     },
     {
         "id": "art_32",
@@ -8007,35 +8132,57 @@ TRAFFIC_LAW_ARTICLES = [
     {
         "id": "art_77",
         "code": "المادة (77)",
-        "label": "المادة (77) - تضامن مالك المركبة في المسؤولية المادية عند السماح لغير المرخص بالقيادة",
+        "label": "المادة (77) - معاقبة مالك المركبة أو المسؤول عن قيادتها أو حائزها بغرامة مالية (1000–2000 ريال) عند السماح لشخص ليست لديه رخصة قيادة بقيادتها، وتضامنه مع السائق في المسؤولية المادية عند وقوع حادث مروري وفقاً لتقدير المحكمة المختصة",
         "category": "الأهلية والتأمين والحمولة",
         "isQuasiCriminal": False,
         "statuteKeys": ["77"],
-        "resultPoint": "تضامن مالك المركبة في المسؤولية المادية لسماحه لغير المرخص بقيادة المركبة.",
-        "technicalDraft": "ثبت أن مالك المركبة سمح لشخص غير حاصل على رخصة القيادة اللازمة بقيادتها، مما يرتب تضامنه في المسؤولية المادية وفق المادة (77).",
-        "legalOpinion": "تطبيق المادة (77) من نظام المرور بتضامن المالك في المسؤولية المادية عند السماح لغير المرخص بالقيادة.",
+        "resultPoint": "سماح مالك المركبة أو المسؤول عن قيادتها أو حائزها لشخص ليست لديه رخصة قيادة بقيادتها.",
+        "technicalDraft": "ثبت أن مالك المركبة أو المسؤول عن قيادتها أو حائزها سمح لشخص ليست لديه رخصة قيادة بقيادتها.",
+        "legalOpinion": "تطبيق المادة (77) من نظام المرور بمعاقبة مالك المركبة أو المسؤول عن قيادتها أو حائزها بغرامة مالية (1000–2000 ريال) عند السماح لشخص ليست لديه رخصة قيادة بقيادتها، مع تضامنه مع السائق في المسؤولية المادية عند وقوع حادث مروري وفقاً لتقدير المحكمة المختصة.",
     },
     {
         "id": "art_32_3",
         "code": "اللائحة (32/3)",
-        "label": "المادة (32) واللائحة (32/3) والفقرة (2) من جدول المخالفات رقم (5) - قيادة مركبة برخصة لا تتناسب مع حجمها ونوع استخدامها",
+        "label": "المادة (32) واللائحة (32/3) والفقرة (2) من جدول المخالفات رقم (5) - قيادة المركبة برخصة قيادة لا تتناسب مع حجم المركبة ونوع استخدامها",
         "category": "الأهلية والتأمين والحمولة",
         "isQuasiCriminal": False,
         "statuteKeys": ["32", "32/3"],
-        "resultPoint": "قيادة مركبة برخصة لا تتناسب مع حجمها ونوع استخدامها (المادة 32 واللائحة 32/3).",
-        "technicalDraft": "تبين أن نوع رخصة القيادة لا يتناسب مع حجم ونوع وقوة المركبة التي كانت تُقاد وقت الحادث.",
-        "legalOpinion": "ثبوت المخالفة استناداً إلى المادة (32) واللائحة (32/3)، مع الإحالة لجدول المخالفات رقم (5) الفقرة (2).",
+        "resultPoint": "قيادة المركبة برخصة قيادة لا تتناسب مع حجم المركبة ونوع استخدامها.",
+        "technicalDraft": "تبين أن نوع رخصة القيادة لا يتناسب مع حجم المركبة ونوع استخدامها وقت الحادث.",
+        "legalOpinion": "ثبوت المخالفة استناداً إلى المادة (32) واللائحة (32/3) والفقرة (2) من جدول المخالفات رقم (5) (وليست الفقرة 7 التي تخص سير المركبة بلا لوحة أمامية).",
     },
     {
-        "id": "art_33",
+        "id": "art_33_expired",
         "code": "المادة (33)",
-        "label": "المادة (33) والفقرة (9) من جدول المخالفات رقم (3) - القيادة برخصة قيادة منتهية الصلاحية أو عدم حملها",
+        "label": "المادة (33) والفقرة (9) من جدول المخالفات رقم (3) - القيادة برخصة قيادة صلاحيتها منتهية",
         "category": "الأهلية والتأمين والحمولة",
         "isQuasiCriminal": False,
         "statuteKeys": ["33"],
-        "resultPoint": "القيادة برخصة قيادة منتهية الصلاحية أو عدم حملها وقت القيادة (المادة 33).",
-        "technicalDraft": "تبين أن السائق يقود برخصة منتهية أو لا يحمل رخصة سارية المفعول عند طلب إبرازها.",
-        "legalOpinion": "مخالفة المادة (33) من نظام المرور، ويحال وفق الفقرة (9) من جدول المخالفات رقم (3).",
+        "resultPoint": "القيادة برخصة قيادة صلاحيتها منتهية.",
+        "technicalDraft": "تبين أن السائق يقود برخصة قيادة صلاحيتها منتهية وقت الحادث.",
+        "legalOpinion": "مخالفة المادة (33) من نظام المرور والفقرة (9) من جدول المخالفات رقم (3) للقيادة برخصة قيادة صلاحيتها منتهية.",
+    },
+    {
+        "id": "art_33_carry",
+        "code": "اللائحة (33/2)",
+        "label": "المادة (33) واللائحة (33/2) والفقرة (5) من جدول المخالفات رقم (2) - عدم حمل رخصة القيادة أو رخصة السير أثناء القيادة (مع الاعتداد بالرخصة الرقمية عبر المنصات المعتمدة)",
+        "category": "الأهلية والتأمين والحمولة",
+        "isQuasiCriminal": False,
+        "statuteKeys": ["33", "33/2"],
+        "resultPoint": "عدم حمل رخصة القيادة أو رخصة السير أثناء القيادة.",
+        "technicalDraft": "تبين عدم حمل السائق رخصة القيادة أو رخصة السير أثناء القيادة، مع مراعاة الاعتداد بالرخصة الرقمية عبر المنصات المعتمدة.",
+        "legalOpinion": "مخالفة المادة (33) واللائحة (33/2) والفقرة (5) من جدول المخالفات رقم (2) لعدم حمل رخصة القيادة أو رخصة السير أثناء القيادة، مع الاعتداد بالرخصة الرقمية عبر المنصات المعتمدة.",
+    },
+    {
+        "id": "art_14_reg_expired",
+        "code": "المادة (14)",
+        "label": "المادة (14) والفقرة (16) من جدول المخالفات رقم (2) - قيادة المركبة في الطرق برخصة سير منتهية",
+        "category": "الأهلية والتأمين والحمولة",
+        "isQuasiCriminal": False,
+        "statuteKeys": ["14"],
+        "resultPoint": "قيادة المركبة في الطرق برخصة سير منتهية.",
+        "technicalDraft": "تبين قيادة المركبة في الطرق برخصة سير منتهية الصلاحية.",
+        "legalOpinion": "مخالفة المادة (14) من نظام المرور والفقرة (16) من جدول المخالفات رقم (2) لقيادة المركبة في الطرق برخصة سير منتهية (وفق تحديثات م/140 لعام 1446هـ)، دون أي استناد للمادة (71) الملغاة.",
     },
     {
         "id": "art_50_control_speed",
@@ -8045,7 +8192,7 @@ TRAFFIC_LAW_ARTICLES = [
         "isQuasiCriminal": False,
         "statuteKeys": ["50", "50/2/4", "50/9/1", "50/9/3"],
         "resultPoint": "عدم السيطرة على المركبة وعدم تكييف السرعة مع ظروف ومنعطفات الطريق.",
-        "technicalDraft": "فقد قائد المركبة السيطرة أو لم يكيف سرعته مع ظروف الطريق والمنعطفات بما يحقق السلامة لبقية مستخدمي الطريق.",
+        "technicalDraft": "نتيجة عدم سيطرة قائد المركبة على مركبته وعدم مواءمة سرعته مع ظروف ومنعطفات الطريق بما يحقق السلامة العامة لمستخدمي الطريق.",
         "legalOpinion": "ثبوت المسؤولية استناداً إلى المادة (50) واللائحتين (50/2/4) و(50/9/3) لعدم السيطرة وتكييف السرعة.",
     },
     {
@@ -8346,6 +8493,7 @@ TRAFFIC_LAW_BY_ID = {article["id"]: article for article in TRAFFIC_LAW_ARTICLES}
 
 # ترحيل مفاتيح الجلسة القديمة → المعرّفات الجديدة (تفادي KeyError)
 _TRAFFIC_ARTICLE_ID_ALIASES = {
+    "art_33": "art_33_expired",
     "art_32_1": "art_32",
     "art_50_1_1": "art_50_right_side",
     "art_50_1_2": "art_50_lanes",
@@ -8438,7 +8586,7 @@ TRAFFIC_STATUTORY_TEXTS = {
     "56/1": "تحدد اللائحة الشروط اللازمة لحظر تجاوز حافلات النقل المدرسي عند توقفها للتحميل أو للتنزيل.",
     "56/2": "على سائقي المركبات الأخرى التوقف التام عندما تكون الحافلات المخصصة لنقل الطلاب في حالة التحميل والتنزيل.",
     "77": "دون إخلال بالعقوبات المقررة في حق السائق، إذا سمح مالك المركبة، أو المسئول عن قيادتها، أو حائزها لشخص غير حاصل على رخصة القيادة اللازمة بقيادتها؛ تضامن مع السائق في المسؤولية المادية المترتبة على ما ينتج عن ذلك وفق ما يقرره النظام.",
-    "50": "يجب الالتزام بتنظيمات السير على الطريق، وفقًا لما يحدده النظام واللائحة.",
+    "50": "يجب الالتزام بتنظيمات السير على الطريق، وفقاً لما يحدده النظام واللائحة.",
     "50/9/1": "يلتزم سائق المركبة بقيادتها بكل انتباه وأن يكون مسيطراً على سرعتها وأن يحدد هذه السرعة وفقاً لصعوبات السير أو العوائق المحتملة وحتى يتمكن من إيقافها على مسافة كافية في أي حالة طارئة.",
     "50/2/12": "إذا كان نهر الطريق الواحد مقسماً إلى عدة مسارات جاز السير مواكبة في اتجاه واحد على مسارات نهر الطريق، على أن تلتزم السيارات البطيئة المسار الواقع أقصى اليمين إلا عند التأهب لترك الطريق من أجل سلوك طريق آخر واقع إلى اليسار بعد التأكد من أن ذلك لا يشكل خطراً على الآخرين وبعد أن ينبه الغير من سالكي الطريق.",
     "50/2/13": "في حال التأهب لتغيير اتجاه السير، عليه أن يتأكد مسبقاً من إمكانية إجراء ذلك بأمان وأن ينبه غيره من سالكي الطريق.",
@@ -8447,14 +8595,19 @@ TRAFFIC_STATUTORY_TEXTS = {
     "50/6/2/7": "يحظر على سائق المركبة إجراء التجاوز إذا كانت الرؤية في الطريق غير واضحة، أو في التقاطعات وعلى خطوط السكة الحديدية وعلى الجسور وأماكن عبور المشاة، أو في المنحنيات والمرتفعات والمنحدرات، أو في الأماكن المحظور فيها طبقاً لتعليمات الإدارة المختصة إجراء هذا التجاوز.",
     "50/1/9": "يحظر ترك هذه الحيوانات قرب الطريق بدون حراسة إلا إذا كانت مقيدة بإحكام وبعيدة عن حرم الطريق.",
     "62/2/2": "يعد المتسبب مفرطاً عند عدم تغطيته وتثبيته للحمولة المنقولة.",
+    "28/1": "يُعد السائق مسئولاً عن جميع الأضرار التي تصيب الأرواح أو الممتلكات العامة أو الخاصة نتيجةً لنقل أحمال مخالفة أو لعدم مراعاة قواعد السلامة في تغطية الحمولة المنقولة وتثبيتها، ما لم تثبت مسؤولية غيره.",
+    "33/2": "يجب على السائق حمل رخصة القيادة ورخصة السير أثناء القيادة، ويُعتد بالرخصة الرقمية عبر المنصات المعتمدة.",
+    "14": "يجب أن تكون رخصة سير المركبة سارية المفعول عند قيادتها في الطرق.",
+    "61/1": "إذا نتج عن الحادث المروري وفاة أو زوال عضو أو تعطيل منفعته أو جزء منهما أو إصابة تزيد مدة الشفاء منها على خمسة عشر يوماً؛ فعلى الإدارة المختصة استكمال إجراءات الاستدلال وإشعار النيابة العامة ورفع ملف القضية إليها.",
+    "79/2": "تسقط المخالفات المرورية بوفاة المخالف."
 }
 
 # مواد النظام تُعرض بصيغة «نص المادة»؛ فروع اللائحة بصيغة المادة الأم + الفقرة.
 _TRAFFIC_SYSTEM_ARTICLE_KEYS = frozenset({
-    "8/ج", "28", "32", "33", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64", "68", "69", "77",
+    "8/ج", "14", "28", "32", "33", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64", "68", "69", "77",
 })
 _TRAFFIC_REGULATION_PARAGRAPH_KEYS = frozenset({
-    "8/4", "32/3", "28/1",
+    "8/4", "32/3", "28/1", "33/2",
     "50/1/9", "50/2/1", "50/2/3", "50/2/4", "50/2/5", "50/2/12", "50/2/13", "50/2/14",
     "50/2/19", "50/2/20", "50/2/23", "50/2/24",
     "50/6/1/1", "50/6/1/1/2", "50/6/1/1/8", "50/6/1/1/12", "50/6/2/3", "50/6/2/7", "50/6/2/7/9",
@@ -8636,6 +8789,41 @@ def _join_technical_drafts(drafts) -> str:
     )
     return joined.strip()
 
+def _at_fault_party_phrase() -> str:
+    """عبارة الطرف المتسبب لربط صياغة كيفية الوقوع بصيغة جازمة."""
+    try:
+        selected = str(get_form_value("liability_ratio_select") or "")
+        lookup = globals().get("_LIABILITY_RATIO_LOOKUP") or {}
+        p1, p2 = lookup.get(selected, (100, 0))
+        idx = 1 if int(p1 or 0) >= int(p2 or 0) else 2
+        parties = list(st.session_state.get("parties") or [])
+        row = parties[idx - 1] if 0 <= idx - 1 < len(parties) and isinstance(parties[idx - 1], dict) else {}
+        return _party_result_role_name(idx, row or {"الطرف": f"الطرف {idx}"})
+    except Exception:
+        return "قائد مركبة الطرف الأول"
+
+def _personalize_technical_draft(text: str, actor: str) -> str:
+    """اربط مسودة الكيفية بالطرف المتسبب وأزل صيغ الشك بـ«أو» عند وصف السيطرة/السرعة."""
+    body = str(text or "").strip()
+    if not body:
+        return ""
+    actor = str(actor or "قائد مركبة الطرف الأول").strip()
+    for generic in (
+        "قائد المركبة المتسببة",
+        "قائد المركبة",
+        "السائق",
+    ):
+        if generic in body and actor not in body:
+            body = body.replace(generic, actor, 1)
+            break
+    if any(k in body for k in ("عدم سيطرة", "السيطرة", "مواءمة", "يكيف", "تكييف", "تكييف السرعة")):
+        body = (
+            f"نتيجة عدم سيطرة {actor} على مركبته وعدم مواءمة سرعته مع ظروف ومنعطفات الطريق "
+            "بما يحقق السلامة العامة لمستخدمي الطريق."
+        )
+    body = re.sub(r"\s+أو\s+لم\s+", " و", body)
+    return body
+
 def generate_accident_report_fields(selected_article_ids):
     """توليد كيفية الوقوع والرأي من المواد فقط — نتائج الحادث تُولَّد من الأطراف/المركبات."""
     selected_ids = set(selected_article_ids or [])
@@ -8648,8 +8836,10 @@ def generate_accident_report_fields(selected_article_ids):
             "hasCriminalSuspicion": False,
         }
     has_criminal_suspicion = any(article["isQuasiCriminal"] for article in selected_articles)
+    actor = _at_fault_party_phrase()
     technical_draft_text = _join_technical_drafts(
-        article["technicalDraft"] for article in selected_articles
+        _personalize_technical_draft(article["technicalDraft"], actor)
+        for article in selected_articles
     )
     opinion_lines = "\n".join(f"• {article['legalOpinion']}" for article in selected_articles)
     if has_criminal_suspicion:
