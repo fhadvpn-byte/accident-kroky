@@ -3537,6 +3537,166 @@ def _flush_page1_editors_to_session() -> None:
         st.session_state.vehicles = aligned
         st.session_state.p1_vehicles_records = _clone_page1_value(aligned)
 
+# === تذكّر/استرجاع الكروكي والجوي (قبل مسارات الحفظ — Top-level) ===
+SKETCH_DATA_URL_KEY = "sketch_data_url"
+SKETCH_URI_PATH = SAVED_IMAGES_DIR / "adopted_sketch_uri.txt"
+AERIAL_DATA_URL_KEY = "aerial_sketch_data_url"
+AERIAL_URI_PATH = SAVED_IMAGES_DIR / "adopted_aerial_uri.txt"
+AERIAL_STATE_PATH = SAVED_IMAGES_DIR / "adopted_aerial_state.json"
+REPORT_MEDIA_MODE_PATH = SAVED_IMAGES_DIR / "report_media_mode.txt"
+REPORT_MEDIA_OPTIONS = ("كلاهما", "كروكي فقط", "جوي فقط")
+REPORT_MEDIA_MODE_KEY = "report_media_mode"
+REPORT_MEDIA_MODE_UI_KEY = "report_media_mode_ui"
+
+def _remember_sketch_data_url(data_uri: str, state_key: str = SKETCH_DATA_URL_KEY):
+    image = str(data_uri or "").strip()
+    if not image.startswith("data:image/"):
+        return
+    st.session_state[state_key] = image
+    st.session_state[SKETCH_DATA_URL_KEY] = image
+    try:
+        SAVED_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+        SKETCH_URI_PATH.write_text(image, encoding="utf-8")
+    except OSError:
+        pass
+
+def _load_remembered_sketch():
+    current = str(st.session_state.get(SKETCH_DATA_URL_KEY) or "").strip()
+    if current.startswith("data:image/"):
+        return
+    if not SKETCH_URI_PATH.is_file():
+        return
+    try:
+        stored = SKETCH_URI_PATH.read_text(encoding="utf-8").strip()
+    except OSError:
+        return
+    if stored.startswith("data:image/"):
+        st.session_state[SKETCH_DATA_URL_KEY] = stored
+
+def _clear_remembered_sketch():
+    for key in (SKETCH_DATA_URL_KEY, "_saved_asphalt_state", "saved_asphalt_state", "_last_sketch_commit_ts"):
+        st.session_state.pop(key, None)
+    try:
+        if SKETCH_URI_PATH.is_file():
+            SKETCH_URI_PATH.unlink()
+        adopted_png = SAVED_IMAGES_DIR / "adopted_sketch.png"
+        if adopted_png.is_file():
+            adopted_png.unlink()
+    except OSError:
+        pass
+
+def _remember_aerial_data_url(data_uri: str, map_state=None):
+    image = str(data_uri or "").strip()
+    if not image.startswith("data:image/"):
+        return
+    st.session_state[AERIAL_DATA_URL_KEY] = image
+    st.session_state["aerial_sketch_data_url"] = image
+    st.session_state["include_aerial"] = True
+    state = map_state if isinstance(map_state, dict) else {}
+    st.session_state["_saved_satellite_state"] = dict(state)
+    st.session_state["saved_satellite_state"] = dict(state)
+    try:
+        SAVED_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+        AERIAL_URI_PATH.write_text(image, encoding="utf-8")
+        AERIAL_STATE_PATH.write_text(
+            json.dumps({
+                "state": state,
+                "aerial_place": st.session_state.get("aerial_place", "below"),
+                "studio_layout_mode": st.session_state.get("_studio_layout_mode")
+                    or st.session_state.get("studio_layout_mode")
+                    or "🖥️ عرض مزدوج: الكروكي التفاعلي وبجانبه خريطة التصوير الجوي",
+                "report_media_mode": st.session_state.get("report_media_mode", "كلاهما"),
+                "include_aerial": True,
+            }, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+def _load_remembered_aerial():
+    current = str(st.session_state.get(AERIAL_DATA_URL_KEY) or st.session_state.get("aerial_sketch_data_url") or "").strip()
+    restored_image = False
+    if not current.startswith("data:image/") and AERIAL_URI_PATH.is_file():
+        try:
+            stored = AERIAL_URI_PATH.read_text(encoding="utf-8").strip()
+        except OSError:
+            stored = ""
+        if stored.startswith("data:image/"):
+            st.session_state[AERIAL_DATA_URL_KEY] = stored
+            st.session_state["aerial_sketch_data_url"] = stored
+            current = stored
+            restored_image = True
+    existing_state = st.session_state.get("_saved_satellite_state") or st.session_state.get("saved_satellite_state")
+    need_meta = restored_image or not isinstance(existing_state, dict) or not existing_state
+    if need_meta and AERIAL_STATE_PATH.is_file():
+        try:
+            meta = json.loads(AERIAL_STATE_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, TypeError):
+            meta = {}
+        if isinstance(meta, dict):
+            state = meta.get("state") if isinstance(meta.get("state"), dict) else {}
+            if state and (not isinstance(existing_state, dict) or not existing_state):
+                st.session_state["_saved_satellite_state"] = dict(state)
+                st.session_state["saved_satellite_state"] = dict(state)
+            # لا ت overlapping مع ودجتات الجلسة بعد تهيئتها
+            if restored_image or "aerial_place_choice" not in st.session_state:
+                if meta.get("aerial_place") in ("below", "beside"):
+                    st.session_state["aerial_place"] = meta.get("aerial_place")
+                    st.session_state["aerial_place_choice"] = (
+                        "بجانب الكروكي" if meta.get("aerial_place") == "beside" else "أسفل الكروكي"
+                    )
+            if restored_image or "_studio_layout_mode" not in st.session_state:
+                layout = str(meta.get("studio_layout_mode") or "").strip()
+                if layout:
+                    st.session_state["studio_layout_mode"] = layout
+                    st.session_state["_studio_layout_mode"] = layout
+            if restored_image or "report_media_mode" not in st.session_state:
+                mode = str(meta.get("report_media_mode") or "").strip()
+                if mode in ("كلاهما", "كروكي فقط", "جوي فقط"):
+                    st.session_state["report_media_mode"] = mode
+                    st.session_state.pop("report_media_mode_ui", None)
+            if restored_image and "include_aerial" in meta:
+                st.session_state["include_aerial"] = bool(meta.get("include_aerial"))
+    if current.startswith("data:image/") and st.session_state.get("include_aerial") is None:
+        st.session_state["include_aerial"] = True
+    # استرجاع وضع العرض من الملف الدائم إن لزم
+    if st.session_state.get("report_media_mode") not in ("كلاهما", "كروكي فقط", "جوي فقط"):
+        try:
+            if REPORT_MEDIA_MODE_PATH.is_file():
+                disk_mode = REPORT_MEDIA_MODE_PATH.read_text(encoding="utf-8").strip()
+                if disk_mode in ("كلاهما", "كروكي فقط", "جوي فقط"):
+                    st.session_state["report_media_mode"] = disk_mode
+                    st.session_state.pop("report_media_mode_ui", None)
+        except OSError:
+            pass
+
+def _clear_remembered_aerial():
+    for key in (
+        AERIAL_DATA_URL_KEY,
+        "aerial_sketch_data_url",
+        "_saved_satellite_state",
+        "saved_satellite_state",
+        "_last_aerial_commit_ts",
+    ):
+        st.session_state.pop(key, None)
+    st.session_state["include_aerial"] = False
+    try:
+        for path in (AERIAL_URI_PATH, AERIAL_STATE_PATH):
+            if path.is_file():
+                path.unlink()
+    except OSError:
+        pass
+
+# استرجاع مبكر للكروكي/الجوي قبل أي واجهة أو حفظ
+try:
+    _load_remembered_sketch()
+except Exception:
+    pass
+try:
+    _load_remembered_aerial()
+except Exception:
+    pass
+
 def save_current_work():
     data_to_save = {}
     # مزامنة مفاتيح العرض/الجوي قبل الحفظ اليدوي فقط
@@ -9248,155 +9408,6 @@ def _sketch_availability_control(widget_key, on_change):
     )
     # لا تسند إلى session_state[widget_key] بعد الرسم — حدّث البيانات فقط
     st.session_state.include_sketch = st.session_state.get(widget_key) == _SKETCH_ATTACH_LABEL
-
-SKETCH_DATA_URL_KEY = "sketch_data_url"
-SKETCH_URI_PATH = SAVED_IMAGES_DIR / "adopted_sketch_uri.txt"
-AERIAL_DATA_URL_KEY = "aerial_sketch_data_url"
-AERIAL_URI_PATH = SAVED_IMAGES_DIR / "adopted_aerial_uri.txt"
-AERIAL_STATE_PATH = SAVED_IMAGES_DIR / "adopted_aerial_state.json"
-REPORT_MEDIA_MODE_PATH = SAVED_IMAGES_DIR / "report_media_mode.txt"
-REPORT_MEDIA_OPTIONS = ("كلاهما", "كروكي فقط", "جوي فقط")
-REPORT_MEDIA_MODE_KEY = "report_media_mode"
-REPORT_MEDIA_MODE_UI_KEY = "report_media_mode_ui"
-
-def _remember_sketch_data_url(data_uri: str, state_key: str = SKETCH_DATA_URL_KEY):
-    image = str(data_uri or "").strip()
-    if not image.startswith("data:image/"):
-        return
-    st.session_state[state_key] = image
-    st.session_state[SKETCH_DATA_URL_KEY] = image
-    try:
-        SAVED_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
-        SKETCH_URI_PATH.write_text(image, encoding="utf-8")
-    except OSError:
-        pass
-
-def _load_remembered_sketch():
-    current = str(st.session_state.get(SKETCH_DATA_URL_KEY) or "").strip()
-    if current.startswith("data:image/"):
-        return
-    if not SKETCH_URI_PATH.is_file():
-        return
-    try:
-        stored = SKETCH_URI_PATH.read_text(encoding="utf-8").strip()
-    except OSError:
-        return
-    if stored.startswith("data:image/"):
-        st.session_state[SKETCH_DATA_URL_KEY] = stored
-
-def _clear_remembered_sketch():
-    for key in (SKETCH_DATA_URL_KEY, "_saved_asphalt_state", "saved_asphalt_state", "_last_sketch_commit_ts"):
-        st.session_state.pop(key, None)
-    try:
-        if SKETCH_URI_PATH.is_file():
-            SKETCH_URI_PATH.unlink()
-        adopted_png = SAVED_IMAGES_DIR / "adopted_sketch.png"
-        if adopted_png.is_file():
-            adopted_png.unlink()
-    except OSError:
-        pass
-
-def _remember_aerial_data_url(data_uri: str, map_state=None):
-    image = str(data_uri or "").strip()
-    if not image.startswith("data:image/"):
-        return
-    st.session_state[AERIAL_DATA_URL_KEY] = image
-    st.session_state["aerial_sketch_data_url"] = image
-    st.session_state["include_aerial"] = True
-    state = map_state if isinstance(map_state, dict) else {}
-    st.session_state["_saved_satellite_state"] = dict(state)
-    st.session_state["saved_satellite_state"] = dict(state)
-    try:
-        SAVED_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
-        AERIAL_URI_PATH.write_text(image, encoding="utf-8")
-        AERIAL_STATE_PATH.write_text(
-            json.dumps({
-                "state": state,
-                "aerial_place": st.session_state.get("aerial_place", "below"),
-                "studio_layout_mode": st.session_state.get("_studio_layout_mode")
-                    or st.session_state.get("studio_layout_mode")
-                    or "🖥️ عرض مزدوج: الكروكي التفاعلي وبجانبه خريطة التصوير الجوي",
-                "report_media_mode": st.session_state.get("report_media_mode", "كلاهما"),
-                "include_aerial": True,
-            }, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-    except OSError:
-        pass
-
-def _load_remembered_aerial():
-    current = str(st.session_state.get(AERIAL_DATA_URL_KEY) or st.session_state.get("aerial_sketch_data_url") or "").strip()
-    restored_image = False
-    if not current.startswith("data:image/") and AERIAL_URI_PATH.is_file():
-        try:
-            stored = AERIAL_URI_PATH.read_text(encoding="utf-8").strip()
-        except OSError:
-            stored = ""
-        if stored.startswith("data:image/"):
-            st.session_state[AERIAL_DATA_URL_KEY] = stored
-            st.session_state["aerial_sketch_data_url"] = stored
-            current = stored
-            restored_image = True
-    existing_state = st.session_state.get("_saved_satellite_state") or st.session_state.get("saved_satellite_state")
-    need_meta = restored_image or not isinstance(existing_state, dict) or not existing_state
-    if need_meta and AERIAL_STATE_PATH.is_file():
-        try:
-            meta = json.loads(AERIAL_STATE_PATH.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, TypeError):
-            meta = {}
-        if isinstance(meta, dict):
-            state = meta.get("state") if isinstance(meta.get("state"), dict) else {}
-            if state and (not isinstance(existing_state, dict) or not existing_state):
-                st.session_state["_saved_satellite_state"] = dict(state)
-                st.session_state["saved_satellite_state"] = dict(state)
-            # لا ت overlapping مع ودجتات الجلسة بعد تهيئتها
-            if restored_image or "aerial_place_choice" not in st.session_state:
-                if meta.get("aerial_place") in ("below", "beside"):
-                    st.session_state["aerial_place"] = meta.get("aerial_place")
-                    st.session_state["aerial_place_choice"] = (
-                        "بجانب الكروكي" if meta.get("aerial_place") == "beside" else "أسفل الكروكي"
-                    )
-            if restored_image or "_studio_layout_mode" not in st.session_state:
-                layout = str(meta.get("studio_layout_mode") or "").strip()
-                if layout:
-                    st.session_state["studio_layout_mode"] = layout
-                    st.session_state["_studio_layout_mode"] = layout
-            if restored_image or "report_media_mode" not in st.session_state:
-                mode = str(meta.get("report_media_mode") or "").strip()
-                if mode in ("كلاهما", "كروكي فقط", "جوي فقط"):
-                    st.session_state["report_media_mode"] = mode
-                    st.session_state.pop("report_media_mode_ui", None)
-            if restored_image and "include_aerial" in meta:
-                st.session_state["include_aerial"] = bool(meta.get("include_aerial"))
-    if current.startswith("data:image/") and st.session_state.get("include_aerial") is None:
-        st.session_state["include_aerial"] = True
-    # استرجاع وضع العرض من الملف الدائم إن لزم
-    if st.session_state.get("report_media_mode") not in ("كلاهما", "كروكي فقط", "جوي فقط"):
-        try:
-            if REPORT_MEDIA_MODE_PATH.is_file():
-                disk_mode = REPORT_MEDIA_MODE_PATH.read_text(encoding="utf-8").strip()
-                if disk_mode in ("كلاهما", "كروكي فقط", "جوي فقط"):
-                    st.session_state["report_media_mode"] = disk_mode
-                    st.session_state.pop("report_media_mode_ui", None)
-        except OSError:
-            pass
-
-def _clear_remembered_aerial():
-    for key in (
-        AERIAL_DATA_URL_KEY,
-        "aerial_sketch_data_url",
-        "_saved_satellite_state",
-        "saved_satellite_state",
-        "_last_aerial_commit_ts",
-    ):
-        st.session_state.pop(key, None)
-    st.session_state["include_aerial"] = False
-    try:
-        for path in (AERIAL_URI_PATH, AERIAL_STATE_PATH):
-            if path.is_file():
-                path.unlink()
-    except OSError:
-        pass
 
 # استرجاع الكروكي/الجوي عند كل تشغيل بعد تعريف الدوال — لا تُمسَح عند مغادرة التبويب
 try:
