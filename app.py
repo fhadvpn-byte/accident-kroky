@@ -3771,21 +3771,35 @@ def inject_bayyinah_blue_styles():
         min-height: 22px !important;
         margin-bottom: 6px !important;
     }
+    /* وضوح الأزرار — نص أبيض على خلفية داكنة (واجهة فقط) */
     .stButton > button[kind="primary"],
-    .stButton > button {
-        font-weight: 700 !important;
-        letter-spacing: 0.2px !important;
-        color: #041426 !important;
-        -webkit-text-fill-color: #041426 !important;
-        text-shadow: none !important;
-    }
+    .stButton > button,
     button[kind="primary"],
+    button[kind="secondary"],
+    [data-testid="stBaseButton-primary"],
+    [data-testid="stBaseButton-secondary"],
+    [data-testid="stBaseButton-secondaryFormSubmit"],
+    [data-testid="stBaseButton-primaryFormSubmit"] {
+        font-weight: 800 !important;
+        font-size: 15px !important;
+        letter-spacing: 0.2px !important;
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        text-shadow: 0 1px 2px rgba(0,0,0,0.45) !important;
+    }
     button[kind="primary"] p,
-    button[kind="primary"] span {
-        color: #041426 !important;
-        -webkit-text-fill-color: #041426 !important;
-        font-weight: 700 !important;
-        text-shadow: none !important;
+    button[kind="primary"] span,
+    button[kind="primary"] div,
+    button[kind="secondary"] p,
+    button[kind="secondary"] span,
+    button[kind="secondary"] div,
+    .stButton > button p,
+    .stButton > button span,
+    .stButton > button div {
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        font-weight: 800 !important;
+        text-shadow: 0 1px 2px rgba(0,0,0,0.45) !important;
     }
     
 </style>
@@ -6557,29 +6571,38 @@ def _clear_bayyinah_saved_state():
 _load_bayyinah_state_once()
 # === PERSISTENT_AUTOSAVE_END ===
 
-st.markdown("""<style id="tags-red-only">
+st.markdown("""<style id="tags-contrast-only">
 @media screen {
-  /* تلوين العناصر المختارة فقط في قائمتي المواد النظامية والإجراءات باللون الأحمر الهادئ */
+  /* شرائح الاختيار: خلفية كحلية داكنة ونص أبيض واضح */
   html body div#root [data-testid="stAppViewContainer"] [data-testid="stMultiSelect"] span[data-baseweb="tag"],
-  html body div#root [data-testid="stAppViewContainer"] span[data-baseweb="tag"] {
-    background: #991b1b !important;
-    background-color: #991b1b !important;
+  html body div#root [data-testid="stAppViewContainer"] span[data-baseweb="tag"],
+  html body div#root [data-testid="stAppViewContainer"] [data-baseweb="tag"] {
+    background: #0b2e40 !important;
+    background-color: #0b2e40 !important;
     color: #ffffff !important;
-    border: 1px solid #fca5a5 !important;
+    border: 1.5px solid #22d3ee !important;
     box-shadow: none !important;
     text-shadow: none !important;
-}
+    font-weight: 700 !important;
+    height: auto !important;
+    min-height: 28px !important;
+    white-space: normal !important;
+    line-height: 1.5 !important;
+    max-width: 100% !important;
+  }
   html body div#root [data-testid="stAppViewContainer"] span[data-baseweb="tag"] *,
-  html body div#root [data-testid="stAppViewContainer"] span[data-baseweb="tag"] svg {
-    background: #991b1b !important;
-    background-color: #991b1b !important;
+  html body div#root [data-testid="stAppViewContainer"] span[data-baseweb="tag"] svg,
+  html body div#root [data-testid="stAppViewContainer"] [data-baseweb="tag"] * {
+    background: transparent !important;
+    background-color: transparent !important;
     color: #ffffff !important;
-    border: 1px solid #fca5a5 !important;
+    fill: #ffffff !important;
+    border: none !important;
     box-shadow: none !important;
     text-shadow: none !important;
+    font-weight: 700 !important;
+  }
 }
-}
-
 </style>""", unsafe_allow_html=True)
 
 def render_device_bootstrap():
@@ -6823,10 +6846,11 @@ st.markdown("""
         box-shadow: 0 0 14px rgba(0, 229, 255, 0.34), inset 0 0 10px rgba(0, 242, 254, 0.12) !important;
     }
     [data-testid="stRadioOption"] {
-        background: linear-gradient(180deg, rgba(27, 108, 184, 0.72), rgba(20, 80, 143, 0.72)) !important;
-        border: 1px solid #7ad7ff !important;
+        background: #0f293a !important;
+        border: 1px solid #38bdf8 !important;
         border-radius: 10px !important;
-        padding: 4px 10px !important;
+        padding: 6px 12px !important;
+        color: #ffffff !important;
     }
     [data-testid="stTextInput"] input,
     [data-testid="stTextArea"] textarea,
@@ -6874,49 +6898,53 @@ st.markdown("""
     }
     [data-testid="stMultiSelect"] [data-baseweb="tag"],
     [data-testid="stMultiSelect"] span[data-baseweb="tag"],
-    span[data-baseweb="tag"] {
-    background: #991b1b !important;
-    background-color: #991b1b !important;
-    color: #ffffff !important;
-    border: 1px solid #fca5a5 !important;
-    box-shadow: none !important;
-    text-shadow: none !important;
-}
+    span[data-baseweb="tag"],
+    [data-baseweb="tag"] {
+        background: #0b2e40 !important;
+        background-color: #0b2e40 !important;
+        color: #ffffff !important;
+        border: 1.5px solid #22d3ee !important;
+        box-shadow: none !important;
+        text-shadow: none !important;
+        font-weight: 700 !important;
+        height: auto !important;
+        min-height: 28px !important;
+        white-space: normal !important;
+        line-height: 1.5 !important;
+        max-width: 100% !important;
+    }
     [data-testid="stMultiSelect"] [data-baseweb="tag"] span,
     [data-testid="stMultiSelect"] span[data-baseweb="tag"] span,
-    span[data-baseweb="tag"] span {
-    background: #991b1b !important;
-    background-color: #991b1b !important;
-    color: #ffffff !important;
-    border: 1px solid #fca5a5 !important;
-    box-shadow: none !important;
-    text-shadow: none !important;
-}
+    span[data-baseweb="tag"] span,
+    [data-baseweb="tag"] span {
+        background: transparent !important;
+        background-color: transparent !important;
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        border: none !important;
+        box-shadow: none !important;
+        text-shadow: none !important;
+        font-weight: 700 !important;
+        white-space: normal !important;
+        line-height: 1.5 !important;
+    }
     [data-testid="stMultiSelect"] [data-baseweb="tag"] svg,
     [data-testid="stMultiSelect"] span[data-baseweb="tag"] svg,
-    span[data-baseweb="tag"] svg {
-    background: #991b1b !important;
-    background-color: #991b1b !important;
-    color: #ffffff !important;
-    border: 1px solid #fca5a5 !important;
-    box-shadow: none !important;
-    text-shadow: none !important;
-}
+    span[data-baseweb="tag"] svg,
+    [data-baseweb="tag"] svg {
+        background: transparent !important;
+        background-color: transparent !important;
+        color: #ffffff !important;
+        fill: #ffffff !important;
+        border: none !important;
+        box-shadow: none !important;
+    }
     [data-testid="stSelectbox"] svg,
     [data-testid="stMultiSelect"] svg,
     [data-testid="stDateInput"] svg,
     [data-testid="stNumberInput"] svg {
-        fill: #00f2fe !important;
+        fill: #67e8f9 !important;
     }
-    [data-testid="stMultiSelect"] [data-baseweb="tag"] svg,
-    span[data-baseweb="tag"] svg {
-    background: #991b1b !important;
-    background-color: #991b1b !important;
-    color: #ffffff !important;
-    border: 1px solid #fca5a5 !important;
-    box-shadow: none !important;
-    text-shadow: none !important;
-}
     [data-testid="stNumberInput"] button {
         background: #1d6ec4 !important;
         color: #f7fcff !important;
@@ -6927,28 +6955,35 @@ st.markdown("""
     [data-baseweb="calendar"],
     [data-baseweb="datepicker"],
     ul[role="listbox"] {
-        background: #0f4f92 !important;
-        color: #f7fcff !important;
-        border: 1px solid #7ad7ff !important;
+        background: #0b2232 !important;
+        color: #ffffff !important;
+        border: 1px solid #38bdf8 !important;
         border-radius: 10px !important;
-        box-shadow: 0 0 18px rgba(0, 229, 255, 0.35) !important;
+        box-shadow: 0 0 18px rgba(14, 116, 144, 0.45) !important;
     }
+    [data-baseweb="popover"] li,
     [role="option"],
     li[role="option"] {
-        background: #1460a8 !important;
-        color: #f7fcff !important;
+        background: #0b2232 !important;
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
     }
+    [data-baseweb="popover"] li *,
     [role="option"] *,
     li[role="option"] * {
-        color: #f7fcff !important;
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
     }
+    [data-baseweb="popover"] li:hover,
     [role="option"]:hover,
     [role="option"][aria-selected="true"],
     li[role="option"]:hover,
     li[role="option"][aria-selected="true"] {
-        background: #1e3a8a !important;
+        background: #0e7490 !important;
         color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
     }
+    [data-baseweb="popover"] li:hover *,
     [role="option"]:hover *,
     [role="option"][aria-selected="true"] *,
     li[role="option"]:hover *,
@@ -6956,12 +6991,37 @@ st.markdown("""
         color: #ffffff !important;
         -webkit-text-fill-color: #ffffff !important;
     }
+    [data-testid="stRadioOption"],
     [data-testid="stRadio"] [role="radiogroup"] label,
     [data-testid="stCheckbox"] label {
-        background: linear-gradient(180deg, rgba(27, 108, 184, 0.55), rgba(20, 80, 143, 0.55));
-        border: 1px solid rgba(122, 215, 255, 0.7);
-        border-radius: 10px;
-        padding: 4px 10px;
+        background: #0f293a !important;
+        border: 1px solid #38bdf8 !important;
+        border-radius: 10px !important;
+        padding: 6px 12px !important;
+        color: #ffffff !important;
+    }
+    [data-testid="stRadio"] [role="radiogroup"] label *,
+    [data-testid="stCheckbox"] label * {
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+    }
+    /* الخيار النشط في الراديو/الاختيار */
+    [data-testid="stRadioOption"]:has(input:checked),
+    [data-testid="stRadio"] label:has(input:checked),
+    [data-testid="stCheckbox"] label:has(input:checked),
+    [data-testid="stRadio"] [aria-checked="true"],
+    [data-testid="stCheckbox"] [aria-checked="true"] {
+        background: #0e7490 !important;
+        border: 2px solid #38bdf8 !important;
+        color: #ffffff !important;
+        font-weight: 800 !important;
+    }
+    [data-testid="stRadio"] label:has(input:checked) *,
+    [data-testid="stCheckbox"] label:has(input:checked) *,
+    [data-testid="stRadioOption"]:has(input:checked) * {
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        font-weight: 800 !important;
     }
     [data-testid="stFileUploaderDropzone"] {
         background: rgba(10, 28, 52, 0.85) !important;
@@ -6975,10 +7035,12 @@ st.markdown("""
         color: #e0f2fe !important;
     }
     [data-testid="stFileUploaderDropzone"] button {
-        background: linear-gradient(135deg, #0284c7, #38bdf8) !important;
-        color: #031527 !important;
+        background: linear-gradient(135deg, #0f766e 0%, #0369a1 100%) !important;
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
         font-weight: 800 !important;
-        border: none !important;
+        border: 1.5px solid #2dd4bf !important;
+        text-shadow: 0 1px 2px rgba(0,0,0,0.45) !important;
     }
     [data-testid="stSlider"] [role="slider"] {
         background: #00f2fe !important;
@@ -7011,17 +7073,18 @@ st.markdown("""
     }
     .stTabs [aria-selected="true"],
     .stTabs [data-testid="stTab"][aria-selected="true"] {
-        background: linear-gradient(90deg, #00f2fe, #4facfe) !important;
-        color: #0a192f !important;
-        font-weight: 700 !important;
-        border-color: #00f2fe !important;
-        box-shadow: 0 0 18px rgba(0, 242, 254, 0.8);
+        background: #0e7490 !important;
+        color: #ffffff !important;
+        font-weight: 800 !important;
+        border: 2px solid #38bdf8 !important;
+        box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
     }
     .stTabs [aria-selected="true"] p,
     .stTabs [aria-selected="true"] span,
     .stTabs [aria-selected="true"] div {
-        color: #0a192f !important;
-        font-weight: 700 !important;
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        font-weight: 800 !important;
     }
     .stTabs [data-testid="stTab"]:not([aria-selected="true"]):hover p,
     .stTabs [data-testid="stTab"]:not([aria-selected="true"]):hover span {
@@ -7034,44 +7097,100 @@ st.markdown("""
         color: #d6f4ff !important;
         font-weight: 500 !important;
     }
-    .stTabs [data-baseweb="tab-highlight"] { background-color: #00f2fe !important; }
+    .stTabs [data-baseweb="tab-highlight"] { background-color: #0e7490 !important; }
     .stTabs [data-baseweb="tab-border"] { background-color: rgba(79, 172, 254, 0.35) !important; }
-    div.stButton > button,
-    div.stDownloadButton > button,
-    [data-testid="stBaseButton-secondary"],
-    [data-testid="stBaseButton-primary"] {
-        background: linear-gradient(90deg, #00f2fe, #4facfe) !important;
-        color: #041426 !important;
-        -webkit-text-fill-color: #041426 !important;
-        border: none !important;
+    /* أزرار رئيسية: تدرج تركوازي/زمردي داكن + نص أبيض */
+    div.stButton > button[kind="primary"],
+    div.stDownloadButton > button[kind="primary"],
+    [data-testid="stBaseButton-primary"],
+    [data-testid="stBaseButton-primaryFormSubmit"],
+    button[kind="primary"],
+    button[data-testid="stBaseButton-primary"] {
+        background: linear-gradient(135deg, #0f766e 0%, #0369a1 100%) !important;
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        border: 1.5px solid #2dd4bf !important;
         border-radius: 10px !important;
-        font-weight: 700 !important;
+        font-weight: 800 !important;
+        font-size: 15px !important;
         font-family: 'Tajawal', sans-serif !important;
-        text-shadow: none !important;
-        box-shadow: 0 0 14px rgba(0, 242, 254, 0.4);
-        transition: transform 0.2s ease, box-shadow 0.2s ease;
+        text-shadow: 0 1px 2px rgba(0,0,0,0.45) !important;
+        box-shadow: 0 4px 14px rgba(15, 118, 110, 0.35);
+        transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+    }
+    /* أزرار ثانوية: كحلي داكن */
+    div.stButton > button:not([kind="primary"]),
+    div.stDownloadButton > button:not([kind="primary"]),
+    [data-testid="stBaseButton-secondary"],
+    [data-testid="stBaseButton-secondaryFormSubmit"],
+    button[kind="secondary"],
+    button[data-testid="stBaseButton-secondary"] {
+        background: #0f293a !important;
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        border: 1px solid #38bdf8 !important;
+        border-radius: 10px !important;
+        font-weight: 800 !important;
+        font-size: 15px !important;
+        font-family: 'Tajawal', sans-serif !important;
+        text-shadow: 0 1px 2px rgba(0,0,0,0.45) !important;
+        box-shadow: 0 2px 10px rgba(15, 41, 58, 0.45);
+        transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
     }
     div.stButton > button:hover,
     div.stDownloadButton > button:hover,
     [data-testid="stBaseButton-secondary"]:hover,
-    [data-testid="stBaseButton-primary"]:hover {
-        background: linear-gradient(90deg, #00f2fe, #4facfe) !important;
-        color: #041426 !important;
-        -webkit-text-fill-color: #041426 !important;
-        
-        box-shadow: 0 0 22px rgba(0, 242, 254, 0.9);
+    [data-testid="stBaseButton-primary"]:hover,
+    [data-testid="stBaseButton-primaryFormSubmit"]:hover,
+    [data-testid="stBaseButton-secondaryFormSubmit"]:hover {
+        filter: brightness(1.08);
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        box-shadow: 0 0 18px rgba(45, 212, 191, 0.45);
     }
     div.stButton > button p,
     div.stDownloadButton > button p,
     div.stButton > button span,
     div.stDownloadButton > button span,
+    div.stButton > button div,
+    div.stDownloadButton > button div,
     [data-testid="stBaseButton-secondary"] p,
     [data-testid="stBaseButton-primary"] p,
     [data-testid="stBaseButton-secondary"] span,
-    [data-testid="stBaseButton-primary"] span {
-        color: #041426 !important;
-        -webkit-text-fill-color: #041426 !important;
-        font-weight: 700 !important;
+    [data-testid="stBaseButton-primary"] span,
+    [data-testid="stBaseButton-secondary"] div,
+    [data-testid="stBaseButton-primary"] div,
+    [data-testid="stBaseButton-primaryFormSubmit"] p,
+    [data-testid="stBaseButton-primaryFormSubmit"] span,
+    [data-testid="stBaseButton-secondaryFormSubmit"] p,
+    [data-testid="stBaseButton-secondaryFormSubmit"] span {
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        font-weight: 800 !important;
+        font-size: 15px !important;
+        text-shadow: 0 1px 2px rgba(0,0,0,0.45) !important;
+    }
+    /* أزرار معطّلة */
+    div.stButton > button:disabled,
+    div.stDownloadButton > button:disabled,
+    button:disabled,
+    [data-testid="stBaseButton-primary"]:disabled,
+    [data-testid="stBaseButton-secondary"]:disabled {
+        background: #1e293b !important;
+        color: #cbd5e1 !important;
+        -webkit-text-fill-color: #cbd5e1 !important;
+        border: 1px solid #475569 !important;
+        box-shadow: none !important;
+        opacity: 1 !important;
+    }
+    div.stButton > button:disabled p,
+    div.stButton > button:disabled span,
+    div.stButton > button:disabled div,
+    button:disabled p,
+    button:disabled span,
+    button:disabled div {
+        color: #cbd5e1 !important;
+        -webkit-text-fill-color: #cbd5e1 !important;
         text-shadow: none !important;
     }
     iframe[title="st.iframe"] {
@@ -7272,19 +7391,34 @@ st.markdown(
         gap: 0.35rem !important;
     }
     div[role="radiogroup"] label[data-baseweb="radio"] {
-        background: linear-gradient(135deg, rgba(8, 56, 114, 0.92), rgba(4, 38, 84, 0.95)) !important;
-        border: 1.4px solid rgba(56, 189, 248, 0.55) !important;
+        background: #0f293a !important;
+        border: 1px solid #38bdf8 !important;
         border-radius: 10px !important;
         padding: 8px 12px !important;
-        box-shadow: 0 0 10px rgba(0, 210, 255, 0.18) !important;
-        color: #e0f2fe !important;
+        box-shadow: 0 0 10px rgba(15, 41, 58, 0.35) !important;
+        color: #ffffff !important;
+        font-weight: 800 !important;
+    }
+    div[role="radiogroup"] label[data-baseweb="radio"] *,
+    div[role="radiogroup"] label[data-baseweb="radio"] p,
+    div[role="radiogroup"] label[data-baseweb="radio"] span {
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
         font-weight: 800 !important;
     }
     div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) {
-        border-color: #38bdf8 !important;
+        border: 2px solid #38bdf8 !important;
         box-shadow: 0 0 16px rgba(56, 189, 248, 0.45) !important;
-        background: linear-gradient(135deg, #0284c7, #0369a1) !important;
+        background: #0e7490 !important;
         color: #ffffff !important;
+        font-weight: 800 !important;
+    }
+    div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) *,
+    div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) p,
+    div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) span {
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        font-weight: 800 !important;
     }
     
 </style>
@@ -11427,20 +11561,39 @@ with header_slot:
     if _save_banner:
         st.success(f"تم الحفظ بنجاح — آخر حفظ: {_save_banner}")
 
-# --- تلوين شرائح المواد النظامية والإجراءات المتخذة باللون الأحمر الهادئ ---
-st.markdown("""<style id="final-red-tags-only">
+# --- شرائح الاختيار: كحلي/تركوازي داكن ونص أبيض واضح (واجهة فقط) ---
+st.markdown("""<style id="final-contrast-tags-only">
 .stMultiSelect span[data-baseweb="tag"],
 [data-testid="stMultiSelect"] span[data-baseweb="tag"],
-.stMultiSelect [data-baseweb="tag"] {
-    background: linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%) !important;
-    background-color: #991b1b !important;
+.stMultiSelect [data-baseweb="tag"],
+span[data-baseweb="tag"],
+[data-baseweb="tag"] {
+    background: #0b2e40 !important;
+    background-color: #0b2e40 !important;
     color: #ffffff !important;
-    border: 1px solid #fca5a5 !important;
+    -webkit-text-fill-color: #ffffff !important;
+    border: 1.5px solid #22d3ee !important;
     box-shadow: none !important;
     text-shadow: none !important;
+    font-weight: 700 !important;
+    height: auto !important;
+    min-height: 28px !important;
+    white-space: normal !important;
+    line-height: 1.5 !important;
+    max-width: 100% !important;
 }
 .stMultiSelect span[data-baseweb="tag"] *,
-[data-testid="stMultiSelect"] span[data-baseweb="tag"] * {
+[data-testid="stMultiSelect"] span[data-baseweb="tag"] *,
+span[data-baseweb="tag"] *,
+[data-baseweb="tag"] * {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    fill: #ffffff !important;
+    font-weight: 700 !important;
+}
+.stMultiSelect span[data-baseweb="tag"] svg,
+[data-testid="stMultiSelect"] span[data-baseweb="tag"] svg,
+[data-baseweb="tag"] svg {
     color: #ffffff !important;
     fill: #ffffff !important;
 }
