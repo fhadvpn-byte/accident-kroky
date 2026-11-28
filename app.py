@@ -5805,29 +5805,6 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         # لا تُضف كتلة إعفاء الطرف الثاني في الحوادث المفردة (طرف واحد فقط)
         blocks.append(_inn(party_ords[1], safe_p2_title, u2, party_idx=2))
 
-    # حادث جسيم (وفاة/إصابة): إشارة تلقائية للمادة (61/1)
-    _serious = False
-    try:
-        for _pr in _actual_party_rows:
-            _h = str(_pr.get("الحالة") or "").strip().replace("ى", "ي")
-            if "متوف" in _h or _h in ("وفاة", "متوفي") or "مصاب" in _h:
-                _serious = True
-                break
-        _nat = str(
-            st.session_state.get("accident_nature")
-            or st.session_state.get("acc_nature_sel")
-            or ""
-        )
-        if any(x in _nat for x in ("جسيم", "وفاة", "إصاب")):
-            _serious = True
-    except Exception:
-        pass
-    if _serious:
-        blocks.append(
-            "<div class='liability-heading liability-admin-note' style='margin-top:8px;'>"
-            "• استكمال إجراءات الاستدلال وإشعار النيابة العامة ورفع ملف القضية وفقاً للمادة (61/1) من نظام المرور."
-            "</div>"
-        )
     inner_content = "".join(blocks)
     return (
         f'<div class="section-badge">الرأي والمسؤولية</div>'
