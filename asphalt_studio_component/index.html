@@ -157,6 +157,19 @@
     </style>
     </head>
     <body>
+    <script>
+window.__ST_EARLY_EVENTS__ = [];
+window.__ST_MAIN_READY__ = false;
+window.addEventListener("message", function(ev) {
+    if (!window.__ST_MAIN_READY__ && ev && ev.data && ev.data.type === "streamlit:render") {
+        window.__ST_EARLY_EVENTS__.push(ev.data);
+    }
+});
+try {
+    window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:componentReady", apiVersion: 1 }, "*");
+    window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:setFrameHeight", height: 760 }, "*");
+} catch (_e) {}
+</script>
     <div class="studio-shell">
         <div class="controls-grid">
             <div class="ctrl-group">
@@ -2653,9 +2666,7 @@
         ctx.lineCap = "butt";
         ctx.lineJoin = "round";
         if (!isSplineRoad(type) && roadBendGraph && roadBendGraph.roadType === type && Array.isArray(roadBendGraph.paths) && roadBendGraph.paths.length) {
-            drawBentTemplateRoad(roadBendGraph);
-            ctx.restore();
-            return;
+            try { drawBentTemplateRoad(roadBendGraph); ctx.restore(); return; } catch (_bendErr) { console.error(_bendErr); roadBendGraph = null; }
         }
         if (type === "straight_2lane" || type === "dirt_shoulder") {
             if (type === "dirt_shoulder") {
@@ -4350,6 +4361,12 @@
     window.addEventListener("resize", syncFrameHeight);
     setTimeout(syncFrameHeight, 250);
     sendToStreamlit("streamlit:componentReady", { apiVersion: 1 });
+    window.__ST_MAIN_READY__ = true;
+    if (window.__ST_EARLY_EVENTS__ && window.__ST_EARLY_EVENTS__.length) {
+        var _lastRender = window.__ST_EARLY_EVENTS__[window.__ST_EARLY_EVENTS__.length - 1];
+        window.__ST_EARLY_EVENTS__ = [];
+        window.dispatchEvent(new MessageEvent("message", { data: _lastRender }));
+    }
     syncFrameHeight();
     </script>
     </body>
