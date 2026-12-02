@@ -259,36 +259,40 @@
                     <option value="wadi">مجرى وادي</option>
                     <option value="urban">عمراني</option>
                 </select>
-                <button class="t-btn" onclick="convertCurrentRoadToFlexBend()">✋ تحويل وثني هذا الطريق بالماوس</button>
+                <button class="t-btn" id="bendCurrentRoadBtn" onclick="convertCurrentRoadToFlexBend()"> ثني وتشكيل هذا الطريق بالماوس</button>
+                <button class="t-btn" id="resetRoadBendBtn" style="display:none;" onclick="resetCurrentRoadBend()"> استعادة استقامة الطريق</button>
             </div>
             <div id="flexBendTools" class="btn-group">
                 <span style="font-size:11.5px;color:#fde68a;font-weight:800;margin-left:4px;">ثني بالماوس:</span>
-                <button class="t-btn" id="flexEditToggle" onclick="toggleFlexRoadEdit()">✏️ تعديل المنحنى</button>
-                <label for="flexStyleSel">نمط الأسفلت</label>
-                <select id="flexStyleSel" onchange="updateFlexRoadParams()">
-                    <option value="single_2lane">مفرد مساران</option>
-                    <option value="dual_island">مزدوج بجزيرة وسطية</option>
-                    <option value="highway_3lane">سريع 3 مسارات</option>
-                    <option value="jersey_guardrail">جسر بحواجز نيوجيرسي</option>
-                </select>
-                <label for="flexWidthIn">العرض</label>
-                <input id="flexWidthIn" type="number" min="60" max="220" step="2" value="112" oninput="updateFlexRoadParams()" />
-                <label for="flexTerrainSel">تضاريس المنحنى</label>
-                <select id="flexTerrainSel" onchange="updateFlexRoadParams()">
-                    <option value="mountain">جبلي — جبل يسار وهاوية يمين</option>
-                    <option value="plain">سهلي</option>
-                </select>
-                <label for="flexCenterSel">خط الوسط</label>
-                <select id="flexCenterSel" onchange="updateFlexRoadParams()">
-                    <option value="double_yellow">خطان أبيضان متصلان</option>
-                    <option value="dashed_white">خط أبيض متقطع</option>
-                    <option value="none">بدون خط</option>
-                </select>
-                <button class="t-btn" onclick="applyFlexCurvePreset('s_curve')">S جبلي</button>
-                <button class="t-btn" onclick="applyFlexCurvePreset('hairpin')">كوع حاد</button>
-                <button class="t-btn" onclick="applyFlexCurvePreset('gentle')">منحنى لطيف</button>
-                <button class="t-btn" onclick="addFlexRoadNode()">➕ نقطة</button>
-                <button class="t-btn danger" onclick="removeFlexRoadNode()">➖ نقطة</button>
+                <button class="t-btn" id="flexEditToggle" onclick="toggleFlexRoadEdit()"> تعديل المنحنى</button>
+                <span id="multiBendHint" style="display:none;font-size:11.5px;color:#bae6fd;font-weight:700;"> النقاط الصفراء: ثني الرئيسي   النقاط الزرقاء: ثني الفرعي أو سحب نقطة التقائه (نقرة مزدوجة لإضافة/حذف نقطة)</span>
+                <span id="legacySplineControls" style="display:inline-flex;flex-wrap:wrap;gap:5px;align-items:center;">
+                    <label for="flexStyleSel">نمط الأسفلت</label>
+                    <select id="flexStyleSel" onchange="updateFlexRoadParams()">
+                        <option value="single_2lane">مفرد مساران</option>
+                        <option value="dual_island">مزدوج بجزيرة وسطية</option>
+                        <option value="highway_3lane">سريع 3 مسارات</option>
+                        <option value="jersey_guardrail">جسر بحواجز نيوجيرسي</option>
+                    </select>
+                    <label for="flexWidthIn">العرض</label>
+                    <input id="flexWidthIn" type="number" min="60" max="220" step="2" value="112" oninput="updateFlexRoadParams()" />
+                    <label for="flexTerrainSel">تضاريس المنحنى</label>
+                    <select id="flexTerrainSel" onchange="updateFlexRoadParams()">
+                        <option value="mountain">جبلي  جبل يسار وهاوية يمين</option>
+                        <option value="plain">سهلي</option>
+                    </select>
+                    <label for="flexCenterSel">خط الوسط</label>
+                    <select id="flexCenterSel" onchange="updateFlexRoadParams()">
+                        <option value="double_yellow">خطان أبيضان متصلان</option>
+                        <option value="dashed_white">خط أبيض متقطع</option>
+                        <option value="none">بدون خط</option>
+                    </select>
+                    <button class="t-btn" onclick="applyFlexCurvePreset(&quot;s_curve&quot;)">S جبلي</button>
+                    <button class="t-btn" onclick="applyFlexCurvePreset(&quot;hairpin&quot;)">كوع حاد</button>
+                    <button class="t-btn" onclick="applyFlexCurvePreset(&quot;gentle&quot;)">منحنى لطيف</button>
+                </span>
+                <button class="t-btn" onclick="addFlexRoadNode()"> نقطة</button>
+                <button class="t-btn danger" onclick="removeFlexRoadNode()"> نقطة</button>
             </div>
         </div>
         <div class="canvas-wrap">
@@ -567,6 +571,10 @@
     let flexRoadCenterLine = "double_yellow";
     let flexRoadStyle = "single_2lane";
     let flexDragIndex = -1;
+    let roadBendGraph = null;
+    let graphDragPath = -1;
+    let graphDragNode = -1;
+    let graphActivePath = 0;
     let roadGlobalAngle = 0;
     let roadFlipX = false;
     let roadFlipY = false;
@@ -598,7 +606,8 @@
             roadFlipY: roadFlipY,
             roadWidthScale: roadWidthScale,
             roadTerrainBg: roadTerrainBg,
-            flexRoadStyle: flexRoadStyle
+            flexRoadStyle: flexRoadStyle,
+            roadBendGraph: serializeRoadBendGraph()
         };
     }
     function idbOpen() {
@@ -660,6 +669,7 @@
             if (isResizableFieldItem(it && it.type)) normalizeFieldItemSize(it);
         });
         if (state.flexRoad) restoreFlexRoad(state.flexRoad);
+        restoreRoadBendGraph(state.roadBendGraph);
         restoreRoadGeometry(state);
         ensureCompass();
         selectedIdx = -1;
@@ -715,6 +725,10 @@
             : keptCompass(items);
         currentRoad = sc.road;
         roadSel.value = currentRoad;
+        roadBendGraph = null;
+        flexEditActive = false;
+        graphDragPath = -1;
+        graphDragNode = -1;
         items = JSON.parse(JSON.stringify(sc.items)).filter(it => it.type !== "compass");
         items.push(compass);
         if (sc.fallMeters) updateFallMeters(sc.fallMeters, false);
@@ -738,6 +752,12 @@
     scenSel.addEventListener("change", () => loadScenario(Number(scenSel.value)));
     roadSel.addEventListener("change", () => {
         currentRoad = roadSel.value;
+        if (!isSplineRoad(currentRoad)) {
+            roadBendGraph = flexEditActive ? createDefaultBendGraph(currentRoad) : null;
+            graphActivePath = 0;
+        } else {
+            roadBendGraph = null;
+        }
         if (isSplineRoad(currentRoad) && flexRoadNodes.length < 2) {
             if (currentRoad === "curved_dual_island") {
                 flexRoadStyle = "dual_island";
@@ -1298,40 +1318,764 @@
         renderAll(false);
         scheduleAutoCommit();
     }
-    function convertCurrentRoadToFlexBend() {
-        const style = styleForBaseRoad(currentRoad);
-        flexRoadStyle = style;
-        if (currentRoad === "mountain_cliff_curve" || currentRoad === "mountain_scurve" || currentRoad === "mountain_hairpin") {
-            setFlexPreset("s_curve", false);
-            flexRoadTerrain = "mountain";
-            flexRoadCenterLine = "double_yellow";
-        } else if (style === "dual_island") {
-            setFlexPreset("gentle", false);
-            flexRoadNodes = [
-                { x: 20, y: 250 }, { x: 220, y: 210 }, { x: 480, y: 250 }, { x: 740, y: 290 }, { x: 940, y: 250 }
-            ];
-            flexRoadTerrain = "plain";
-            flexRoadCenterLine = "none";
-            flexRoadWidth = 118;
-        } else if (style === "highway_3lane") {
-            setFlexPreset("gentle", false);
-            flexRoadTerrain = "plain";
-            flexRoadCenterLine = "dashed_white";
-            flexRoadWidth = 130;
-        } else if (style === "jersey_guardrail") {
-            setFlexPreset("gentle", false);
-            flexRoadTerrain = "plain";
-            flexRoadCenterLine = "double_yellow";
-            flexRoadWidth = 120;
-        } else {
-            setFlexPreset("gentle", false);
-            flexRoadTerrain = "plain";
-            flexRoadCenterLine = "double_yellow";
-            flexRoadWidth = 110;
+    function roadToScreen(pt) {
+        let x = pt.x - 480;
+        let y = pt.y - 232;
+        const sx = roadFlipX ? -1 : 1;
+        const sy = (roadFlipY ? -1 : 1) * roadWidthScale;
+        x *= sx;
+        y *= sy;
+        if (roadGlobalAngle !== 0) {
+            const rad = (roadGlobalAngle * Math.PI) / 180;
+            const autoCover = 1 + 0.24 * Math.abs(Math.sin(2 * rad));
+            const rx = (x * Math.cos(rad) - y * Math.sin(rad)) * autoCover;
+            const ry = (x * Math.sin(rad) + y * Math.cos(rad)) * autoCover;
+            x = rx;
+            y = ry;
         }
-        currentRoad = "custom_flex_road";
-        if (roadSel) roadSel.value = currentRoad;
-        flexEditActive = true;
+        return { x: x + 480, y: y + 232 };
+    }
+    function screenToRoad(pt) {
+        let x = pt.x - 480;
+        let y = pt.y - 232;
+        if (roadGlobalAngle !== 0) {
+            const rad = (roadGlobalAngle * Math.PI) / 180;
+            const autoCover = 1 + 0.24 * Math.abs(Math.sin(2 * rad));
+            const ux = x / autoCover;
+            const uy = y / autoCover;
+            const c = Math.cos(-rad);
+            const s = Math.sin(-rad);
+            x = ux * c - uy * s;
+            y = ux * s + uy * c;
+        }
+        const sx = roadFlipX ? -1 : 1;
+        const sy = (roadFlipY ? -1 : 1) * roadWidthScale;
+        return { x: (x / sx) + 480, y: (y / sy) + 232 };
+    }
+    function makeLineNodes(x1, y1, x2, y2, count) {
+        const out = [];
+        const n = Math.max(2, count || 5);
+        for (let i = 0; i < n; i++) {
+            const t = i / (n - 1);
+            out.push({ x: Math.round((x1 + (x2 - x1) * t) * 10) / 10, y: Math.round((y1 + (y2 - y1) * t) * 10) / 10 });
+        }
+        return out;
+    }
+    function createDefaultBendGraph(type) {
+        if (isSplineRoad(type)) return null;
+        if (type === "y_junction") {
+            return {
+                roadType: type,
+                paths: [
+                    { id: "main", color: "#fbbf24", nodes: [{ x: 0, y: 215 }, { x: 250, y: 215 }, { x: 520, y: 215 }, { x: 740, y: 215 }, { x: 960, y: 215 }] },
+                    { id: "branch", color: "#38bdf8", attachEndToPath: 0, attachEndT: 0.5417, nodes: [{ x: 220, y: 480 }, { x: 370, y: 348 }, { x: 520, y: 215 }] }
+                ]
+            };
+        }
+        if (type === "t_junction") {
+            return {
+                roadType: type,
+                paths: [
+                    { id: "main", color: "#fbbf24", nodes: makeLineNodes(0, 215, 960, 215, 5) },
+                    { id: "branch", color: "#38bdf8", attachEndToPath: 0, attachEndT: 0.50, nodes: [{ x: 480, y: 500 }, { x: 480, y: 358 }, { x: 480, y: 215 }] }
+                ]
+            };
+        }
+        if (type === "cross_4way" || type === "signalized_cross") {
+            return {
+                roadType: type,
+                paths: [
+                    { id: "main", color: "#fbbf24", sharedCenterIdx: 2, nodes: makeLineNodes(0, 250, 960, 250, 5) },
+                    { id: "cross", color: "#38bdf8", sharedCenterIdx: 2, nodes: makeLineNodes(480, 0, 480, 500, 5) }
+                ]
+            };
+        }
+        if (type === "skewed_intersection") {
+            const c1 = Math.cos(-0.35), s1 = Math.sin(-0.35);
+            const dx2 = -Math.sin(0.52), dy2 = Math.cos(0.52);
+            return {
+                roadType: type,
+                paths: [
+                    { id: "main", color: "#fbbf24", sharedCenterIdx: 2, nodes: makeLineNodes(480 - 480 * c1, 250 - 480 * s1, 480 + 480 * c1, 250 + 480 * s1, 5) },
+                    { id: "cross", color: "#38bdf8", sharedCenterIdx: 2, nodes: makeLineNodes(480 - 250 * dx2, 250 - 250 * dy2, 480 + 250 * dx2, 250 + 250 * dy2, 5) }
+                ]
+            };
+        }
+        if (type === "roundabout") {
+            return {
+                roadType: type,
+                paths: [
+                    { id: "hub", color: "#fbbf24", isHubOnly: true, nodes: [{ x: 480, y: 250 }] },
+                    { id: "west", color: "#38bdf8", attachEndToHub: true, hubAngle: Math.PI, nodes: [{ x: 0, y: 250 }, { x: 175, y: 250 }, { x: 345, y: 250 }] },
+                    { id: "east", color: "#38bdf8", attachEndToHub: true, hubAngle: 0, nodes: [{ x: 960, y: 250 }, { x: 785, y: 250 }, { x: 615, y: 250 }] },
+                    { id: "north", color: "#38bdf8", attachEndToHub: true, hubAngle: -Math.PI / 2, nodes: [{ x: 480, y: 0 }, { x: 480, y: 58 }, { x: 480, y: 115 }] },
+                    { id: "south", color: "#38bdf8", attachEndToHub: true, hubAngle: Math.PI / 2, nodes: [{ x: 480, y: 500 }, { x: 480, y: 442 }, { x: 480, y: 385 }] }
+                ]
+            };
+        }
+        if (type === "service_exit") {
+            return {
+                roadType: type,
+                paths: [
+                    { id: "main", color: "#fbbf24", nodes: makeLineNodes(0, 222, 960, 222, 5) },
+                    { id: "service", color: "#a3e635", nodes: makeLineNodes(0, 372, 960, 372, 5) },
+                    { id: "ramp", color: "#38bdf8", attachStartToPath: 1, attachStartT: 0.30, attachEndToPath: 0, attachEndT: 0.505, nodes: [{ x: 288, y: 372 }, { x: 386, y: 297 }, { x: 485, y: 222 }] }
+                ]
+            };
+        }
+        if (type === "wadi_flood_crossing") {
+            return {
+                roadType: type,
+                paths: [
+                    { id: "main", color: "#fbbf24", nodes: makeLineNodes(0, 250, 960, 250, 5) },
+                    { id: "wadi", color: "#38bdf8", nodes: [{ x: 450, y: 0 }, { x: 465, y: 250 }, { x: 485, y: 500 }] }
+                ]
+            };
+        }
+        if (type === "uturn_median" || type === "speed_bump_school") {
+            const initT = type === "uturn_median" ? 0.492 : 0.50;
+            return {
+                roadType: type,
+                paths: [
+                    { id: "main", color: "#fbbf24", nodes: makeLineNodes(0, 250, 960, 250, 5) },
+                    { id: "feature_pos", color: "#38bdf8", isMarkerOnPath: 0, pathT: initT, nodes: [{ x: 960 * initT, y: 250 }] }
+                ]
+            };
+        }
+        if (type === "mountain_scurve") {
+            return {
+                roadType: type,
+                paths: [{ id: "main", color: "#fbbf24", nodes: [{ x: 60, y: 410 }, { x: 275, y: 372 }, { x: 480, y: 252 }, { x: 685, y: 132 }, { x: 900, y: 110 }] }]
+            };
+        }
+        if (type === "mountain_hairpin") {
+            return {
+                roadType: type,
+                paths: [{ id: "main", color: "#fbbf24", nodes: [{ x: 110, y: 145 }, { x: 440, y: 142 }, { x: 695, y: 168 }, { x: 735, y: 265 }, { x: 675, y: 356 }, { x: 420, y: 378 }, { x: 130, y: 375 }] }]
+            };
+        }
+        if (type === "parking_lot") {
+            return { roadType: type, paths: [{ id: "main", color: "#fbbf24", nodes: makeLineNodes(0, 228, 960, 228, 5) }] };
+        }
+        if (type === "bridge_jersey_barrier") {
+            return { roadType: type, paths: [{ id: "main", color: "#fbbf24", nodes: makeLineNodes(120, 245, 840, 245, 5) }] };
+        }
+        return {
+            roadType: type,
+            paths: [{ id: "main", color: "#fbbf24", nodes: makeLineNodes(0, 250, 960, 250, 5) }]
+        };
+    }
+    function serializeRoadBendGraph() {
+        if (!roadBendGraph || !Array.isArray(roadBendGraph.paths)) return null;
+        return JSON.parse(JSON.stringify(roadBendGraph));
+    }
+    function restoreRoadBendGraph(raw) {
+        if (!raw || typeof raw !== "object" || !Array.isArray(raw.paths) || !raw.paths.length) {
+            roadBendGraph = null;
+            return;
+        }
+        roadBendGraph = JSON.parse(JSON.stringify(raw));
+    }
+    function hasActiveTemplateBend() {
+        return Boolean(!isSplineRoad(currentRoad) && roadBendGraph && roadBendGraph.roadType === currentRoad && Array.isArray(roadBendGraph.paths) && roadBendGraph.paths.length);
+    }
+    function dedupSamples(pts) {
+        if (!pts || !pts.length) return [];
+        const out = [{ x: pts[0].x, y: pts[0].y }];
+        for (let i = 1; i < pts.length; i++) {
+            if (Math.hypot(pts[i].x - out[out.length - 1].x, pts[i].y - out[out.length - 1].y) > 0.6) {
+                out.push({ x: pts[i].x, y: pts[i].y });
+            }
+        }
+        if (out.length === 1) out.push({ x: out[0].x + 1, y: out[0].y });
+        return out;
+    }
+    function buildGraphSpline(nodes) {
+        return dedupSamples(buildFlexSplineSamples(nodes));
+    }
+    function polyArcLengths(pts) {
+        const cum = [0];
+        for (let i = 1; i < pts.length; i++) {
+            cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+        }
+        return cum;
+    }
+    function sampleAtT(pts, t) {
+        if (!pts || pts.length < 2) return { x: 480, y: 250, tx: 1, ty: 0, nx: 0, ny: 1, totalLen: 1 };
+        const cum = polyArcLengths(pts);
+        const total = cum[cum.length - 1] || 1;
+        const target = Math.max(0, Math.min(1, t)) * total;
+        let idx = 0;
+        while (idx < cum.length - 2 && cum[idx + 1] < target) idx++;
+        const segLen = Math.max(1e-6, cum[idx + 1] - cum[idx]);
+        const f = Math.max(0, Math.min(1, (target - cum[idx]) / segLen));
+        const a = pts[idx], b = pts[idx + 1];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const dlen = Math.hypot(dx, dy) || 1;
+        const tx = dx / dlen, ty = dy / dlen;
+        return {
+            x: a.x + dx * f,
+            y: a.y + dy * f,
+            tx: tx,
+            ty: ty,
+            nx: -ty,
+            ny: tx,
+            totalLen: total
+        };
+    }
+    function closestPointOnSamples(pts, p) {
+        if (!pts || pts.length < 2) return { x: p.x, y: p.y, t: 0.5, dist: 0 };
+        const cum = polyArcLengths(pts);
+        const total = cum[cum.length - 1] || 1;
+        let bestD = Infinity, bestX = pts[0].x, bestY = pts[0].y, bestArc = 0;
+        for (let i = 0; i < pts.length - 1; i++) {
+            const a = pts[i], b = pts[i + 1];
+            const dx = b.x - a.x, dy = b.y - a.y;
+            const len2 = dx * dx + dy * dy || 1;
+            const f = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+            const qx = a.x + dx * f, qy = a.y + dy * f;
+            const d = Math.hypot(p.x - qx, p.y - qy);
+            if (d < bestD) {
+                bestD = d;
+                bestX = qx;
+                bestY = qy;
+                bestArc = cum[i] + f * (cum[i + 1] - cum[i]);
+            }
+        }
+        return { x: bestX, y: bestY, t: Math.max(0.04, Math.min(0.96, bestArc / total)), dist: bestD };
+    }
+    function subPolylineByArc(pts, t0, t1) {
+        if (!pts || pts.length < 2) return [];
+        const aT = Math.max(0, Math.min(1, t0));
+        const bT = Math.max(0, Math.min(1, t1));
+        if (bT - aT <= 0.002) return [];
+        const cum = polyArcLengths(pts);
+        const total = cum[cum.length - 1] || 1;
+        const s0 = aT * total, s1 = bT * total;
+        const pStart = sampleAtT(pts, aT);
+        const pEnd = sampleAtT(pts, bT);
+        const out = [{ x: pStart.x, y: pStart.y }];
+        for (let i = 1; i < pts.length - 1; i++) {
+            if (cum[i] > s0 + 0.4 && cum[i] < s1 - 0.4) {
+                out.push({ x: pts[i].x, y: pts[i].y });
+            }
+        }
+        out.push({ x: pEnd.x, y: pEnd.y });
+        return dedupSamples(out);
+    }
+    function syncGraphAttachments(graph, movedPathIdx, movedNodeIdx) {
+        if (!graph || !Array.isArray(graph.paths)) return;
+        const paths = graph.paths;
+        if (movedPathIdx >= 0 && paths[movedPathIdx] && typeof paths[movedPathIdx].sharedCenterIdx === "number") {
+            const scIdx = paths[movedPathIdx].sharedCenterIdx;
+            if (movedNodeIdx === scIdx && paths[movedPathIdx].nodes[scIdx]) {
+                const srcPt = paths[movedPathIdx].nodes[scIdx];
+                paths.forEach((op, oi) => {
+                    if (oi !== movedPathIdx && typeof op.sharedCenterIdx === "number" && op.nodes[op.sharedCenterIdx]) {
+                        const old = op.nodes[op.sharedCenterIdx];
+                        const dx = srcPt.x - old.x, dy = srcPt.y - old.y;
+                        op.nodes[op.sharedCenterIdx] = { x: srcPt.x, y: srcPt.y };
+                        op.nodes.forEach((nd, ni) => {
+                            if (ni !== op.sharedCenterIdx) {
+                                const w = 1 - Math.min(1, Math.abs(ni - op.sharedCenterIdx) / Math.max(1, op.sharedCenterIdx));
+                                nd.x += dx * w * 0.35;
+                                nd.y += dy * w * 0.35;
+                            }
+                        });
+                    }
+                });
+            }
+        }
+        const hubPath = paths.find(x => x && x.isHubOnly);
+        if (hubPath && hubPath.nodes[0]) {
+            const hub = hubPath.nodes[0];
+            const rAttach = 135;
+            paths.forEach((p, pi) => {
+                if (!p || !p.attachEndToHub || !p.nodes.length) return;
+                const last = p.nodes.length - 1;
+                if (movedPathIdx === pi && movedNodeIdx === last) {
+                    p.hubAngle = Math.atan2(p.nodes[last].y - hub.y, p.nodes[last].x - hub.x);
+                }
+                const tx = hub.x + Math.cos(p.hubAngle || 0) * rAttach;
+                const ty = hub.y + Math.sin(p.hubAngle || 0) * rAttach;
+                const dx = tx - p.nodes[last].x, dy = ty - p.nodes[last].y;
+                p.nodes[last] = { x: tx, y: ty };
+                if (movedPathIdx === 0) {
+                    for (let k = 1; k < last; k++) {
+                        const f = k / last;
+                        p.nodes[k].x += dx * f;
+                        p.nodes[k].y += dy * f;
+                    }
+                }
+            });
+        }
+        paths.forEach((p, pi) => {
+            if (!p) return;
+            if (typeof p.isMarkerOnPath === "number" && paths[p.isMarkerOnPath]) {
+                const parentSamples = buildGraphSpline(paths[p.isMarkerOnPath].nodes);
+                if (movedPathIdx === pi) {
+                    const proj = closestPointOnSamples(parentSamples, p.nodes[0]);
+                    p.pathT = Math.max(0.16, Math.min(0.84, proj.t));
+                }
+                const sp = sampleAtT(parentSamples, p.pathT);
+                p.nodes[0] = { x: sp.x, y: sp.y };
+            }
+            if (typeof p.attachStartToPath === "number" && paths[p.attachStartToPath] && p.nodes.length >= 2) {
+                const parentSamples = buildGraphSpline(paths[p.attachStartToPath].nodes);
+                if (movedPathIdx === pi && movedNodeIdx === 0) {
+                    const proj = closestPointOnSamples(parentSamples, p.nodes[0]);
+                    p.attachStartT = proj.t;
+                    p.nodes[0] = { x: proj.x, y: proj.y };
+                } else {
+                    const sp = sampleAtT(parentSamples, p.attachStartT);
+                    const dx = sp.x - p.nodes[0].x, dy = sp.y - p.nodes[0].y;
+                    p.nodes[0] = { x: sp.x, y: sp.y };
+                    if (movedPathIdx !== pi && p.nodes.length > 2) {
+                        p.nodes[1].x += dx * 0.45;
+                        p.nodes[1].y += dy * 0.45;
+                    }
+                }
+            }
+            if (typeof p.attachEndToPath === "number" && paths[p.attachEndToPath] && p.nodes.length >= 2) {
+                const last = p.nodes.length - 1;
+                const parentSamples = buildGraphSpline(paths[p.attachEndToPath].nodes);
+                if (movedPathIdx === pi && movedNodeIdx === last) {
+                    const proj = closestPointOnSamples(parentSamples, p.nodes[last]);
+                    p.attachEndT = proj.t;
+                    p.nodes[last] = { x: proj.x, y: proj.y };
+                } else {
+                    const sp = sampleAtT(parentSamples, p.attachEndT);
+                    const dx = sp.x - p.nodes[last].x, dy = sp.y - p.nodes[last].y;
+                    p.nodes[last] = { x: sp.x, y: sp.y };
+                    if (movedPathIdx !== pi) {
+                        for (let k = 1; k < last; k++) {
+                            const f = k / last;
+                            p.nodes[k].x += dx * f * 0.55;
+                            p.nodes[k].y += dy * f * 0.55;
+                        }
+                    }
+                }
+            }
+        });
+    }
+    function strokePoly(pts, width, color, dash, cap) {
+        if (!pts || pts.length < 2) return;
+        ctx.save();
+        ctx.lineCap = cap || "butt";
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.setLineDash(dash || []);
+        tracePolyline(pts);
+        ctx.stroke();
+        ctx.restore();
+    }
+    function strokeOffsetPoly(pts, offset, width, color, dash, cap) {
+        if (!pts || pts.length < 2) return;
+        const poly = offset ? offsetPolyline(pts, offset) : pts;
+        strokePoly(poly, width, color, dash, cap);
+    }
+    function strokeBranchSeamless(pts, width, color, joinStart, joinEnd, maxJoinHalfW) {
+        if (!pts || pts.length < 2) return;
+        const cum = polyArcLengths(pts);
+        const total = cum[cum.length - 1] || 1;
+        const rJoin = Math.min(width / 2, maxJoinHalfW || (width / 2));
+        const t0 = joinStart ? Math.min(0.45, rJoin / total) : 0;
+        const t1 = joinEnd ? Math.max(0.55, (total - rJoin) / total) : 1;
+        const midPoly = subPolylineByArc(pts, t0, t1);
+        if (midPoly.length >= 2) {
+            strokePoly(midPoly, width, color, [], "butt");
+        }
+        if (joinEnd) {
+            const endPoly = subPolylineByArc(pts, Math.max(0, (total - rJoin - 6) / total), 1);
+            if (endPoly.length >= 2) strokePoly(endPoly, rJoin * 2, color, [], "round");
+        }
+        if (joinStart) {
+            const stPoly = subPolylineByArc(pts, 0, Math.min(1, (rJoin + 6) / total));
+            if (stPoly.length >= 2) strokePoly(stPoly, rJoin * 2, color, [], "round");
+        }
+    }
+    function strokeOutsideCenter(pts, centerPt, clearR, offset, width, color, dash) {
+        if (!pts || pts.length < 2) return;
+        const base = offset ? offsetPolyline(pts, offset) : pts;
+        let run = [];
+        for (let i = 0; i < base.length; i++) {
+            const d = Math.hypot(base[i].x - centerPt.x, base[i].y - centerPt.y);
+            if (d >= clearR) {
+                run.push(base[i]);
+            } else {
+                if (run.length >= 2) strokePoly(run, width, color, dash, "butt");
+                run = [];
+            }
+        }
+        if (run.length >= 2) strokePoly(run, width, color, dash, "butt");
+    }
+    function drawBentTemplateRoad(graph) {
+        syncGraphAttachments(graph, -1, -1);
+        const type = graph.roadType;
+        const asphalt = "#334155";
+        const curb = "#94a3b8";
+        const white = "#ffffff";
+        const mainPts = graph.paths[0] ? buildGraphSpline(graph.paths[0].nodes) : [];
+
+        if (type === "straight_2lane" || type === "dirt_shoulder") {
+            if (type === "dirt_shoulder") strokeOffsetPoly(mainPts, -110, 156, "#c2a878", []);
+            strokePoly(mainPts, 164, curb, []);
+            strokePoly(mainPts, 152, asphalt, []);
+            strokeOffsetPoly(mainPts, -70, 2.5, white, []);
+            strokeOffsetPoly(mainPts, 70, 2.5, white, []);
+            strokePoly(mainPts, 3, white, [18, 12]);
+            return;
+        }
+        if (type === "divided_4lane" || type === "uturn_median") {
+            strokePoly(mainPts, 256, curb, []);
+            strokePoly(mainPts, 244, asphalt, []);
+            strokeOffsetPoly(mainPts, -67, 2, white, [16, 12]);
+            strokeOffsetPoly(mainPts, 67, 2, white, [16, 12]);
+            if (type === "uturn_median") {
+                const uT = (graph.paths[1] && typeof graph.paths[1].pathT === "number") ? graph.paths[1].pathT : 0.492;
+                const sA = subPolylineByArc(mainPts, 0, Math.max(0.04, uT - 0.085));
+                const sB = subPolylineByArc(mainPts, Math.min(0.96, uT + 0.085), 1);
+                [sA, sB].forEach(seg => {
+                    if (seg.length >= 2) {
+                        strokePoly(seg, 31, white, [], "butt");
+                        strokePoly(seg, 26, "#cbd5e1", [], "butt");
+                    }
+                });
+            } else {
+                strokePoly(mainPts, 29, white, []);
+                strokePoly(mainPts, 24, "#cbd5e1", []);
+            }
+            return;
+        }
+        if (type === "highway_6lane") {
+            strokePoly(mainPts, 308, curb, []);
+            strokePoly(mainPts, 292, asphalt, []);
+            strokeOffsetPoly(mainPts, -134, 16, "#94a3b8", []);
+            strokeOffsetPoly(mainPts, -122, 3, white, []);
+            strokeOffsetPoly(mainPts, 138, 3, white, []);
+            strokeOffsetPoly(mainPts, -36, 2.2, white, [18, 12]);
+            strokeOffsetPoly(mainPts, 50, 2.2, white, [18, 12]);
+            return;
+        }
+        if (type === "y_junction") {
+            const brPts = buildGraphSpline(graph.paths[1].nodes);
+            strokePoly(mainPts, 148, curb, []);
+            strokeBranchSeamless(brPts, 120, curb, false, true, 72);
+            strokePoly(mainPts, 136, asphalt, []);
+            strokeBranchSeamless(brPts, 108, asphalt, false, true, 66);
+            strokePoly(mainPts, 3, white, [16, 10]);
+            const brCum = polyArcLengths(brPts);
+            const brTot = brCum[brCum.length - 1] || 1;
+            const brMark = subPolylineByArc(brPts, 0, Math.max(0.05, (brTot - 76) / brTot));
+            strokePoly(brMark, 2.6, white, [14, 10]);
+            return;
+        }
+        if (type === "t_junction") {
+            const brPts = buildGraphSpline(graph.paths[1].nodes);
+            strokePoly(mainPts, 166, curb, []);
+            strokeBranchSeamless(brPts, 162, curb, false, true, 81);
+            strokePoly(mainPts, 150, asphalt, []);
+            strokeBranchSeamless(brPts, 146, asphalt, false, true, 73);
+            strokePoly(mainPts, 3, white, []);
+            const brCum = polyArcLengths(brPts);
+            const brTot = brCum[brCum.length - 1] || 1;
+            const stopT = Math.max(0.06, (brTot - 80) / brTot);
+            strokePoly(subPolylineByArc(brPts, 0, stopT), 3, white, []);
+            const gw = sampleAtT(brPts, stopT);
+            ctx.save();
+            ctx.strokeStyle = white;
+            ctx.lineWidth = 4;
+            ctx.setLineDash([10, 8]);
+            ctx.beginPath();
+            ctx.moveTo(gw.x - gw.nx * 70, gw.y - gw.ny * 70);
+            ctx.lineTo(gw.x + gw.nx * 70, gw.y + gw.ny * 70);
+            ctx.stroke();
+            ctx.restore();
+            return;
+        }
+        if (type === "cross_4way" || type === "signalized_cross" || type === "skewed_intersection") {
+            const crPts = buildGraphSpline(graph.paths[1].nodes);
+            const scIdx = graph.paths[0].sharedCenterIdx || 2;
+            const cPt = graph.paths[0].nodes[scIdx] || { x: 480, y: 250 };
+            if (type === "cross_4way") {
+                strokePoly(mainPts, 196, curb, []);
+                strokePoly(crPts, 196, curb, []);
+                strokePoly(mainPts, 180, asphalt, []);
+                strokePoly(crPts, 180, asphalt, []);
+                [mainPts, crPts].forEach(pts => {
+                    strokeOutsideCenter(pts, cPt, 95, 0, 3, white, []);
+                    strokeOutsideCenter(pts, cPt, 95, -45, 2, white, [14, 10]);
+                    strokeOutsideCenter(pts, cPt, 95, 45, 2, white, [14, 10]);
+                });
+                return;
+            }
+            if (type === "skewed_intersection") {
+                strokePoly(mainPts, 160, curb, []);
+                strokePoly(crPts, 120, curb, []);
+                strokePoly(mainPts, 140, asphalt, []);
+                strokePoly(crPts, 100, asphalt, []);
+                strokeOutsideCenter(mainPts, cPt, 74, 0, 3, white, []);
+                strokeOutsideCenter(crPts, cPt, 78, 0, 3, white, []);
+                const projC = closestPointOnSamples(crPts, cPt);
+                const crTot = sampleAtT(crPts, 0.5).totalLen;
+                [projC.t - 86 / crTot, projC.t + 86 / crTot].forEach(stT => {
+                    if (stT > 0.06 && stT < 0.94) {
+                        const sp = sampleAtT(crPts, stT);
+                        ctx.save();
+                        ctx.strokeStyle = white;
+                        ctx.lineWidth = 5;
+                        ctx.beginPath();
+                        ctx.moveTo(sp.x - sp.nx * 44, sp.y - sp.ny * 44);
+                        ctx.lineTo(sp.x + sp.nx * 44, sp.y + sp.ny * 44);
+                        ctx.stroke();
+                        ctx.restore();
+                    }
+                });
+                return;
+            }
+            strokePoly(mainPts, 212, curb, []);
+            strokePoly(crPts, 212, curb, []);
+            strokePoly(mainPts, 196, asphalt, []);
+            strokePoly(crPts, 196, asphalt, []);
+            [mainPts, crPts].forEach(pts => {
+                strokeOutsideCenter(pts, cPt, 140, 0, 20, white, []);
+                strokeOutsideCenter(pts, cPt, 140, 0, 16, "#cbd5e1", []);
+                strokeOutsideCenter(pts, cPt, 140, -53, 2, white, [14, 10]);
+                strokeOutsideCenter(pts, cPt, 140, 53, 2, white, [14, 10]);
+                const pr = closestPointOnSamples(pts, cPt);
+                const tot = sampleAtT(pts, 0.5).totalLen;
+                [-1, 1].forEach(dir => {
+                    const zT = pr.t + (dir * 116) / tot;
+                    const sT = pr.t + (dir * 136) / tot;
+                    if (zT > 0.04 && zT < 0.96) {
+                        const zp = sampleAtT(pts, zT);
+                        const ang = Math.atan2(zp.ty, zp.tx);
+                        ctx.save();
+                        ctx.translate(zp.x, zp.y);
+                        ctx.rotate(ang);
+                        ctx.fillStyle = "rgba(255,255,255,0.85)";
+                        for (let s = -82; s <= 82; s += 18) {
+                            ctx.fillRect(-11, s - 4.5, 22, 9);
+                        }
+                        ctx.restore();
+                    }
+                    if (sT > 0.04 && sT < 0.96) {
+                        const sp = sampleAtT(pts, sT);
+                        ctx.save();
+                        ctx.strokeStyle = white;
+                        ctx.lineWidth = 5;
+                        ctx.beginPath();
+                        const sA = dir < 0 ? 8 : -94;
+                        const sB = dir < 0 ? 94 : -8;
+                        ctx.moveTo(sp.x + sp.nx * sA, sp.y + sp.ny * sA);
+                        ctx.lineTo(sp.x + sp.nx * sB, sp.y + sp.ny * sB);
+                        ctx.stroke();
+                        ctx.restore();
+                    }
+                });
+            });
+            return;
+        }
+        if (type === "roundabout") {
+            const hub = graph.paths[0].nodes[0] || { x: 480, y: 250 };
+            const arms = graph.paths.slice(1).map(p => buildGraphSpline(p.nodes));
+            arms.forEach(a => strokeBranchSeamless(a, 144, curb, false, true, 72));
+            ctx.beginPath(); ctx.arc(hub.x, hub.y, 152, 0, Math.PI * 2); ctx.fillStyle = curb; ctx.fill();
+            arms.forEach(a => strokeBranchSeamless(a, 130, asphalt, false, true, 65));
+            ctx.beginPath(); ctx.arc(hub.x, hub.y, 145, 0, Math.PI * 2); ctx.fillStyle = asphalt; ctx.fill();
+            arms.forEach(a => {
+                const tot = sampleAtT(a, 0.5).totalLen;
+                strokePoly(subPolylineByArc(a, 0, Math.max(0.05, (tot - 148) / tot)), 2.2, white, [14, 10]);
+            });
+            ctx.save();
+            ctx.strokeStyle = white; ctx.lineWidth = 2.2; ctx.setLineDash([12, 10]);
+            ctx.beginPath(); ctx.arc(hub.x, hub.y, 105, 0, Math.PI * 2); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.beginPath(); ctx.arc(hub.x, hub.y, 62, 0, Math.PI * 2);
+            ctx.fillStyle = "#15803d"; ctx.fill();
+            ctx.lineWidth = 8; ctx.strokeStyle = "#cbd5e1"; ctx.stroke();
+            ctx.restore();
+            return;
+        }
+        if (type === "service_exit") {
+            const svPts = buildGraphSpline(graph.paths[1].nodes);
+            const rmPts = buildGraphSpline(graph.paths[2].nodes);
+            strokePoly(mainPts, 157, curb, []);
+            strokePoly(svPts, 97, curb, []);
+            strokeBranchSeamless(rmPts, 76, curb, true, true, 42);
+            strokePoly(mainPts, 145, asphalt, []);
+            strokePoly(svPts, 85, asphalt, []);
+            strokeBranchSeamless(rmPts, 64, asphalt, true, true, 38);
+            strokePoly(mainPts, 2.2, white, [15, 10]);
+            strokePoly(svPts, 2, white, [12, 10]);
+            return;
+        }
+        if (type === "mountain_scurve") {
+            strokePoly(mainPts, 156, "#64748b", []);
+            strokePoly(mainPts, 140, asphalt, []);
+            strokePoly(mainPts, 3.5, white, []);
+            return;
+        }
+        if (type === "mountain_hairpin") {
+            strokePoly(mainPts, 146, "#94a3b8", []);
+            strokePoly(mainPts, 128, asphalt, []);
+            strokePoly(mainPts, 3, white, []);
+            return;
+        }
+        if (type === "parking_lot") {
+            strokePoly(mainPts, 275, curb, []);
+            strokePoly(mainPts, 265, asphalt, []);
+            strokeOffsetPoly(mainPts, 27, 2.5, white, [16, 12]);
+            const tot = sampleAtT(mainPts, 0.5).totalLen;
+            for (let d = 95; d <= tot - 70; d += 92) {
+                const sp = sampleAtT(mainPts, d / tot);
+                ctx.save();
+                ctx.strokeStyle = white;
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.moveTo(sp.x - sp.nx * 132, sp.y - sp.ny * 132);
+                ctx.lineTo(sp.x - sp.nx * 62, sp.y - sp.ny * 62);
+                ctx.stroke();
+                ctx.restore();
+            }
+            return;
+        }
+        if (type === "wadi_flood_crossing") {
+            const wPts = buildGraphSpline(graph.paths[1].nodes);
+            strokePoly(mainPts, 164, curb, []);
+            strokePoly(mainPts, 152, asphalt, []);
+            strokeOffsetPoly(mainPts, -8, 3, white, []);
+            strokeOffsetPoly(mainPts, 8, 3, white, []);
+            strokePoly(wPts, 148, "#b49a78", [], "round");
+            strokePoly(wPts, 78, "rgba(147,197,253,0.74)", [], "round");
+            [0.18, 0.38, 0.62, 0.82].forEach(wt => {
+                const wp = sampleAtT(wPts, wt);
+                ctx.save();
+                ctx.strokeStyle = "#1d4ed8"; ctx.lineWidth = 2.2; ctx.setLineDash([8, 6]);
+                ctx.beginPath();
+                ctx.moveTo(wp.x - wp.tx * 20, wp.y - wp.ty * 20);
+                ctx.lineTo(wp.x + wp.tx * 22, wp.y + wp.ty * 22);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.beginPath();
+                ctx.moveTo(wp.x + wp.tx * 22, wp.y + wp.ty * 22);
+                ctx.lineTo(wp.x + wp.tx * 10 - wp.nx * 7, wp.y + wp.ty * 10 - wp.ny * 7);
+                ctx.moveTo(wp.x + wp.tx * 22, wp.y + wp.ty * 22);
+                ctx.lineTo(wp.x + wp.tx * 10 + wp.nx * 7, wp.y + wp.ty * 10 + wp.ny * 7);
+                ctx.stroke();
+                ctx.restore();
+            });
+            [0.24, 0.76].forEach(mt => {
+                const mp = sampleAtT(mainPts, mt);
+                const warn = "معبر وادي / مزلقان سيول";
+                ctx.save();
+                ctx.font = "900 12.5px Tahoma, Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+                const ww = ctx.measureText(warn).width + 16;
+                const bx = mp.x - mp.nx * 46, by = mp.y - mp.ny * 46;
+                ctx.fillStyle = "rgba(255,255,255,0.96)"; ctx.strokeStyle = "#b45309"; ctx.lineWidth = 1.5;
+                ctx.beginPath(); ctx.roundRect(bx - ww / 2, by - 10, ww, 20, 4); ctx.fill(); ctx.stroke();
+                ctx.fillStyle = "#9a3412"; ctx.fillText(warn, bx, by);
+                ctx.restore();
+            });
+            return;
+        }
+        if (type === "bridge_jersey_barrier") {
+            strokeOffsetPoly(mainPts, 10, 148, "rgba(15,23,42,0.22)", []);
+            strokePoly(mainPts, 148, "#64748b", []);
+            strokePoly(mainPts, 120, asphalt, []);
+            strokeOffsetPoly(mainPts, -66, 14, "#94a3b8", []);
+            strokeOffsetPoly(mainPts, 66, 14, "#94a3b8", []);
+            strokeOffsetPoly(mainPts, -66, 8, "#fbbf24", [12, 12]);
+            strokeOffsetPoly(mainPts, 66, 8, "#fbbf24", [12, 12]);
+            strokeOffsetPoly(mainPts, -5, 3, white, []);
+            strokeOffsetPoly(mainPts, 5, 3, white, []);
+            strokeOffsetPoly(mainPts, -35, 2, white, [14, 10]);
+            strokeOffsetPoly(mainPts, 35, 2, white, [14, 10]);
+            return;
+        }
+        if (type === "workzone_detour") {
+            strokePoly(mainPts, 256, curb, []);
+            strokePoly(mainPts, 244, asphalt, []);
+            strokePoly(mainPts, 29, white, []);
+            strokePoly(mainPts, 24, "#cbd5e1", []);
+            const wzSeg = subPolylineByArc(mainPts, 0.16, 0.82);
+            strokeOffsetPoly(wzSeg, -67, 108, "rgba(249,115,22,0.28)", []);
+            for (let t = 0.20; t <= 0.78; t += 0.08) {
+                const cp = sampleAtT(mainPts, t);
+                const cx = cp.x - cp.nx * 58, cy = cp.y - cp.ny * 58;
+                ctx.save();
+                ctx.fillStyle = "#ea580c"; ctx.strokeStyle = white; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                ctx.restore();
+            }
+            strokeOffsetPoly(mainPts, 67, 3.5, "#fbbf24", [16, 10]);
+            return;
+        }
+        if (type === "speed_bump_school") {
+            strokePoly(mainPts, 164, curb, []);
+            strokePoly(mainPts, 152, asphalt, []);
+            strokePoly(mainPts, 3, white, [18, 12]);
+            const bT = (graph.paths[1] && typeof graph.paths[1].pathT === "number") ? graph.paths[1].pathT : 0.50;
+            const bp = sampleAtT(mainPts, bT);
+            const ang = Math.atan2(bp.ty, bp.tx);
+            ctx.save();
+            ctx.translate(bp.x, bp.y);
+            ctx.rotate(ang);
+            ctx.fillStyle = "#0f172a";
+            ctx.beginPath(); ctx.ellipse(0, 0, 20, 72, 0, 0, Math.PI * 2); ctx.fill();
+            for (let s = -56; s <= 56; s += 16) {
+                ctx.fillStyle = (Math.round((s + 56) / 16) % 2 === 0) ? "#fbbf24" : "#0f172a";
+                ctx.fillRect(-13, s - 6, 26, 12);
+            }
+            ctx.fillStyle = "rgba(255,255,255,0.9)";
+            for (let s = -58; s <= 58; s += 18) {
+                ctx.fillRect(26, s - 4.5, 24, 9);
+            }
+            ctx.restore();
+            return;
+        }
+        strokePoly(mainPts, 164, curb, []);
+        strokePoly(mainPts, 152, asphalt, []);
+        strokePoly(mainPts, 3, white, [18, 12]);
+    }
+    function convertCurrentRoadToFlexBend() {
+        if (isSplineRoad(currentRoad)) {
+            flexEditActive = !flexEditActive;
+        } else {
+            if (!roadBendGraph || roadBendGraph.roadType !== currentRoad) {
+                roadBendGraph = createDefaultBendGraph(currentRoad);
+                graphActivePath = 0;
+                flexEditActive = true;
+            } else {
+                flexEditActive = !flexEditActive;
+            }
+        }
+        flexDragIndex = -1;
+        graphDragPath = -1;
+        graphDragNode = -1;
+        syncFlexToolbarVisibility();
+        renderAll(false);
+        scheduleAutoCommit();
+    }
+    function resetCurrentRoadBend() {
+        if (isSplineRoad(currentRoad)) {
+            if (currentRoad === "curved_dual_island") {
+                flexRoadStyle = "dual_island";
+                flexRoadNodes = [{ x: 20, y: 250 }, { x: 220, y: 200 }, { x: 480, y: 270 }, { x: 740, y: 210 }, { x: 940, y: 250 }];
+                flexRoadTerrain = "plain";
+                flexRoadCenterLine = "none";
+                flexRoadWidth = 118;
+            } else {
+                setFlexPreset(currentRoad === "mountain_cliff_curve" ? "s_curve" : "gentle", false);
+            }
+        } else {
+            roadBendGraph = null;
+            flexEditActive = false;
+        }
+        flexDragIndex = -1;
+        graphDragPath = -1;
+        graphDragNode = -1;
         syncFlexToolbarVisibility();
         renderAll(false);
         scheduleAutoCommit();
@@ -1340,6 +2084,7 @@
     window.setRoadAngle = setRoadAngle;
     window.toggleRoadFlip = toggleRoadFlip;
     window.convertCurrentRoadToFlexBend = convertCurrentRoadToFlexBend;
+    window.resetCurrentRoadBend = resetCurrentRoadBend;
     function setFlexPreset(preset, commit) {
         const spec = FLEX_PRESETS[preset] || FLEX_PRESETS.gentle;
         flexRoadNodes = cloneFlexNodes(spec);
@@ -1361,18 +2106,26 @@
     function syncFlexToolbarVisibility() {
         const bar = document.getElementById("flexRoadToolbar");
         if (bar) bar.style.display = "flex";
-        const flexible = isSplineRoad(currentRoad);
+        const splineOnly = isSplineRoad(currentRoad);
+        const tplActive = hasActiveTemplateBend();
+        const showTools = splineOnly || tplActive || flexEditActive;
         const bend = document.getElementById("flexBendTools");
-        if (bend) bend.style.display = flexible ? "flex" : "none";
-        if (!flexible) {
-            flexEditActive = false;
-            flexDragIndex = -1;
-        } else if (flexRoadNodes.length < 2) {
+        if (bend) bend.style.display = showTools ? "flex" : "none";
+        const legacySpan = document.getElementById("legacySplineControls");
+        if (legacySpan) legacySpan.style.display = splineOnly ? "inline-flex" : "none";
+        const hintSpan = document.getElementById("multiBendHint");
+        if (hintSpan) hintSpan.style.display = (!splineOnly && showTools) ? "inline" : "none";
+        const mainBtn = document.getElementById("bendCurrentRoadBtn");
+        if (mainBtn) {
+            mainBtn.textContent = flexEditActive ? " إخفاء نقاط الثني (مع بقاء الانحناء)" : " ثني وتشكيل هذا الطريق بالماوس";
+            mainBtn.classList.toggle("active", flexEditActive);
+        }
+        const resetBtn = document.getElementById("resetRoadBendBtn");
+        if (resetBtn) resetBtn.style.display = (tplActive || splineOnly) ? "inline-flex" : "none";
+        if (splineOnly && flexRoadNodes.length < 2) {
             if (currentRoad === "curved_dual_island") {
                 flexRoadStyle = "dual_island";
-                flexRoadNodes = [
-                    { x: 20, y: 250 }, { x: 220, y: 200 }, { x: 480, y: 270 }, { x: 740, y: 210 }, { x: 940, y: 250 }
-                ];
+                flexRoadNodes = [{ x: 20, y: 250 }, { x: 220, y: 200 }, { x: 480, y: 270 }, { x: 740, y: 210 }, { x: 940, y: 250 }];
                 flexRoadTerrain = "plain";
                 flexRoadCenterLine = "none";
                 flexRoadWidth = 118;
@@ -1383,7 +2136,7 @@
         if (currentRoad === "curved_dual_island") flexRoadStyle = "dual_island";
         const toggle = document.getElementById("flexEditToggle");
         if (toggle) {
-            toggle.textContent = flexEditActive ? "✏️ إنهاء تعديل المنحنى" : "✏️ تعديل المنحنى";
+            toggle.textContent = flexEditActive ? " إنهاء تعديل المنحنى" : " إظهار نقاط الانحناء";
             toggle.classList.toggle("active", flexEditActive);
         }
         const widthIn = document.getElementById("flexWidthIn");
@@ -1397,19 +2150,24 @@
         const angIn = document.getElementById("roadAngleIn");
         if (angIn && document.activeElement !== angIn) angIn.value = String(Math.round(roadGlobalAngle));
         const angVal = document.getElementById("roadAngleVal");
-        if (angVal) angVal.textContent = Math.round(roadGlobalAngle) + "°";
+        if (angVal) angVal.textContent = Math.round(roadGlobalAngle) + "";
         const scaleIn = document.getElementById("roadWidthScaleIn");
         if (scaleIn && document.activeElement !== scaleIn) scaleIn.value = String(roadWidthScale);
         const scaleVal = document.getElementById("roadWidthScaleVal");
-        if (scaleVal) scaleVal.textContent = Number(roadWidthScale).toFixed(2) + "×";
+        if (scaleVal) scaleVal.textContent = Number(roadWidthScale).toFixed(2) + "";
         const bgSel = document.getElementById("roadTerrainBgSel");
         if (bgSel) bgSel.value = roadTerrainBg;
         if (typeof syncFrameHeight === "function") syncFrameHeight();
     }
     function toggleFlexRoadEdit() {
-        if (!isSplineRoad(currentRoad)) return;
+        if (!isSplineRoad(currentRoad) && (!roadBendGraph || roadBendGraph.roadType !== currentRoad)) {
+            roadBendGraph = createDefaultBendGraph(currentRoad);
+            graphActivePath = 0;
+        }
         flexEditActive = !flexEditActive;
         flexDragIndex = -1;
+        graphDragPath = -1;
+        graphDragNode = -1;
         syncFlexToolbarVisibility();
         renderAll(false);
         scheduleAutoCommit();
@@ -1430,22 +2188,43 @@
     function applyFlexCurvePreset(preset) {
         if (!isSplineRoad(currentRoad)) {
             currentRoad = "custom_flex_road";
+            roadBendGraph = null;
             if (roadSel) roadSel.value = currentRoad;
         }
         setFlexPreset(preset, true);
     }
     function addFlexRoadNode() {
+        if (!isSplineRoad(currentRoad)) {
+            if (!roadBendGraph || roadBendGraph.roadType !== currentRoad) {
+                roadBendGraph = createDefaultBendGraph(currentRoad);
+            }
+            const pIdx = (graphActivePath >= 0 && graphActivePath < roadBendGraph.paths.length && !roadBendGraph.paths[graphActivePath].isHubOnly && typeof roadBendGraph.paths[graphActivePath].isMarkerOnPath !== "number") ? graphActivePath : 0;
+            const path = roadBendGraph.paths[pIdx];
+            if (path && path.nodes.length >= 2) {
+                let bestI = 0, bestLen = -1;
+                for (let i = 0; i < path.nodes.length - 1; i++) {
+                    const len = Math.hypot(path.nodes[i + 1].x - path.nodes[i].x, path.nodes[i + 1].y - path.nodes[i].y);
+                    if (len > bestLen) { bestLen = len; bestI = i; }
+                }
+                const a = path.nodes[bestI], b = path.nodes[bestI + 1];
+                const insIdx = bestI + 1;
+                path.nodes.splice(insIdx, 0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+                if (typeof path.sharedCenterIdx === "number" && insIdx <= path.sharedCenterIdx) path.sharedCenterIdx += 1;
+                flexEditActive = true;
+                syncFlexToolbarVisibility();
+                renderAll(false);
+                scheduleAutoCommit();
+            }
+            return;
+        }
         if (flexRoadNodes.length < 2) setFlexPreset("gentle", false);
-        let bestI = 0;
-        let bestLen = -1;
+        let bestI = 0, bestLen = -1;
         for (let i = 0; i < flexRoadNodes.length - 1; i++) {
-            const a = flexRoadNodes[i];
-            const b = flexRoadNodes[i + 1];
+            const a = flexRoadNodes[i], b = flexRoadNodes[i + 1];
             const len = Math.hypot(b.x - a.x, b.y - a.y);
             if (len > bestLen) { bestLen = len; bestI = i; }
         }
-        const a = flexRoadNodes[bestI];
-        const b = flexRoadNodes[bestI + 1];
+        const a = flexRoadNodes[bestI], b = flexRoadNodes[bestI + 1];
         flexRoadNodes.splice(bestI + 1, 0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
         flexEditActive = true;
         syncFlexToolbarVisibility();
@@ -1453,6 +2232,21 @@
         scheduleAutoCommit();
     }
     function removeFlexRoadNode() {
+        if (!isSplineRoad(currentRoad)) {
+            if (!hasActiveTemplateBend()) return;
+            const pIdx = (graphActivePath >= 0 && graphActivePath < roadBendGraph.paths.length) ? graphActivePath : 0;
+            const path = roadBendGraph.paths[pIdx];
+            if (!path || path.nodes.length <= 2) return;
+            for (let cand = path.nodes.length - 2; cand >= 1; cand--) {
+                if (typeof path.sharedCenterIdx === "number" && cand === path.sharedCenterIdx) continue;
+                path.nodes.splice(cand, 1);
+                if (typeof path.sharedCenterIdx === "number" && cand < path.sharedCenterIdx) path.sharedCenterIdx -= 1;
+                renderAll(false);
+                scheduleAutoCommit();
+                return;
+            }
+            return;
+        }
         if (flexRoadNodes.length <= 2) return;
         const idx = flexDragIndex >= 0 && flexDragIndex < flexRoadNodes.length ? flexDragIndex : flexRoadNodes.length - 1;
         flexRoadNodes.splice(idx, 1);
@@ -1646,30 +2440,67 @@
     }
     function drawFlexRoadHandlesOverlay(hideHandles) {
         if (hideHandles || !flexEditActive) return;
-        if (!isSplineRoad(currentRoad)) return;
-        if (!flexRoadNodes || flexRoadNodes.length < 2) return;
-        ctx.save();
-        ctx.strokeStyle = "#38bdf8";
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([5, 4]);
-        ctx.beginPath();
-        ctx.moveTo(flexRoadNodes[0].x, flexRoadNodes[0].y);
-        for (let i = 1; i < flexRoadNodes.length; i++) ctx.lineTo(flexRoadNodes[i].x, flexRoadNodes[i].y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        flexRoadNodes.forEach((node, idx) => {
+        if (isSplineRoad(currentRoad)) {
+            if (!flexRoadNodes || flexRoadNodes.length < 2) return;
+            const scr = flexRoadNodes.map(n => roadToScreen(n));
+            ctx.save();
+            ctx.strokeStyle = "#38bdf8";
+            ctx.lineWidth = 1.6;
+            ctx.setLineDash([5, 4]);
             ctx.beginPath();
-            ctx.arc(node.x, node.y, idx === flexDragIndex ? 9 : 7, 0, Math.PI * 2);
-            ctx.fillStyle = idx === flexDragIndex ? "#f97316" : "#fbbf24";
-            ctx.fill();
-            ctx.lineWidth = 2;
-            ctx.strokeStyle = "#0f172a";
+            ctx.moveTo(scr[0].x, scr[0].y);
+            for (let i = 1; i < scr.length; i++) ctx.lineTo(scr[i].x, scr[i].y);
             ctx.stroke();
-            ctx.fillStyle = "#0f172a";
-            ctx.font = "800 10px Tahoma, Arial";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillText(String(idx + 1), node.x, node.y + 0.5);
+            ctx.setLineDash([]);
+            scr.forEach((sp, idx) => {
+                ctx.beginPath();
+                ctx.arc(sp.x, sp.y, idx === flexDragIndex ? 9 : 7.5, 0, Math.PI * 2);
+                ctx.fillStyle = idx === flexDragIndex ? "#f97316" : "#fbbf24";
+                ctx.fill();
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = "#0f172a";
+                ctx.stroke();
+                ctx.fillStyle = "#0f172a";
+                ctx.font = "800 10px Tahoma, Arial";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(String(idx + 1), sp.x, sp.y + 0.5);
+            });
+            ctx.restore();
+            return;
+        }
+        if (!hasActiveTemplateBend()) return;
+        ctx.save();
+        roadBendGraph.paths.forEach((path, pi) => {
+            if (!path || !Array.isArray(path.nodes) || !path.nodes.length) return;
+            const scr = path.nodes.map(n => roadToScreen(n));
+            if (scr.length >= 2) {
+                ctx.strokeStyle = pi === 0 ? "rgba(251,191,36,0.85)" : "rgba(56,189,248,0.9)";
+                ctx.lineWidth = 1.6;
+                ctx.setLineDash([5, 4]);
+                ctx.beginPath();
+                ctx.moveTo(scr[0].x, scr[0].y);
+                for (let i = 1; i < scr.length; i++) ctx.lineTo(scr[i].x, scr[i].y);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+            scr.forEach((sp, ni) => {
+                if (pi > 0 && typeof path.sharedCenterIdx === "number" && ni === path.sharedCenterIdx) return;
+                const active = (graphDragPath === pi && graphDragNode === ni);
+                ctx.beginPath();
+                ctx.arc(sp.x, sp.y, active ? 9.5 : 8, 0, Math.PI * 2);
+                ctx.fillStyle = active ? "#f97316" : (path.color || (pi === 0 ? "#fbbf24" : "#38bdf8"));
+                ctx.fill();
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = "#0f172a";
+                ctx.stroke();
+                ctx.fillStyle = "#0f172a";
+                ctx.font = "900 9.5px Tahoma, Arial";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                const lbl = (path.isHubOnly || typeof path.isMarkerOnPath === "number") ? "م" : (pi === 0 ? String(ni + 1) : ("ف" + String(ni + 1)));
+                ctx.fillText(lbl, sp.x, sp.y + 0.5);
+            });
         });
         ctx.restore();
     }
@@ -1686,6 +2517,11 @@
         ctx.save();
         ctx.lineCap = "butt";
         ctx.lineJoin = "round";
+        if (!isSplineRoad(type) && roadBendGraph && roadBendGraph.roadType === type && Array.isArray(roadBendGraph.paths) && roadBendGraph.paths.length) {
+            drawBentTemplateRoad(roadBendGraph);
+            ctx.restore();
+            return;
+        }
         if (type === "straight_2lane" || type === "dirt_shoulder") {
             if (type === "dirt_shoulder") {
                 ctx.fillStyle = "#c2a878"; ctx.fillRect(0, 0, 960, 175);
@@ -2743,14 +3579,40 @@
         }
     }
     function flexEditArmed() {
-        return flexEditActive && isSplineRoad(currentRoad);
+        return flexEditActive && (isSplineRoad(currentRoad) || hasActiveTemplateBend());
     }
     function beginFlexDrag(e) {
         if (!flexEditArmed()) return false;
-        const p = getCanvasPos(e);
-        const idx = nearestFlexNode(p, TOUCH_HIT);
-        if (idx < 0) return false;
-        flexDragIndex = idx;
+        const pScr = getCanvasPos(e);
+        if (isSplineRoad(currentRoad)) {
+            let best = -1, bestD = TOUCH_HIT;
+            flexRoadNodes.forEach((nd, idx) => {
+                const sp = roadToScreen(nd);
+                const d = Math.hypot(pScr.x - sp.x, pScr.y - sp.y);
+                if (d < bestD) { best = idx; bestD = d; }
+            });
+            if (best < 0) return false;
+            flexDragIndex = best;
+            setDraggingTouch(true);
+            e.stopPropagation();
+            if (e.cancelable) e.preventDefault();
+            renderAll(false);
+            return true;
+        }
+        let bestP = -1, bestN = -1, bestD = TOUCH_HIT;
+        roadBendGraph.paths.forEach((path, pi) => {
+            if (!path || !Array.isArray(path.nodes)) return;
+            path.nodes.forEach((nd, ni) => {
+                if (pi > 0 && typeof path.sharedCenterIdx === "number" && ni === path.sharedCenterIdx) return;
+                const sp = roadToScreen(nd);
+                const d = Math.hypot(pScr.x - sp.x, pScr.y - sp.y);
+                if (d < bestD) { bestP = pi; bestN = ni; bestD = d; }
+            });
+        });
+        if (bestP < 0) return false;
+        graphDragPath = bestP;
+        graphDragNode = bestN;
+        graphActivePath = bestP;
         setDraggingTouch(true);
         e.stopPropagation();
         if (e.cancelable) e.preventDefault();
@@ -2758,20 +3620,38 @@
         return true;
     }
     function moveFlexDrag(e) {
-        if (!flexEditArmed() || flexDragIndex < 0) return false;
-        const node = flexRoadNodes[flexDragIndex];
-        if (!node) return false;
-        const p = getCanvasPos(e);
-        node.x = Math.max(8, Math.min(952, p.x));
-        node.y = Math.max(8, Math.min(492, p.y));
+        if (!flexEditArmed()) return false;
+        if (isSplineRoad(currentRoad)) {
+            if (flexDragIndex < 0 || !flexRoadNodes[flexDragIndex]) return false;
+            const pScr = getCanvasPos(e);
+            const clScr = { x: Math.max(6, Math.min(954, pScr.x)), y: Math.max(6, Math.min(494, pScr.y)) };
+            const rp = screenToRoad(clScr);
+            flexRoadNodes[flexDragIndex].x = rp.x;
+            flexRoadNodes[flexDragIndex].y = rp.y;
+            e.stopPropagation();
+            if (e.cancelable) e.preventDefault();
+            renderAll(false);
+            return true;
+        }
+        if (graphDragPath < 0 || graphDragNode < 0) return false;
+        const path = roadBendGraph && roadBendGraph.paths[graphDragPath];
+        if (!path || !path.nodes[graphDragNode]) return false;
+        const pScr = getCanvasPos(e);
+        const clScr = { x: Math.max(4, Math.min(956, pScr.x)), y: Math.max(4, Math.min(496, pScr.y)) };
+        const rp = screenToRoad(clScr);
+        path.nodes[graphDragNode].x = rp.x;
+        path.nodes[graphDragNode].y = rp.y;
+        syncGraphAttachments(roadBendGraph, graphDragPath, graphDragNode);
         e.stopPropagation();
         if (e.cancelable) e.preventDefault();
         renderAll(false);
         return true;
     }
     function endFlexDrag(e) {
-        if (flexDragIndex < 0) return false;
+        if (flexDragIndex < 0 && graphDragPath < 0) return false;
         flexDragIndex = -1;
+        graphDragPath = -1;
+        graphDragNode = -1;
         setDraggingTouch(false);
         if (e) e.stopPropagation();
         renderAll(false);
@@ -2787,32 +3667,84 @@
     window.addEventListener("touchcancel", e => { endFlexDrag(e); }, { capture: true, passive: false });
     canvas.addEventListener("dblclick", e => {
         if (!flexEditArmed()) return;
-        const p = getCanvasPos(e);
-        const idx = nearestFlexNode(p, 14);
-        if (idx >= 0) {
-            if (flexRoadNodes.length > 2) flexRoadNodes.splice(idx, 1);
-            flexDragIndex = -1;
+        const pScr = getCanvasPos(e);
+        const pRoad = screenToRoad(pScr);
+        if (isSplineRoad(currentRoad)) {
+            let hit = -1, bestD = 16;
+            flexRoadNodes.forEach((nd, idx) => {
+                const sp = roadToScreen(nd);
+                const d = Math.hypot(pScr.x - sp.x, pScr.y - sp.y);
+                if (d < bestD) { hit = idx; bestD = d; }
+            });
+            if (hit >= 0) {
+                if (flexRoadNodes.length > 2) flexRoadNodes.splice(hit, 1);
+                flexDragIndex = -1;
+                e.stopPropagation();
+                e.preventDefault();
+                renderAll(false);
+                scheduleAutoCommit();
+                return;
+            }
+            if (pointerHitsSceneItem(pScr)) return;
+            const samples = buildFlexSplineSamples(flexRoadNodes);
+            if (!samples.some(s => Math.hypot(pRoad.x - s.x, pRoad.y - s.y) <= Math.max(28, flexRoadWidth / 2))) return;
+            insertFlexNodeAt(pRoad);
             e.stopPropagation();
             e.preventDefault();
             renderAll(false);
             scheduleAutoCommit();
             return;
         }
-        if (pointerHitsSceneItem(p)) return;
-        const samples = buildFlexSplineSamples(flexRoadNodes);
-        let near = false;
-        for (let i = 0; i < samples.length; i++) {
-            if (Math.hypot(p.x - samples[i].x, p.y - samples[i].y) <= Math.max(28, flexRoadWidth / 2)) {
-                near = true;
-                break;
+        if (!hasActiveTemplateBend()) return;
+        for (let pi = 0; pi < roadBendGraph.paths.length; pi++) {
+            const path = roadBendGraph.paths[pi];
+            if (!path || path.isHubOnly || typeof path.isMarkerOnPath === "number") continue;
+            for (let ni = 1; ni < path.nodes.length - 1; ni++) {
+                if (typeof path.sharedCenterIdx === "number" && ni === path.sharedCenterIdx) continue;
+                const sp = roadToScreen(path.nodes[ni]);
+                if (Math.hypot(pScr.x - sp.x, pScr.y - sp.y) <= 16 && path.nodes.length > 2) {
+                    path.nodes.splice(ni, 1);
+                    if (typeof path.sharedCenterIdx === "number" && ni < path.sharedCenterIdx) path.sharedCenterIdx -= 1;
+                    e.stopPropagation();
+                    e.preventDefault();
+                    renderAll(false);
+                    scheduleAutoCommit();
+                    return;
+                }
             }
         }
-        if (!near) return;
-        insertFlexNodeAt(p);
-        e.stopPropagation();
-        e.preventDefault();
-        renderAll(false);
-        scheduleAutoCommit();
+        if (pointerHitsSceneItem(pScr)) return;
+        let bestPi = -1, bestSeg = 0, bestDist = 52;
+        roadBendGraph.paths.forEach((path, pi) => {
+            if (!path || path.isHubOnly || typeof path.isMarkerOnPath === "number" || path.nodes.length < 2) return;
+            const samples = buildGraphSpline(path.nodes);
+            const pr = closestPointOnSamples(samples, pRoad);
+            if (pr.dist < bestDist) {
+                bestDist = pr.dist;
+                bestPi = pi;
+                let sBest = 0, sDist = Infinity;
+                for (let i = 0; i < path.nodes.length - 1; i++) {
+                    const a = path.nodes[i], b = path.nodes[i + 1];
+                    const dx = b.x - a.x, dy = b.y - a.y;
+                    const l2 = dx * dx + dy * dy || 1;
+                    const f = Math.max(0, Math.min(1, ((pRoad.x - a.x) * dx + (pRoad.y - a.y) * dy) / l2));
+                    const d = Math.hypot(pRoad.x - (a.x + dx * f), pRoad.y - (a.y + dy * f));
+                    if (d < sDist) { sDist = d; sBest = i; }
+                }
+                bestSeg = sBest;
+            }
+        });
+        if (bestPi >= 0) {
+            const path = roadBendGraph.paths[bestPi];
+            const ins = bestSeg + 1;
+            path.nodes.splice(ins, 0, { x: pRoad.x, y: pRoad.y });
+            if (typeof path.sharedCenterIdx === "number" && ins <= path.sharedCenterIdx) path.sharedCenterIdx += 1;
+            graphActivePath = bestPi;
+            e.stopPropagation();
+            e.preventDefault();
+            renderAll(false);
+            scheduleAutoCommit();
+        }
     }, true);
     function beginItemDrag(e) {
         const p = getCanvasPos(e);
