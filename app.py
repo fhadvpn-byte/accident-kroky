@@ -840,23 +840,39 @@ def _official_article_cite(code: str) -> str:
     """يحذف اللاحقة المختصرة داخل القوس مثل «- إشارة» ويبقي رقم المادة النظامي."""
     return re.sub(r"\s*-\s*[^)]+", "", str(code or "").strip())
 
-def render_legal_articles_inserter(selected_articles: list, p1_reasons_key: str = "p1_reasons_area", p2_reasons_key: str = "p2_reasons_area"):
+def render_legal_articles_inserter(selected_articles: list, p1_reasons_key: str = "p1_reasons", p2_reasons_key: str = "p2_reasons"):
+    """إدراج النص النظامي الحرفي للمواد المختارة في أسباب الطرف الأول أو الثاني."""
     if not selected_articles:
         return
 
+    def _normalize_article_obj(item):
+        if isinstance(item, dict):
+            return item
+        # تسامح مع تمرير id أو code بالخطأ
+        art_map = globals().get("TRAFFIC_LAW_BY_ID") or {}
+        key = str(item or "").strip()
+        if key in art_map:
+            return art_map[key]
+        for art in art_map.values():
+            if isinstance(art, dict) and str(art.get("code") or "").strip() == key:
+                return art
+            if isinstance(art, dict) and str(art.get("id") or "").strip() == key:
+                return art
+        return None
+
     def _append_articles(target_key: str):
-        # اكتب في saved_* إن كان الحقل من نصوص التبويب3 المقفلة
         if target_key in TAB3_LOCKED_TEXT_BY_ID:
             existing = _read_tab3_saved_text(target_key)
         else:
             existing = str(st.session_state.get(target_key, "") or "").strip()
         existing_lines = [ln.strip() for ln in existing.splitlines() if ln.strip()]
-        for art in selected_articles:
-            cite = _format_article_cite_for_report(art)
-            # cite يتضمن أصلاً «من اللائحة التنفيذية لنظام المرور» أو «من نظام المرور»
-            formatted_art = f"استناداً إلى {cite}."
-            if formatted_art not in existing_lines:
-                existing_lines.append(formatted_art)
+        for raw in selected_articles:
+            art = _normalize_article_obj(raw)
+            if not isinstance(art, dict):
+                continue
+            line = _literal_statute_line_for_article(art)
+            if line and line not in existing_lines:
+                existing_lines.append(line)
         joined = "\n".join(existing_lines)
         if target_key in TAB3_LOCKED_TEXT_BY_ID:
             _write_tab3_saved_text(target_key, joined, mark_manual=True)
@@ -3054,12 +3070,18 @@ RESULTS_EXTRA_WIDGET_KEYS = (
 _LAST_ANIMAL_RESULT_BODY = "_last_animal_result_body"
 _LAST_PROP_RESULT_BODY = "_last_prop_result_body"
 
+SAVED_LIABILITY_RATIO_SELECT = "saved_liability_ratio_select"
+LIABILITY_RATIO_IS_MANUAL = "liability_ratio_is_manual"
+LIABILITY_RATIO_RESTORE_FLAG = "_restore_liability_ratio_auto"
+
 TAB3_PERMANENT_KEYS = (
     "selected_articles",
     "accident_results",
     "technical_description",
     "legal_opinion",
     "liability_ratio_select",
+    SAVED_LIABILITY_RATIO_SELECT,
+    LIABILITY_RATIO_IS_MANUAL,
     "custom_p1_ratio",
     "p1_ratio",
     "p2_ratio",
@@ -3316,9 +3338,10 @@ def compute_tab3_content_fingerprint() -> tuple:
         str(st.session_state.get("video_custom_notes") or ""),
     )
     ratios = (
-        str(st.session_state.get("liability_ratio_select") or ""),
+        str(st.session_state.get(SAVED_LIABILITY_RATIO_SELECT) or st.session_state.get("liability_ratio_select") or ""),
         int(st.session_state.get("p1_ratio") or 0),
         int(st.session_state.get("p2_ratio") or 0),
+        bool(st.session_state.get(LIABILITY_RATIO_IS_MANUAL)),
     )
     return (articles, evidence, ratios)
 
@@ -3357,17 +3380,37 @@ def compute_results_data_fingerprint() -> tuple:
     return (party_sig, vehicle_sig, extras)
 
 
+def _vehicle_ordinal_for_party_row(party_row: dict, parties=None) -> int:
+    """رقم المركبة الفعلي: ترتيب السائقين فقط، ويُنسب المرافق لمركبة سائقه."""
+    parties = list(parties if parties is not None else (st.session_state.get("parties") or []))
+    party_label = _canonical_party_label((party_row or {}).get("الطرف")) or str((party_row or {}).get("الطرف") or "").strip()
+    drivers = [p for p in parties if isinstance(p, dict) and not _is_non_driver_role(p.get("المشاركة"))]
+    # إن كان الطرف سائقاً: موقعه بين السائقين
+    for i, d in enumerate(drivers, start=1):
+        if d is party_row:
+            return i
+        dlab = _canonical_party_label(d.get("الطرف")) or str(d.get("الطرف") or "").strip()
+        if party_label and dlab == party_label and not _is_non_driver_role((party_row or {}).get("المشاركة")):
+            return i
+    # مرافق/راكب: ابحث عن سائق نفس الطرف
+    for i, d in enumerate(drivers, start=1):
+        dlab = _canonical_party_label(d.get("الطرف")) or str(d.get("الطرف") or "").strip()
+        if party_label and dlab == party_label:
+            return i
+    # احتياطي: حسب رقم الطرف في التسمية
+    for i, word in enumerate(("الأول", "الثاني", "الثالث", "الرابع"), start=1):
+        if word in party_label:
+            return i
+    return 1
+
+
 def _party_result_role_name(party_index: int, party_row: dict) -> str:
-    """صفة موحّدة لنتائج الحادث: قائد/مرافق مركبة الطرف (…) / الاسم — _v3_result_role_ok."""
+    """صفة موحّدة لنتائج الحادث: قائد/مرافق المركبة (الأولى/الثانية…) / الاسم."""
     name = str(party_row.get("الاسم") or "").strip()
     participation = str(party_row.get("المشاركة") or "").strip()
     party_label = _canonical_party_label(party_row.get("الطرف")) or str(party_row.get("الطرف") or f"الطرف {party_index}").strip()
-    if "الأول" in party_label:
-        slot = "الطرف الأول"
-    elif "الثاني" in party_label:
-        slot = "الطرف الثاني"
-    else:
-        slot = party_label or f"الطرف {party_index}"
+    veh_ord = _vehicle_ordinal_for_party_row(party_row)
+    ord_ar = _VEHICLE_ORDINALS_AR.get(int(veh_ord) or 1, str(veh_ord))
     veh_type = ""
     try:
         for _rv in (st.session_state.get("vehicles") or []):
@@ -3377,14 +3420,14 @@ def _party_result_role_name(party_index: int, party_row: dict) -> str:
     except Exception:
         veh_type = ""
     if participation in ("مشاة",) or "مشاة" in participation or "عابر" in participation:
-        role = f"عابر الطريق (المشاة) {slot}"
+        role = "عابر الطريق (المشاة)"
     elif participation in ("راكب", "مرافق") or "مرافق" in participation or "راكب" in participation:
         if veh_type:
-            role = f"مرافق مركبة {slot} ({veh_type})"
+            role = f"مرافق المركبة {ord_ar} ({veh_type})"
         else:
-            role = f"الراكب ({slot})"
+            role = f"مرافق المركبة {ord_ar}"
     else:
-        role = f"قائد مركبة {slot}"
+        role = f"قائد المركبة {ord_ar}"
         if veh_type:
             role += f" ({veh_type})"
     if name and name not in role:
@@ -5891,96 +5934,126 @@ def _weather_is_hazardous_for_speed() -> bool:
     return any(x in w for x in ("ضباب", "مطر", "أمطار", "غبار", "عاصف", "عواصف", "رمال", "رملية"))
 
 
-def _compact_conviction_texts(selected_ids=None) -> list[str]:
-    """بند مركّز واحد لكل سبب مختار من المحرك (أ، ب، ج...) بلا اقتباس مطوّل أو تكرار."""
+def _parse_violation_table_from_label(label: str) -> tuple[str, str]:
+    """استخرج (رقم الفقرة، رقم الجدول) من تسمية المادة إن وُجدت."""
+    text = str(label or "")
+    m = re.search(r"الفقرة\s*\(?\s*(\d+)\s*\)?\s*من\s*جدول(?:\s+المخالفات)?(?:\s+رقم)?\s*\(?\s*(\d+)\s*\)?", text)
+    if m:
+        return m.group(1), m.group(2)
+    m2 = re.search(r"جدول(?:\s+المخالفات)?(?:\s+رقم)?\s*\(?\s*(\d+)\s*\)?", text)
+    if m2:
+        return "", m2.group(1)
+    return "", ""
+
+
+def _literal_statute_line_for_article(art: dict) -> str:
+    """نص إدانة حرفي للمادة المختارة فقط — بدون مواد افتراضية أو اختصار إنشائي."""
+    if not isinstance(art, dict):
+        return ""
+    keys = [str(k).strip() for k in (art.get("statuteKeys") or []) if str(k).strip()]
+    # لا تُقحم مواداً غير موجودة في statuteKeys
+    st_map = globals().get("TRAFFIC_STATUTORY_TEXTS") or {}
+    # اختر أفضل مفتاح نصي للاقتباس: أول فقرة لائحة إن وُجدت وإلا المادة الأم
+    quote_key = ""
+    quote = ""
+    for k in keys:
+        tx = str(st_map.get(k) or "").strip()
+        if tx and "/" in k:
+            quote_key, quote = k, tx
+            break
+    if not quote:
+        for k in keys:
+            tx = str(st_map.get(k) or "").strip()
+            if tx:
+                quote_key, quote = k, tx
+                break
+    if not quote:
+        quote = str(art.get("resultPoint") or art.get("legalOpinion") or "").strip()
+    quote = re.sub(r"\s+", " ", quote).strip().strip("«»\"' ").rstrip(".")
+    # بناء صيغة الإسناد من المفاتيح المختارة فقط
+    system_keys = []
+    reg_keys = []
+    for k in keys:
+        if k in (globals().get("_TRAFFIC_SYSTEM_ARTICLE_KEYS") or set()) or (k.isdigit() or k in ("8/ج",)):
+            if k not in system_keys:
+                system_keys.append(k)
+        elif "/" in k and k not in reg_keys:
+            reg_keys.append(k)
+    # إن لم تُصنَّف: اعتبر أول مفتاح بلا / مادة نظام، والباقي فقرات
+    if not system_keys and not reg_keys and keys:
+        for k in keys:
+            (system_keys if "/" not in k or k == "8/ج" else reg_keys).append(k)
+    cite_bits = []
+    if len(system_keys) == 1:
+        cite_bits.append(f"المادة ({system_keys[0]}) من نظام المرور")
+    elif len(system_keys) == 2:
+        cite_bits.append(f"المادتين ({system_keys[0]}) و({system_keys[1]}) من نظام المرور")
+    elif len(system_keys) > 2:
+        mid = " و".join(f"({k})" for k in system_keys[:-1])
+        cite_bits.append(f"المواد {mid} و({system_keys[-1]}) من نظام المرور")
+    if len(reg_keys) == 1:
+        cite_bits.append(f"الفقرة ({reg_keys[0]}) من لائحته التنفيذية")
+    elif len(reg_keys) == 2:
+        cite_bits.append(f"الفقرتين ({reg_keys[0]}) و({reg_keys[1]}) من لائحته التنفيذية")
+    elif len(reg_keys) > 2:
+        mid = " و".join(f"({k})" for k in reg_keys[:-1])
+        cite_bits.append(f"الفقرات {mid} و({reg_keys[-1]}) من لائحته التنفيذية")
+    vpara, vtable = "", ""
+    if art.get("violationParagraph") or art.get("violationTable"):
+        vpara = str(art.get("violationParagraph") or "").strip()
+        vtable = str(art.get("violationTable") or "").strip()
+    else:
+        vpara, vtable = _parse_violation_table_from_label(str(art.get("label") or ""))
+    if vpara and vtable:
+        cite_bits.append(f"الفقرة ({vpara}) من جدول المخالفات رقم ({vtable}) الملحق بالنظام")
+    elif vtable:
+        cite_bits.append(f"جدول المخالفات رقم ({vtable}) الملحق بالنظام")
+    if not cite_bits:
+        code = str(art.get("code") or "").strip()
+        cite_bits.append(code or "الأحكام النظامية المختارة")
+    cite = " و".join(cite_bits)
+    if quote:
+        return f"مخالفة {cite} والتي تنص على: «{quote}»."
+    return f"مخالفة {cite}."
+
+
+def _literal_conviction_texts(selected_ids=None) -> list[str]:
+    """بنود إدانة حرفية للمواد التي اختارها المستخدم فقط."""
     ids = list(selected_ids if selected_ids is not None else (st.session_state.get("selected_articles") or []))
     aliases = globals().get("_TRAFFIC_ARTICLE_ID_ALIASES") or {}
     art_map = globals().get("TRAFFIC_LAW_BY_ID") or {}
-    has_ped = _accident_involves_pedestrians()
-    weather_hz = _weather_is_hazardous_for_speed()
     out: list[str] = []
     seen: set[str] = set()
-
-    def _add(text: str):
-        t = re.sub(r"\s+", " ", str(text or "").strip()).rstrip(".")
-        if not t:
-            return
-        if t + "." not in out and t not in out:
-            out.append(t + ".")
-
     for raw in ids:
         aid = str(aliases.get(str(raw or "").strip(), str(raw or "").strip()) or "").strip()
         if not aid or aid in seen:
             continue
         seen.add(aid)
-
-        if aid == "art_50_control_speed":
-            base = (
-                "المادة (50) من نظام المرور والفقرتان (50/2/4) و(50/9/3) من لائحته التنفيذية؛ "
-                "لعدم السيطرة على المركبة وعدم مواءمة سرعتها مع ظروف ومنعطفات الطريق لتفادي وقوع الحادث"
-            )
-            if weather_hz:
-                base += "، مع مراعاة ظروف الرؤية والطقس القائمة"
-            _add(base)
-            continue
-
-        if aid == "art_50_lanes":
-            _add(
-                "المادتان (50) و(51) من نظام المرور والفقرة (50/7/4) من لائحته التنفيذية "
-                "والفقرة (7) من جدول المخالفات رقم (3) الملحق بالنظام؛ "
-                "لعدم الالتزام بحدود المسارات المحددة على الطريق وتخطي الخطوط الطولية المتصلة"
-            )
-            continue
-
-        if aid == "art_50_60_1_pedestrian_caution":
-            if has_ped:
-                _add(
-                    "المادة (60) من نظام المرور والفقرة (50/2/1) من اللائحة التنفيذية؛ "
-                    "لعدم أخذ الحيطة والحذر اللازمين أثناء السير وعدم تخفيف السرعة لتفادي تعريض المشاة للخطر"
-                )
-            else:
-                _add(
-                    "المادة (60) من نظام المرور والفقرة (50/2/1) من اللائحة التنفيذية؛ "
-                    "لعدم أخذ الحيطة والحذر اللازمين أثناء السير"
-                )
-            continue
-
-        # مواد المشاة: لا تُدرج في الإدانة إن لم يكن الحادث دهساً/فيه مشاة
-        if not has_ped and aid in {
-            "art_55_driver",
-            "art_55_pedestrian",
-            "art_50_54_pedestrian_priority",
-            "art_56_1_2_pedestrian_crossing",
-            "art_56_table1_5_pedestrian_signals",
-        }:
-            continue
-
         art = art_map.get(aid) if isinstance(art_map, dict) else None
         if not isinstance(art, dict):
             continue
-        compact = str(art.get("compactConviction") or "").strip()
-        if compact:
-            _add(compact)
-            continue
-        # صياغة مختصرة من legalOpinion دون اقتباس نصوص النظام المطوّلة
-        lo = str(art.get("legalOpinion") or "").strip()
-        if lo:
-            lo = re.sub(r"\s+", " ", lo).strip()
-            # أزل ذكر المشاة من الرأي إن لم ينطبق
-            if not has_ped:
-                lo = re.sub(r"لتفادي تعريض المشاة للخطر", "", lo)
-                lo = re.sub(r"تعريض المشاة للخطر", "تعريض مستخدمي الطريق للخطر", lo)
-                lo = re.sub(r"\s{2,}", " ", lo).strip(" ،.")
-            _add(lo)
-            continue
-        rp = str(art.get("resultPoint") or "").strip().rstrip(".")
-        code = str(art.get("code") or "").strip()
-        if rp and code:
-            _add(f"{code}؛ ل{rp}" if not rp.startswith(("عدم", "قياد", "استعمال", "تجاوز")) else f"{code}؛ ل{rp}")
-        elif rp:
-            _add(rp)
+        line = _literal_statute_line_for_article(art)
+        if line and line not in out:
+            out.append(line)
     return out
 
+
+def _compact_conviction_texts(selected_ids=None) -> list[str]:
+    """توافق خلفي: يُرجع النصوص الحرفية دون اختصار أو مواد غير مختارة."""
+    return _literal_conviction_texts(selected_ids)
+
+
+def _reason_lines_from_text(reasons_text: str) -> list[str]:
+    lines = []
+    for raw in str(reasons_text or "").splitlines():
+        ln = str(raw or "").strip()
+        ln = re.sub(r"^[-•*]+\s*", "", ln)
+        ln = re.sub(r"^[أ-ي]\s*[.\)\-]\s*", "", ln)
+        ln = re.sub(r"^\d+\s*[.\)\-]\s*", "", ln)
+        ln = ln.strip()
+        if ln:
+            lines.append(ln if ln.endswith((".", "»")) else ln + ".")
+    return lines
 
 
 def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ratio, p2_reasons):
@@ -6093,12 +6166,15 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         health = str((row or {}).get("الحالة") or "").strip().replace("ى", "ي")
         return ("متوف" in health) or health in ("وفاة", "متوفي")
 
-    def _conviction_lis(unlic: bool) -> str:
-        texts = list(_compact_conviction_texts(st.session_state.get("selected_articles") or []))
+    def _conviction_lis(reasons_text: str, unlic: bool) -> str:
+        # المصدر: نص حقل الأسباب الفعلي (بما فيه التعديل اليدوي)، لا selected_articles وحدها
+        texts = _reason_lines_from_text(reasons_text)
+        if not texts:
+            texts = list(_literal_conviction_texts(st.session_state.get("selected_articles") or []))
         if unlic:
             lic_line = (
-                "المادة (32) من نظام المرور والفقرة (11) من جدول المخالفات رقم (5) الملحق به؛ "
-                "لقيادة المركبة قبل الحصول على رخصة القيادة اللازمة."
+                "مخالفة المادة (32) من نظام المرور والفقرة (11) من جدول المخالفات رقم (5) الملحق به "
+                "والتي تنص على: «يحظر على أي شخص قيادة أي مركبة قبل الحصول على رخصة القيادة اللازمة وفقاً لأحكام هذا النظام ولائحته»."
             )
             if not any("المادة (32)" in t for t in texts):
                 texts.append(lic_line)
@@ -6111,9 +6187,9 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
             )
         return f"<ul class='liability-reasons'>{''.join(li)}</ul>" if li else ""
 
-    def _conv(ord_label, ts, ratio, unlic, party_idx: int = 1):
-        """طرف مدان بنسبة >0: أولاً/ثانياً ثم بنود مركّزة بحروف."""
-        ul = _conviction_lis(unlic)
+    def _conv(ord_label, ts, ratio, unlic, reasons_text: str = "", party_idx: int = 1):
+        """طرف مدان بنسبة >0: أولاً/ثانياً ثم بنود من حقل الأسباب."""
+        ul = _conviction_lis(reasons_text, unlic)
         deceased_note = ""
         if _party_is_deceased(ts, party_idx):
             deceased_note = (
@@ -6203,11 +6279,11 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
     )
     party_blocks = []
     if p1_ratio > 0:
-        party_blocks.append(_conv(party_ords[0], safe_p1_title, p1_ratio, u1, party_idx=1))
+        party_blocks.append(_conv(party_ords[0], safe_p1_title, p1_ratio, u1, reasons_text=p1_reasons, party_idx=1))
     else:
         party_blocks.append(_inn(party_ords[0], safe_p1_title, u1, party_idx=1))
     if p2_ratio > 0:
-        party_blocks.append(_conv(party_ords[1], safe_p2_title, p2_ratio, u2, party_idx=2))
+        party_blocks.append(_conv(party_ords[1], safe_p2_title, p2_ratio, u2, reasons_text=p2_reasons, party_idx=2))
     elif not _solo_single_party:
         party_blocks.append(_inn(party_ords[1], safe_p2_title, u2, party_idx=2))
 
@@ -6231,18 +6307,87 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
 
 _LIABILITY_RATIO_LOOKUP = {"100% الطرف الأول | 0% الطرف الثاني": (100, 0), "75% الطرف الأول | 25% الطرف الثاني": (75, 25), "50% الطرف الأول | 50% الطرف الثاني": (50, 50), "25% الطرف الأول | 75% الطرف الثاني": (25, 75), "0% الطرف الأول | 100% الطرف الثاني": (0, 100)}
 
+
+def _persist_liability_ratio_selection(selected: str, *, mark_manual: bool | None = True) -> None:
+    """احفظ نسبة المسؤولية في متغير دائم محمي لا يُفقد عند التنقل بين التبويبات."""
+    opts = list(_LIABILITY_RATIO_LOOKUP.keys())
+    value = str(selected or "").strip()
+    if value not in opts:
+        value = opts[0]
+    st.session_state[SAVED_LIABILITY_RATIO_SELECT] = value
+    # لا تكتب مفتاح الودجت إن كان موجوداً بنفس القيمة — تجنّب تعارض Streamlit
+    if st.session_state.get("liability_ratio_select") != value:
+        try:
+            st.session_state["liability_ratio_select"] = value
+        except Exception:
+            pass
+    p1, p2 = _LIABILITY_RATIO_LOOKUP.get(value, (100, 0))
+    st.session_state["p1_ratio"] = int(p1)
+    st.session_state["p2_ratio"] = int(p2)
+    if mark_manual is True:
+        st.session_state[LIABILITY_RATIO_IS_MANUAL] = True
+    elif mark_manual is False:
+        st.session_state[LIABILITY_RATIO_IS_MANUAL] = False
+    try:
+        sync_permanent_form_data(reason="liability_ratio")
+    except Exception:
+        pass
+
+
+def _on_liability_ratio_select_change() -> None:
+    """أي اختيار يدوي من القائمة يثبّت النسبة ويمنع المحركات التلقائية من تغييرها."""
+    selected = str(st.session_state.get("liability_ratio_select") or "")
+    _persist_liability_ratio_selection(selected, mark_manual=True)
+
+
+def _ensure_liability_ratio_defaults() -> None:
+    opts = list(_LIABILITY_RATIO_LOOKUP.keys())
+    saved = str(st.session_state.get(SAVED_LIABILITY_RATIO_SELECT) or "").strip()
+    current = str(st.session_state.get("liability_ratio_select") or "").strip()
+    if saved in opts:
+        st.session_state["liability_ratio_select"] = saved
+    elif current in opts:
+        st.session_state[SAVED_LIABILITY_RATIO_SELECT] = current
+    else:
+        default = opts[0]
+        st.session_state["liability_ratio_select"] = default
+        st.session_state[SAVED_LIABILITY_RATIO_SELECT] = default
+    if LIABILITY_RATIO_IS_MANUAL not in st.session_state:
+        st.session_state[LIABILITY_RATIO_IS_MANUAL] = False
+    value = str(st.session_state.get("liability_ratio_select") or opts[0])
+    p1, p2 = _LIABILITY_RATIO_LOOKUP.get(value, (100, 0))
+    st.session_state["p1_ratio"] = int(p1)
+    st.session_state["p2_ratio"] = int(p2)
+
+
+def restore_liability_ratio_automatic() -> None:
+    """استعادة تلقائية صريحة لنسبة المسؤولية (زر استعادة / حادث جديد)."""
+    st.session_state[LIABILITY_RATIO_IS_MANUAL] = False
+    st.session_state[LIABILITY_RATIO_RESTORE_FLAG] = True
+    default = list(_LIABILITY_RATIO_LOOKUP.keys())[0]
+    _persist_liability_ratio_selection(default, mark_manual=False)
+
+
 def resolve_liability_ratios_from_session(*, update_widget_state: bool = True):
     """قراءة نسب المسؤولية وصفات الأطراف من session مع fallback للظل.
 
     عند update_widget_state=False لا تُكتب مفاتيح ودجات (مثل liability_ratio_select)
     لأن الاستدعاء قد يأتي من بناء A4 بعد رسم الحقول.
     """
-    selected = str(get_form_value("liability_ratio_select") or "100% الطرف الأول | 0% الطرف الثاني")
+    selected = str(
+        st.session_state.get(SAVED_LIABILITY_RATIO_SELECT)
+        or get_form_value("liability_ratio_select")
+        or "100% الطرف الأول | 0% الطرف الثاني"
+    )
     # نسب الفقرة (60/2) فقط: 100 و75 و50 و25 و0 دون قيم وسيطة
     if selected not in _LIABILITY_RATIO_LOOKUP:
         selected = "100% الطرف الأول | 0% الطرف الثاني"
-        if update_widget_state:
+        if update_widget_state and not st.session_state.get(LIABILITY_RATIO_IS_MANUAL):
             st.session_state.liability_ratio_select = selected
+            st.session_state[SAVED_LIABILITY_RATIO_SELECT] = selected
+    elif update_widget_state:
+        # لا تُعدّل اختيار المستخدم اليدوي؛ فقط زامن المحفوظ
+        st.session_state[SAVED_LIABILITY_RATIO_SELECT] = selected
     p1_ratio, p2_ratio = _LIABILITY_RATIO_LOOKUP.get(selected, (100, 0))
     p1_title = str(
         get_form_value("p1_title_input")
@@ -9240,6 +9385,31 @@ def _traffic_article_sort_key(article: dict):
     return (nums[0], str(article.get("id") or ""))
 
 TRAFFIC_LAW_ARTICLES = sorted(TRAFFIC_LAW_ARTICLES, key=_traffic_article_sort_key)
+
+def _enrich_traffic_articles_violation_meta(articles: list) -> None:
+    """استخرج رقم الفقرة/الجدول من التسمية وأضفهما للحقلين violationParagraph/violationTable."""
+    for art in articles:
+        if not isinstance(art, dict):
+            continue
+        label = str(art.get("label") or "")
+        if not art.get("violationParagraph") or not art.get("violationTable"):
+            m = re.search(
+                r"الفقرة\s*\(?\s*(\d+)\s*\)?\s*من\s*جدول(?:\s+المخالفات)?(?:\s+رقم)?\s*\(?\s*(\d+)\s*\)?",
+                label,
+            )
+            if m:
+                art.setdefault("violationParagraph", m.group(1))
+                art.setdefault("violationTable", m.group(2))
+            else:
+                m2 = re.search(r"جدول(?:\s+المخالفات)?(?:\s+رقم)?\s*\(?\s*(\d+)\s*\)?", label)
+                if m2:
+                    art.setdefault("violationTable", m2.group(1))
+        # تصحيح معلوم: عدم الالتزام بحدود المسارات = جدول 3 فقرة 7
+        if art.get("id") == "art_50_lanes" or "عدم الالتزام بحدود المسارات" in label:
+            art["violationParagraph"] = "7"
+            art["violationTable"] = "3"
+
+_enrich_traffic_articles_violation_meta(TRAFFIC_LAW_ARTICLES)
 TRAFFIC_LAW_BY_ID = {article["id"]: article for article in TRAFFIC_LAW_ARTICLES}
 
 # ترحيل مفاتيح الجلسة القديمة → المعرّفات الجديدة (تفادي KeyError)
@@ -9684,37 +9854,36 @@ def _companion_count_for_party(party_index: int, parties=None) -> int:
     return max(0, n)
 
 def _describe_party_vehicle_intro(party_index: int, *, counterpart: bool = False) -> str:
+    """وصف ميداني للمركبة/السائق دون لوحات أو سنوات صنع — الترقيم حسب ترتيب السائقين."""
     parties = list(st.session_state.get("parties") or [])
-    raw_at_idx = parties[party_index - 1] if 0 <= party_index - 1 < len(parties) and isinstance(parties[party_index - 1], dict) else {}
-    if counterpart and (_is_pedestrian_party(raw_at_idx) or "مشاة" in str(raw_at_idx.get("المشاركة") or "") or "عابر" in str(raw_at_idx.get("المشاركة") or "")):
-        pname = str(raw_at_idx.get("الاسم") or "").strip()
-        who = f"عابر الطريق (المشاة) / {pname}" if pname else "عابر الطريق (المشاة)"
-        return "وفي المقابل يتواجد " + who
+    drivers = [p for p in parties if isinstance(p, dict) and not _is_non_driver_role(p.get("المشاركة"))]
+    # party_index هنا = رقم المركبة/السائق (1،2،…) وليس فهرس صف في parties
     party = _driver_party_for_slot(party_index, parties)
-    role = str(party.get("المشاركة") or "")
-    name = str(party.get("الاسم") or "").strip()
+    if not party and 0 <= party_index - 1 < len(parties) and isinstance(parties[party_index - 1], dict):
+        party = parties[party_index - 1]
+    role = str((party or {}).get("المشاركة") or "")
+    name = str((party or {}).get("الاسم") or "").strip()
     if _is_pedestrian_party(party) or "مشاة" in role or "عابر" in role:
         who = f"عابر الطريق (المشاة) / {name}" if name else "عابر الطريق (المشاة)"
         return (("وفي المقابل يتواجد " if counterpart else "يتواجد ") + who)
     veh = _vehicle_for_party_index(party_index, parties)
     vtype = str(veh.get("نوع المركبة") or "").strip() or "مركبة"
-    plate = str(veh.get("رقم اللوحة") or "").strip()
-    plate_bit = f" - لوحة {plate}" if plate else ""
     ord_ar = _narrative_ordinal_ar(party_index)
     lead = "وفي المقابل / المسار الآخر تسير" if counterpart else "أثناء سير"
     driver = f"بقيادة / {name}" if name else "بقيادة قائدها"
-    clause = f"{lead} المركبة {ord_ar} ({vtype}{plate_bit}) {driver}"
+    clause = f"{lead} المركبة {ord_ar} ({vtype}) {driver}"
     comps = []
+    plabel = _canonical_party_label((party or {}).get("الطرف")) or str((party or {}).get("الطرف") or "").strip()
     for p in parties:
         if not isinstance(p, dict) or p is party:
             continue
         r = str(p.get("المشاركة") or "")
         if "راكب" in r or "مرافق" in r:
-            if str(p.get("الطرف") or "").strip() == str(party.get("الطرف") or "").strip():
+            if (_canonical_party_label(p.get("الطرف")) or str(p.get("الطرف") or "").strip()) == plabel:
                 cn = str(p.get("الاسم") or "").strip()
                 comps.append(cn or "مرافق")
     if comps:
-        clause += f"، وبصحبته ({len(comps)}) من المرافقين"
+        clause += f"، وبصحبته ({len(comps)}) من المرافقين في المركبة {ord_ar}"
     return clause
 
 def _article_action_phrase(article: dict) -> str:
@@ -9815,10 +9984,39 @@ def _causes_clause_for_party(party_index: int, articles: list) -> str:
         tail = " مما أدى إلى وقوع الحادث"
     return f"وبسبب {joined}{tail}"
 
+def _narrative_quick_options_from_session() -> dict:
+    """خيارات سريعة فوق كيفية الوقوع + أي بيانات متاحة من الكروكي."""
+    direction = str(
+        st.session_state.get("narrative_travel_direction")
+        or st.session_state.get("sketch_travel_direction")
+        or st.session_state.get("p1_travel_direction")
+        or ""
+    ).strip()
+    maneuver = str(
+        st.session_state.get("narrative_maneuver_type")
+        or st.session_state.get("sketch_maneuver_type")
+        or st.session_state.get("p1_acc_cause")
+        or ""
+    ).strip()
+    impact = str(
+        st.session_state.get("narrative_impact_point")
+        or st.session_state.get("sketch_impact_point")
+        or ""
+    ).strip()
+    lane1 = str(st.session_state.get("narrative_lane_p1") or st.session_state.get("sketch_lane_p1") or "").strip()
+    lane2 = str(st.session_state.get("narrative_lane_p2") or st.session_state.get("sketch_lane_p2") or "").strip()
+    return {
+        "direction": direction,
+        "maneuver": maneuver,
+        "impact": impact,
+        "lane1": lane1,
+        "lane2": lane2,
+    }
+
+
 def generate_full_accident_narrative(selected_article_ids=None, **_kwargs) -> str:
-    """سرد مروري رسمي متكامل (4–6 أسطر) من بيانات الجلسة والمواد المختارة."""
+    """سرد مروري فني يركّز على آلية الوقوع ميدانياً دون بيانات مكررة من جداول التقرير."""
     selected_ids = list(selected_article_ids if selected_article_ids is not None else (st.session_state.get("selected_articles") or []))
-    # aliases
     aliases = globals().get("_TRAFFIC_ARTICLE_ID_ALIASES") or {}
     norm_ids = []
     for aid in selected_ids:
@@ -9828,12 +10026,8 @@ def generate_full_accident_narrative(selected_article_ids=None, **_kwargs) -> st
     selected_articles = [TRAFFIC_LAW_BY_ID[aid] for aid in norm_ids]
 
     parties = [p for p in (st.session_state.get("parties") or []) if isinstance(p, dict)]
-    try:
-        _lr = resolve_liability_ratios_from_session(update_widget_state=False)
-        p1_ratio, p2_ratio = int(_lr[1] or 0), int(_lr[4] or 0)
-    except Exception:
-        selected = str(get_form_value("liability_ratio_select") or "")
-        p1_ratio, p2_ratio = _LIABILITY_RATIO_LOOKUP.get(selected, (100, 0))
+    drivers = [p for p in parties if not _is_non_driver_role(p.get("المشاركة"))]
+    quick = _narrative_quick_options_from_session()
 
     location = str(
         st.session_state.get("sketch_road_name")
@@ -9841,119 +10035,74 @@ def generate_full_accident_narrative(selected_article_ids=None, **_kwargs) -> st
         or st.session_state.get("p1_acc_location")
         or ""
     ).strip()
-    weather = str(
-        st.session_state.get("p1_acc_weather_choice")
-        or st.session_state.get("p1_acc_weather")
-        or ""
-    ).strip()
 
     paragraphs = []
 
-    # 1) مقدمة السير والزمان/المكان
-    intro_bits = []
-    if location:
-        intro_bits.append(f"على طريق / موقع ({location})")
-    if weather:
-        intro_bits.append(f"وحالة الطقس ({weather})")
-    place = " ".join(intro_bits)
+    # أ) الطريق واتجاه السير ومسار كل مركبة قبل الحادث
+    place = f"على طريق / موقع ({location})" if location else "في موقع الحادث"
+    dir_bit = f"، باتجاه السير ({quick['direction']})" if quick.get("direction") else ""
     p1_intro = _describe_party_vehicle_intro(1, counterpart=False)
-    if place:
-        line1 = f"{place}، {p1_intro}"
-    else:
-        line1 = p1_intro or ""
-    # الطرف الثاني / مشاة / أجسام
+    if quick.get("lane1"):
+        p1_intro += f" في المسار ({quick['lane1']})"
+    line1 = f"{place}{dir_bit}، {p1_intro}" if p1_intro else f"{place}{dir_bit}"
+
     acc_type = str(st.session_state.get("p1_acc_type_choice") or st.session_state.get("p1_acc_type") or "").strip()
     line1_extra = ""
-    if acc_type == "دهس مشاة" or any(_is_pedestrian_party(p) for p in parties[1:2]):
-        # ابحث عن مشاة
-        ped = None
+    if acc_type == "دهس مشاة" or any(_is_pedestrian_party(p) for p in parties):
         ped_idx = None
         for i, p in enumerate(parties, start=1):
             if _is_pedestrian_party(p):
-                ped, ped_idx = p, i
+                ped_idx = i
                 break
         if ped_idx:
-            line1_extra = "، " + _describe_party_vehicle_intro(ped_idx, counterpart=True)
+            # للمشاة استخدم وصف مباشر دون خلط بترقيم السائقين
+            pname = str(parties[ped_idx - 1].get("الاسم") or "").strip()
+            who = f"عابر الطريق (المشاة) / {pname}" if pname else "عابر الطريق (المشاة)"
+            line1_extra = f"، وفي المقابل يتواجد {who}"
         else:
             line1_extra = "، وفي المقابل يتواجد عابر الطريق (المشاة)"
     elif acc_type == "اصطدام بجسم ثابت":
         line1_extra = "، وفي المقابل يوجد جسم ثابت في حرم الطريق"
     elif any(x in acc_type for x in ("حيوان",)) or st.session_state.get(SAVED_HAS_ANIMALS):
         line1_extra = "، وفي المقابل يتواجد حيوان سائب في حرم الطريق"
-    elif len(parties) >= 2 or acc_type in ("تصادم مركبتين", "تصادم متعدد"):
-        if len(parties) >= 2:
-            line1_extra = "، " + _describe_party_vehicle_intro(2, counterpart=True)
-        elif acc_type in ("تصادم مركبتين", "تصادم متعدد"):
-            line1_extra = "، وفي المقابل / المسار الآخر تسير المركبة الثانية"
+    elif len(drivers) >= 2 or acc_type in ("تصادم مركبتين", "تصادم متعدد"):
+        p2_intro = _describe_party_vehicle_intro(2, counterpart=True)
+        if quick.get("lane2"):
+            p2_intro += f" في المسار ({quick['lane2']})"
+        line1_extra = "، " + p2_intro
     paragraphs.append(_strip_doubt_or(line1 + line1_extra + "."))
 
-    # 2) الأسباب الميكانيكية/المرورية
-    at_fault = []
-    if int(p1_ratio or 0) > 0:
-        at_fault.append(1)
-    if int(p2_ratio or 0) > 0:
-        at_fault.append(2)
-    if not at_fault:
-        at_fault = [1]
-
+    # ب) الحركة/المناورة المسببة ونوع وموضع الالتقاء
     cause_parts = []
-    if selected_articles:
-        if len(at_fault) == 1:
-            clause = _causes_clause_for_party(at_fault[0], selected_articles)
-            if clause:
-                # خصص العبارة لقائد المركبة
-                ord_ar = _narrative_ordinal_ar(at_fault[0])
-                clause = clause.replace("وبسبب ", f"وبسبب عدم التزام قائد المركبة {ord_ar} بما يوجب السلامة، وتحديداً ", 1)
-                # إن كانت الصياغة ثقيلة بسّطها
-                actions = [_article_action_phrase(a) for a in selected_articles]
-                actions = [a for a in actions if a]
-                if actions:
-                    if len(actions) == 1:
-                        joined = actions[0]
-                    else:
-                        joined = "، و".join(actions[:-1]) + f"، و{actions[-1]}" if len(actions) > 1 else actions[0]
-                    risk_tail = (
-                        " وتعريض المشاة للخطر"
-                        if _accident_involves_pedestrians()
-                        else " وانحرافها عن مسارها الآمن"
-                    )
-                    clause = (
-                        f"وبسبب عدم التزام قائد المركبة {ord_ar} بواجبات القيادة الآمنة، "
-                        f"و{joined}، مما أدى إلى فقدانه السيطرة على مسار مركبته{risk_tail}"
-                    )
-                cause_parts.append(clause)
-        else:
-            # مسؤولية مشتركة: اعرض الأفعال مع نسب الطرفين
-            actions = [_article_action_phrase(a) for a in selected_articles]
-            actions = [a for a in actions if a]
-            joined = "، و".join(actions) if actions else "مخالفته لقواعد السير والسلامة"
-            primary = 1 if int(p1_ratio or 0) >= int(p2_ratio or 0) else 2
-            secondary = 2 if primary == 1 else 1
-            pr = p1_ratio if primary == 1 else p2_ratio
-            sr = p2_ratio if primary == 1 else p1_ratio
-            cause_parts.append(
-                f"وبسبب مخالفة قائد المركبة {_narrative_ordinal_ar(primary)} (بنسبة {int(pr)}%) المتمثلة في {joined}، "
-                f"ومساهمة قائد المركبة {_narrative_ordinal_ar(secondary)} بنسبة ({int(sr)}%) في وقوع الحادث وفق توزيع المسؤولية"
-            )
-    elif str(st.session_state.get("p1_acc_cause") or "").strip():
+    maneuver = quick.get("maneuver") or ""
+    actions = [_article_action_phrase(a) for a in selected_articles]
+    actions = [a for a in actions if a]
+    if maneuver and actions:
+        joined = "، و".join(actions) if len(actions) > 1 else actions[0]
         cause_parts.append(
-            f"وبسبب {str(st.session_state.get('p1_acc_cause')).strip()}"
+            f"وبسبب المناورة ({maneuver}) وما صاحبها من {joined}"
         )
+    elif maneuver:
+        cause_parts.append(f"وبسبب المناورة ({maneuver})")
+    elif actions:
+        if len(actions) == 1:
+            joined = actions[0]
+        else:
+            joined = "، و".join(actions[:-1]) + f"، و{actions[-1]}"
+        cause_parts.append(
+            f"وبسبب عدم التزام قائد المركبة {_narrative_ordinal_ar(1)} بواجبات القيادة الآمنة، و{joined}"
+        )
+    elif str(st.session_state.get("p1_acc_cause") or "").strip():
+        cause_parts.append(f"وبسبب {str(st.session_state.get('p1_acc_cause')).strip()}")
     if cause_parts:
         paragraphs.append(_strip_doubt_or(cause_parts[0].rstrip(".") + "."))
 
-    # 3) لحظة التصادم
     collision = _collision_phrase()
-    victim_bits = []
-    try:
-        results_preview = _results_summary_phrase()
-        if "وفاة" in results_preview or "إصاب" in results_preview:
-            victim_bits.append("نال الأطراف المتضررة ما هو موضح في النتائج")
-    except Exception:
-        pass
-    collide_line = f"وقد نتج عن ذلك {collision}"
+    impact = quick.get("impact") or ""
     if acc_type == "دهس مشاة":
-        collide_line = f"وقد نتج عن ذلك دهس عابر الطريق (المشاة)"
+        collide_line = "وقد نتج عن ذلك دهس عابر الطريق (المشاة)"
+    elif impact:
+        collide_line = f"وقد نتج عن ذلك {impact}"
     elif "خلفي" in collision:
         collide_line = "وقد نتج عن ذلك اصطدام من الخلف بالمركبة الأمامية"
     elif "جانبي" in collision or "يوتيرن" in collision:
@@ -9964,39 +10113,32 @@ def generate_full_accident_narrative(selected_article_ids=None, **_kwargs) -> st
         collide_line = "وقد نتج عن ذلك انقلاب المركبة عن مسارها"
     elif "جسم" in collision:
         collide_line = "وقد نتج عن ذلك اصطدام بجسم ثابت في موقع الحادث"
-    elif "حيوان" in collision or "سائب" in (paragraphs[0] if paragraphs else ""):
+    elif "حيوان" in collision:
         collide_line = "وقد نتج عن ذلك اصطدام بحيوان سائب في حرم الطريق"
-    # 3–4) التصادم والاستقرار في فقرة واحدة مترابطة
-    summary = _results_summary_phrase()
-    collide_and_settle = (
-        f"{collide_line}، واستقرت المركبات بوضعها النهائي الموضح في الرسم الكروكي المرفق، "
-        f"وقد نجم عن الحادث {summary} وفق الموضح تفصيلاً في بند نتائج الحادث."
-    )
-    paragraphs.append(_strip_doubt_or(collide_and_settle))
+    else:
+        collide_line = f"وقد نتج عن ذلك {collision}" if collision else "وقد نتج عن ذلك التصادم بين أطراف الحادث"
+    paragraphs.append(_strip_doubt_or(collide_line.rstrip(".") + "."))
 
-    # اضبط الطول: ادمج إلى 4–6 أسطر منطقية
-    # كل عنصر في paragraphs سطر؛ إن قلّت عن 4 أضف سياقاً مختصراً
-    while len(paragraphs) < 4:
-        if weather and not any(weather in p for p in paragraphs):
-            paragraphs.insert(1, f"وكانت ظروف الطريق والرؤية متأثرة بحالة الطقس ({weather}).")
-        else:
-            paragraphs.insert(
-                min(1, len(paragraphs)),
-                "وذلك وفق ما ثبت من المعاينة الفنية لموقع الحادث وأقوال الأطراف ومحتويات الرسم الكروكي.",
-            )
-        if len(paragraphs) >= 4:
-            break
-    if len(paragraphs) > 6:
-        paragraphs = paragraphs[:6]
+    # ج) حركة ما بعد التصادم وموضع الاستقرار النهائي كما في الكروكي
+    settle = (
+        "وبعد التصادم استمرت حركة المركبات وفق زخم الارتطام ثم استقرت في مواضعها النهائية "
+        "الموضحة في الرسم الكروكي المرفق."
+    )
+    paragraphs.append(_strip_doubt_or(settle))
 
     narrative = "\n".join(p.strip() for p in paragraphs if p and p.strip())
     narrative = _scrub_regulation_phrasing(_strip_doubt_or(narrative)).strip()
+    # احذف أي بقايا نسب مئوية أو طقس أو لوحات إن تسربت
+    narrative = re.sub(r"\(?\s*\d{1,3}\s*%\s*\)?", "", narrative)
+    narrative = re.sub(r"وحالة الطقس\s*\([^)]*\)", "", narrative)
+    narrative = re.sub(r"لوحة\s+[^\s،.]+", "", narrative)
+    narrative = re.sub(r"سنة\s*الصنع\s*[^\s،.]*", "", narrative)
+    narrative = re.sub(r"\s{2,}", " ", narrative)
+    narrative = re.sub(r"\s+([،.])", r"\1", narrative)
     if not _accident_involves_pedestrians():
-        narrative = re.sub(r"لتفادي\s+تعريض\s+المشاة\s+للخطر", "", narrative)
         narrative = re.sub(r"و?تعريض\s+المشاة\s+للخطر", "", narrative)
-        narrative = re.sub(r"\s{2,}", " ", narrative)
-        narrative = re.sub(r"\s+([،.])", r"\1", narrative)
     return narrative.strip()
+
 
 def apply_full_accident_narrative(*, force: bool = False, selected_article_ids=None) -> str:
     """اكتب السرد الكامل في حقل كيفية وقوع الحادث (مع تجاوز القفل اليدوي عند force)."""
@@ -10015,11 +10157,10 @@ def apply_full_accident_narrative(*, force: bool = False, selected_article_ids=N
     return text
 
 def generate_accident_report_fields(selected_article_ids):
-    """توليد كيفية الوقوع الكاملة والرأي من المواد — نتائج الحادث من الأطراف/المركبات."""
-    selected_ids = set(selected_article_ids or [])
-    selected_articles = [article for article in TRAFFIC_LAW_ARTICLES if article["id"] in selected_ids]
+    """توليد كيفية الوقوع الكاملة والنصوص الحرفية للإدانة — نتائج الحادث من الأطراف/المركبات."""
+    selected_ids = list(selected_article_ids or [])
+    selected_articles = [article for article in TRAFFIC_LAW_ARTICLES if article["id"] in set(selected_ids)]
     if not selected_articles:
-        # حتى بلا مواد: ابنِ سرداً من بيانات الحادث إن توفرت
         full = generate_full_accident_narrative([])
         return {
             "resultsText": "",
@@ -10029,8 +10170,8 @@ def generate_accident_report_fields(selected_article_ids):
         }
     has_criminal_suspicion = any(article["isQuasiCriminal"] for article in selected_articles)
     technical_draft_text = generate_full_accident_narrative(list(selected_ids))
-    opinion_lines = "\n".join(f"• {article['legalOpinion']}" for article in selected_articles)
-    legal_opinion_text = opinion_lines
+    # نص حرفي للمواد المختارة فقط — بلا عبارات إنشائية عامة أو مواد افتراضية
+    legal_opinion_text = "\n".join(_literal_conviction_texts(selected_ids))
     return {
         "resultsText": "",
         "technicalDraftText": technical_draft_text,
@@ -10038,281 +10179,6 @@ def generate_accident_report_fields(selected_article_ids):
         "hasCriminalSuspicion": has_criminal_suspicion,
     }
 
-if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
-    # قبل رسم أدوات التبويب 3: أعد حقن المفاتيح الغائبة من الظل
-    try:
-        reinject_permanent_form_data()
-    except Exception:
-        pass
-    _ensure_tab3_locked_text_defaults()
-    st.subheader("📚 محرك المواد النظامية وفروعها")
-    if st.session_state.get("acc_how_override"):
-        override_text = st.session_state.pop("acc_how_override")
-        if not _tab3_text_is_manual("technical_description"):
-            kept_override = _extract_marked_block(_read_tab3_saved_text("technical_description"))
-            _write_tab3_saved_text(
-                "technical_description",
-                _upsert_marked_block(override_text, kept_override),
-                mark_manual=False,
-            )
-            _bump_tab3_text_rev("technical_description")
-    valid_article_ids = [article["id"] for article in TRAFFIC_LAW_ARTICLES]
-    stored_articles = st.session_state.get("selected_articles")
-    if not isinstance(stored_articles, list):
-        stored_articles = list(get_form_value("selected_articles") or [])
-    # ترحيل مفاتيح الجلسة القديمة عبر aliases لتفادي KeyError
-    migrated_articles = []
-    for article_id in stored_articles:
-        article_id = _TRAFFIC_ARTICLE_ID_ALIASES.get(article_id, article_id)
-        if article_id in TRAFFIC_LAW_BY_ID and article_id not in migrated_articles:
-            migrated_articles.append(article_id)
-    st.session_state.selected_articles = migrated_articles
-    selected_law_ids = st.multiselect(
-        "اختر المواد النظامية وفروعها المطبقة على الحادث:",
-        options=valid_article_ids,
-        format_func=lambda article_id: TRAFFIC_LAW_BY_ID[article_id]["label"],
-        key="selected_articles"
-    )
-    # القائمة هي المصدر الحصري: عند الحذف من القائمة تختفي فوراً من أسباب الإدانة المخزّنة والتقرير
-    sync_liability_reasons_to_selected_articles(selected_law_ids)
-    render_legal_articles_inserter(
-        [TRAFFIC_LAW_BY_ID[article_id]["code"] for article_id in selected_law_ids if article_id in TRAFFIC_LAW_BY_ID],
-        p1_reasons_key="p1_reasons",
-        p2_reasons_key="p2_reasons",
-    )
-    # نفّذ توليداً معلّقاً من أزرار الإدراج إن تعذّر الاستدعاء المباشر
-    if st.session_state.pop("_pending_full_narrative_force", None):
-        apply_full_accident_narrative(force=True, selected_article_ids=selected_law_ids)
-    generated_fields = generate_accident_report_fields(selected_law_ids)
-    # لا تعِد توليد كيفية الوقوع/الرأي إلا عند تغير بصمة المواد/القرائن/النسب
-    st.session_state.law_selection_sig = tuple(selected_law_ids)
-    content_fp = compute_tab3_content_fingerprint()
-    previous_fp = st.session_state.get("tab3_content_fingerprint")
-    texts_already = (
-        not _is_blank_form_value(_read_tab3_saved_text("technical_description"))
-        or not _is_blank_form_value(_read_tab3_saved_text("p1_reasons"))
-    )
-    should_regen = False
-    force_how = False
-    if previous_fp is None:
-        # أول مرة: لا تستبدل نصوصاً موجودة؛ ولّد فقط إن كانت فارغة ومواد مختارة
-        should_regen = bool(selected_law_ids) and not texts_already
-    elif previous_fp != content_fp:
-        should_regen = True
-        # تغيير المواد أو نسب المسؤولية → تحديث فوري يزيل الجملة القديمة العالقة
-        try:
-            prev_articles, _prev_ev, prev_ratios = previous_fp
-            cur_articles, _cur_ev, cur_ratios = content_fp
-            force_how = (prev_articles != cur_articles) or (prev_ratios != cur_ratios)
-        except Exception:
-            force_how = True
-    if should_regen:
-        if force_how:
-            apply_full_accident_narrative(force=True, selected_article_ids=selected_law_ids)
-        else:
-            _set_tab3_generated_text("technical_description", generated_fields["technicalDraftText"])
-        _set_tab3_generated_text("p1_reasons", generated_fields["legalOpinionText"])
-    st.session_state.tab3_content_fingerprint = content_fp
-    if generated_fields["hasCriminalSuspicion"]:
-        st.warning("تشمل المواد المختارة شقاً جنائياً أو شبه جنائي، وتُحال إلى الشرطة أو النيابة.")
-    render_video_evidence_engine()
-    # بعد محرك القرائن: حدّث البصمة دون إعادة توليد إن تغيّرت القرائن فقط عبر المحرك نفسه
-    content_fp = compute_tab3_content_fingerprint()
-    st.session_state.tab3_content_fingerprint = content_fp
-
-    # بنود إضافية في نتائج الحادث — saved_* مصدر الحقيقة؛ on_change يرقّع النص حتى مع is_manual
-    _ensure_results_extras_defaults()
-    st.markdown("#### بنود إضافية في نتائج الحادث")
-    _ex1, _ex2 = st.columns(2)
-    with _ex1:
-        st.checkbox(
-            "نفوق حيوانات/مواشي أو حيوان أليف",
-            key="results_animal_loss_enabled",
-            on_change=_on_results_extras_change,
-        )
-        if st.session_state.get("results_animal_loss_enabled") or st.session_state.get(SAVED_HAS_ANIMALS):
-            st.text_input(
-                "وصف النفوق (يُدرج بنداً في النتائج):",
-                key="results_animal_loss_text",
-                placeholder="مثلاً: نفوق رأسي أغنام في موقع الحادث",
-                on_change=_on_results_extras_change,
-            )
-    with _ex2:
-        st.checkbox(
-            "تلفيات ممتلكات عامة أو خاصة",
-            key="results_property_damage_enabled",
-            on_change=_on_results_extras_change,
-        )
-        if st.session_state.get("results_property_damage_enabled") or st.session_state.get(SAVED_HAS_PROP):
-            st.text_input(
-                "وصف التلفيات (يُدرج بنداً في النتائج):",
-                key="results_property_damage_text",
-                placeholder="مثلاً: تلفيات عمود إنارة / سياج",
-                on_change=_on_results_extras_change,
-            )
-    # مزامنة الودجات → saved_* ثم ترقيع النص (إن لم يُستدعَ on_change بعد)
-    _sync_results_extras_widgets_to_saved()
-    patch_saved_results_extras(bump_rev=True)
-
-    # نتائج الحادث من الأطراف/المركبات — لا تُكتب فوق النص إن is_manual
-    # (بنود النفوق/التلفيات تُرقَّع أعلاه حتى مع is_manual)
-    results_fp = compute_results_data_fingerprint()
-    previous_results_fp = st.session_state.get("results_data_fingerprint")
-    should_regen_results = previous_results_fp is None or previous_results_fp != results_fp
-    if should_regen_results and not _tab3_text_is_manual("accident_results"):
-        generated_results = _strip_results_lead_in(build_accident_results_text())
-        _set_tab3_generated_text("accident_results", generated_results)
-        # ثبّت أجسام البنود الإضافية بعد التوليد الكامل
-        if st.session_state.get(SAVED_HAS_ANIMALS):
-            st.session_state[_LAST_ANIMAL_RESULT_BODY] = (
-                _normalize_result_item_body(st.session_state.get(SAVED_ANIMALS_DESC) or "")
-                or RESULTS_ANIMAL_DEFAULT
-            )
-        if st.session_state.get(SAVED_HAS_PROP):
-            st.session_state[_LAST_PROP_RESULT_BODY] = (
-                _normalize_result_item_body(st.session_state.get(SAVED_PROP_DESC) or "")
-                or RESULTS_PROP_DEFAULT
-            )
-    elif not _tab3_text_is_manual("accident_results"):
-        _cleaned_results = _strip_results_lead_in(_read_tab3_saved_text("accident_results"))
-        if _cleaned_results != _read_tab3_saved_text("accident_results"):
-            _write_tab3_saved_text("accident_results", _cleaned_results, mark_manual=False)
-    st.session_state.results_data_fingerprint = results_fp
-
-    acc_results = render_tab3_locked_text_area(
-        "accident_results",
-        "نتائج الحادث (معاينة/تعديل يدوي قبل الطباعة)",
-        height=110,
-    )
-    acc_how = render_tab3_locked_text_area(
-        "technical_description",
-        "كيفية وقوع الحادث (الصياغة الفنية الدقيقة)",
-        height=140,
-    )
-    if "p1_title_input" not in st.session_state:
-        st.session_state.p1_title_input = DEFAULT_REPORT_STATE["p1_title_input"]
-    if "p2_custom_title" not in st.session_state:
-        st.session_state.p2_custom_title = DEFAULT_REPORT_STATE["p2_custom_title"]
-    if "p1_reasons" not in st.session_state and _is_blank_form_value(_read_tab3_saved_text("p1_reasons")):
-        _write_tab3_saved_text("p1_reasons", DEFAULT_REPORT_STATE["p1_reasons"], mark_manual=False)
-    if "p2_reasons" not in st.session_state and _is_blank_form_value(_read_tab3_saved_text("p2_reasons")):
-        _write_tab3_saved_text("p2_reasons", DEFAULT_REPORT_STATE["p2_reasons"], mark_manual=False)
-    if not isinstance(st.session_state.get("custom_p1_ratio"), int):
-        try:
-            st.session_state.custom_p1_ratio = int(st.session_state.get("custom_p1_ratio") or 75)
-        except (TypeError, ValueError):
-            st.session_state.custom_p1_ratio = 75
-    _role_titles = refresh_party_role_titles(force=False)
-    st.markdown("### ⚖️ الرأي وتوزيع نسب المسؤولية")
-    _liability_party_rows = _party_rows_for_liability(st.session_state.get("parties") or [])
-    _license_violation_parties = _unqualified_driver_parties(st.session_state.get("parties") or [])
-    # استبعاد الراكب/المشاة من قوائم توزيع المسؤولية ومخالفات رخصة القيادة
-    if _liability_party_rows:
-        _liab_labels = []
-        for _idx, p in enumerate(_liability_party_rows, start=1):
-            _role_title = (
-                st.session_state.get(f"party_role_title_{_idx}")
-                or build_driver_party_title(_idx)
-                or (p.get("الطرف") or "طرف")
-            )
-            _liab_labels.append(
-                f"{_role_title} — {(p.get('الاسم') or 'بدون اسم')} | {(p.get('التأهيل') or '')}"
-            )
-        st.caption("أطراف توزيع المسؤولية (السائقون فقط — الراكب/المشاة مستبعدون): " + " · ".join(_liab_labels))
-    if _license_violation_parties:
-        _lic_labels = [
-            f"{(p.get('الطرف') or 'طرف')} — {(p.get('الاسم') or 'سائق')}"
-            for p in _license_violation_parties
-        ]
-        st.info("مخالفات رخصة القيادة المحتملة (سائق غير مؤهل فقط): " + " · ".join(_lic_labels))
-        # لا تُقترح مادة الرخصة على راكب/مشاة
-        _sel = st.session_state.get("selected_articles") or []
-        if "art_32" not in _sel:
-            st.caption("يمكن إدراج المادة (32) يدوياً للسائق غير المؤهل عند الحاجة.")
-        if "art_32" in _sel and "art_77" not in _sel:
-            st.caption("إن سمح المالك لغير المرخص بالقيادة، أدرج المادة (77) لتضامن المالك في المسؤولية المادية.")
-    ratio_options = list(_LIABILITY_RATIO_LOOKUP.keys())
-    if st.session_state.get("liability_ratio_select") not in ratio_options:
-        st.session_state.liability_ratio_select = ratio_options[0]
-    selected_ratio = st.selectbox(
-        "توزيع نسبة الخطأ والمسؤولية (وفق الفقرة 60/2):",
-        options=ratio_options,
-        key="liability_ratio_select", format_func=_fmt_ratio_rtl
-    )
-    p1_ratio, p2_ratio = _LIABILITY_RATIO_LOOKUP[selected_ratio]
-    p1_ratio = int(p1_ratio)
-    p2_ratio = int(p2_ratio)
-    st.session_state["p1_ratio"] = p1_ratio
-    st.session_state["p2_ratio"] = p2_ratio
-    _p2_driver_title = (
-        (_role_titles or {}).get(2)
-        or st.session_state.get("party_role_title_2")
-        or build_driver_party_title(2)
-    )
-    c_t1, c_t2 = st.columns(2)
-    with c_t1:
-        p1_title = st.text_input(
-            "صفة الطرف الأول في التقرير:",
-            key="p1_title_input"
-        )
-    with c_t2:
-        p2_role_options = [
-            _p2_driver_title,
-            "عابر الطريق (المشاة)",
-            "قائد الدراجة النارية / الهوائية",
-            "تحديد صفة مخصصة",
-        ]
-        # ترحيل القيمة القديمة لصفة الطرف الثاني إلى الصيغة الجديدة باسم السائق
-        _cur_p2 = str(st.session_state.get("p2_role_select") or "")
-        if _cur_p2 not in p2_role_options:
-            if _is_auto_managed_party_title(_cur_p2, 2) or _cur_p2.startswith("قائد المركبة الثانية"):
-                st.session_state.p2_role_select = _p2_driver_title
-            else:
-                st.session_state.p2_role_select = p2_role_options[0]
-        p2_role_type = st.selectbox(
-            "نوع وصفة الطرف الثاني:",
-            options=p2_role_options,
-            key="p2_role_select"
-        )
-        if p2_role_type == "تحديد صفة مخصصة":
-            p2_title = st.text_input(
-                "اكتب صفة الطرف الثاني:",
-                key="p2_custom_title"
-            )
-        else:
-            p2_title = p2_role_type
-        st.session_state["p2_title"] = p2_title
-    if p1_ratio > 0:
-        p1_reasons = render_tab3_locked_text_area(
-            "p1_reasons",
-            f"المواد النظامية وأسباب إدانة {p1_title} ({p1_ratio}%) — (كل سبب في سطر جديد):",
-            height=110,
-        )
-    else:
-        p1_reasons = _read_tab3_saved_text("p1_reasons")
-    if p2_ratio > 0:
-        p2_reasons = render_tab3_locked_text_area(
-            "p2_reasons",
-            f"المواد النظامية وأسباب إدانة {p2_title} ({p2_ratio}%) — (كل سبب في سطر جديد):",
-            height=110,
-        )
-    else:
-        p2_reasons = _read_tab3_saved_text("p2_reasons")
-    liability_html = _refresh_saved_opinion_text(
-        build_liability_section_html(
-            p1_title=p1_title,
-            p1_ratio=p1_ratio,
-            p1_reasons=p1_reasons,
-            p2_title=p2_title,
-            p2_ratio=p2_ratio,
-            p2_reasons=p2_reasons,
-        )
-    )
-    st.session_state.tab3_content_fingerprint = compute_tab3_content_fingerprint()
-    try:
-        sync_permanent_form_data(reason="tab3_liability")
-    except Exception:
-        pass
 ACTIONS_SCENARIOS = {
     "1. صلح وتنازل ميداني نهائي": (
         "تم إفهام الأطراف بحقوقهم النظامية، وانتهى الحادث بالصلح والتنازل الخطي التام بين الطرفين في الموقع دون أي مطالبات مالية أو حقوقية، وأُخلي سبيل الأطراف والمركبات."
@@ -10592,6 +10458,361 @@ def sync_selected_actions():
         pass
 
 flush_pending_casualty_actions()
+
+if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
+    # قبل رسم أدوات التبويب 3: أعد حقن المفاتيح الغائبة من الظل
+    try:
+        reinject_permanent_form_data()
+    except Exception:
+        pass
+    _ensure_tab3_locked_text_defaults()
+    try:
+        _ensure_liability_ratio_defaults()
+    except Exception:
+        pass
+    st.subheader("📚 محرك المواد النظامية وفروعها")
+    if st.session_state.get("acc_how_override"):
+        override_text = st.session_state.pop("acc_how_override")
+        if not _tab3_text_is_manual("technical_description"):
+            kept_override = _extract_marked_block(_read_tab3_saved_text("technical_description"))
+            _write_tab3_saved_text(
+                "technical_description",
+                _upsert_marked_block(override_text, kept_override),
+                mark_manual=False,
+            )
+            _bump_tab3_text_rev("technical_description")
+    valid_article_ids = [article["id"] for article in TRAFFIC_LAW_ARTICLES]
+    stored_articles = st.session_state.get("selected_articles")
+    if not isinstance(stored_articles, list):
+        stored_articles = list(get_form_value("selected_articles") or [])
+    # ترحيل مفاتيح الجلسة القديمة عبر aliases لتفادي KeyError
+    migrated_articles = []
+    for article_id in stored_articles:
+        article_id = _TRAFFIC_ARTICLE_ID_ALIASES.get(article_id, article_id)
+        if article_id in TRAFFIC_LAW_BY_ID and article_id not in migrated_articles:
+            migrated_articles.append(article_id)
+    st.session_state.selected_articles = migrated_articles
+    selected_law_ids = st.multiselect(
+        "اختر المواد النظامية وفروعها المطبقة على الحادث:",
+        options=valid_article_ids,
+        format_func=lambda article_id: TRAFFIC_LAW_BY_ID[article_id]["label"],
+        key="selected_articles"
+    )
+    # القائمة هي المصدر الحصري: عند الحذف من القائمة تختفي فوراً من أسباب الإدانة المخزّنة والتقرير
+    sync_liability_reasons_to_selected_articles(selected_law_ids)
+    render_legal_articles_inserter(
+        [TRAFFIC_LAW_BY_ID[article_id] for article_id in selected_law_ids if article_id in TRAFFIC_LAW_BY_ID],
+        p1_reasons_key="p1_reasons",
+        p2_reasons_key="p2_reasons",
+    )
+    # نفّذ توليداً معلّقاً من أزرار الإدراج إن تعذّر الاستدعاء المباشر
+    if st.session_state.pop("_pending_full_narrative_force", None):
+        apply_full_accident_narrative(force=True, selected_article_ids=selected_law_ids)
+    generated_fields = generate_accident_report_fields(selected_law_ids)
+    # لا تعِد توليد كيفية الوقوع/الرأي إلا عند تغير بصمة المواد/القرائن/النسب
+    st.session_state.law_selection_sig = tuple(selected_law_ids)
+    content_fp = compute_tab3_content_fingerprint()
+    previous_fp = st.session_state.get("tab3_content_fingerprint")
+    texts_already = (
+        not _is_blank_form_value(_read_tab3_saved_text("technical_description"))
+        or not _is_blank_form_value(_read_tab3_saved_text("p1_reasons"))
+    )
+    should_regen = False
+    force_how = False
+    if previous_fp is None:
+        # أول مرة: لا تستبدل نصوصاً موجودة؛ ولّد فقط إن كانت فارغة ومواد مختارة
+        should_regen = bool(selected_law_ids) and not texts_already
+    elif previous_fp != content_fp:
+        should_regen = True
+        # تغيير المواد أو نسب المسؤولية → تحديث فوري يزيل الجملة القديمة العالقة
+        try:
+            prev_articles, _prev_ev, prev_ratios = previous_fp
+            cur_articles, _cur_ev, cur_ratios = content_fp
+            force_how = (prev_articles != cur_articles) or (prev_ratios != cur_ratios)
+        except Exception:
+            force_how = True
+    if should_regen:
+        if force_how:
+            apply_full_accident_narrative(force=True, selected_article_ids=selected_law_ids)
+        else:
+            _set_tab3_generated_text("technical_description", generated_fields["technicalDraftText"])
+        opinion_text = generated_fields.get("legalOpinionText") or ""
+        # وزّع النصوص الحرفية على الأطراف المسؤولين فقط (وليس p1 دائماً)
+        try:
+            _lr = resolve_liability_ratios_from_session(update_widget_state=False)
+            _p1r, _p2r = int(_lr[1] or 0), int(_lr[4] or 0)
+        except Exception:
+            _p1r = int(st.session_state.get("p1_ratio") or 100)
+            _p2r = int(st.session_state.get("p2_ratio") or 0)
+        if opinion_text:
+            if _p1r > 0:
+                _set_tab3_generated_text("p1_reasons", opinion_text)
+            if _p2r > 0:
+                _set_tab3_generated_text("p2_reasons", opinion_text)
+            if _p1r <= 0 and not _tab3_text_is_manual("p1_reasons"):
+                _write_tab3_saved_text("p1_reasons", "", mark_manual=False)
+            if _p2r <= 0 and not _tab3_text_is_manual("p2_reasons"):
+                _write_tab3_saved_text("p2_reasons", "", mark_manual=False)
+    # بصمة واحدة فقط — لا تُحدَّث مجدداً بعد محرك القرائن حتى لا تُخفى تغيّراته
+    st.session_state.tab3_content_fingerprint = content_fp
+    if generated_fields["hasCriminalSuspicion"]:
+        st.warning("تشمل المواد المختارة شقاً جنائياً أو شبه جنائي، وتُحال إلى الشرطة أو النيابة.")
+    render_video_evidence_engine()
+
+    # بنود إضافية في نتائج الحادث — saved_* مصدر الحقيقة؛ on_change يرقّع النص حتى مع is_manual
+    _ensure_results_extras_defaults()
+    st.markdown("#### بنود إضافية في نتائج الحادث")
+    _ex1, _ex2 = st.columns(2)
+    with _ex1:
+        st.checkbox(
+            "نفوق حيوانات/مواشي أو حيوان أليف",
+            key="results_animal_loss_enabled",
+            on_change=_on_results_extras_change,
+        )
+        if st.session_state.get("results_animal_loss_enabled") or st.session_state.get(SAVED_HAS_ANIMALS):
+            st.text_input(
+                "وصف النفوق (يُدرج بنداً في النتائج):",
+                key="results_animal_loss_text",
+                placeholder="مثلاً: نفوق رأسي أغنام في موقع الحادث",
+                on_change=_on_results_extras_change,
+            )
+    with _ex2:
+        st.checkbox(
+            "تلفيات ممتلكات عامة أو خاصة",
+            key="results_property_damage_enabled",
+            on_change=_on_results_extras_change,
+        )
+        if st.session_state.get("results_property_damage_enabled") or st.session_state.get(SAVED_HAS_PROP):
+            st.text_input(
+                "وصف التلفيات (يُدرج بنداً في النتائج):",
+                key="results_property_damage_text",
+                placeholder="مثلاً: تلفيات عمود إنارة / سياج",
+                on_change=_on_results_extras_change,
+            )
+    # مزامنة الودجات → saved_* ثم ترقيع النص (إن لم يُستدعَ on_change بعد)
+    _sync_results_extras_widgets_to_saved()
+    patch_saved_results_extras(bump_rev=True)
+
+    # نتائج الحادث من الأطراف/المركبات — لا تُكتب فوق النص إن is_manual
+    # (بنود النفوق/التلفيات تُرقَّع أعلاه حتى مع is_manual)
+    results_fp = compute_results_data_fingerprint()
+    previous_results_fp = st.session_state.get("results_data_fingerprint")
+    should_regen_results = previous_results_fp is None or previous_results_fp != results_fp
+    if should_regen_results and not _tab3_text_is_manual("accident_results"):
+        generated_results = _strip_results_lead_in(build_accident_results_text())
+        _set_tab3_generated_text("accident_results", generated_results)
+        # ثبّت أجسام البنود الإضافية بعد التوليد الكامل
+        if st.session_state.get(SAVED_HAS_ANIMALS):
+            st.session_state[_LAST_ANIMAL_RESULT_BODY] = (
+                _normalize_result_item_body(st.session_state.get(SAVED_ANIMALS_DESC) or "")
+                or RESULTS_ANIMAL_DEFAULT
+            )
+        if st.session_state.get(SAVED_HAS_PROP):
+            st.session_state[_LAST_PROP_RESULT_BODY] = (
+                _normalize_result_item_body(st.session_state.get(SAVED_PROP_DESC) or "")
+                or RESULTS_PROP_DEFAULT
+            )
+    elif not _tab3_text_is_manual("accident_results"):
+        _cleaned_results = _strip_results_lead_in(_read_tab3_saved_text("accident_results"))
+        if _cleaned_results != _read_tab3_saved_text("accident_results"):
+            _write_tab3_saved_text("accident_results", _cleaned_results, mark_manual=False)
+    st.session_state.results_data_fingerprint = results_fp
+
+    acc_results = render_tab3_locked_text_area(
+        "accident_results",
+        "نتائج الحادث (معاينة/تعديل يدوي قبل الطباعة)",
+        height=110,
+    )
+    st.markdown("##### خيارات سريعة لصياغة كيفية الوقوع")
+    _nq1, _nq2, _nq3 = st.columns(3)
+    with _nq1:
+        st.selectbox(
+            "اتجاه السير",
+            options=["", "شمال", "جنوب", "شرق", "غرب", "شمال شرق", "شمال غرب", "جنوب شرق", "جنوب غرب"],
+            key="narrative_travel_direction",
+        )
+    with _nq2:
+        st.selectbox(
+            "نوع المناورة / التصادم",
+            options=[
+                "",
+                "تصادم خلفي",
+                "تصادم جانبي",
+                "تصادم أمامي / وجهاً لوجه",
+                "انحراف وتغيير مسار",
+                "دوران للخلف (يوتيرن)",
+                "تجاوز غير نظامي",
+                "عدم إعطاء أفضلية",
+                "دهس مشاة",
+                "اصطدام بجسم ثابت",
+                "انقلاب",
+            ],
+            key="narrative_maneuver_type",
+        )
+    with _nq3:
+        st.selectbox(
+            "موضع الاصطدام",
+            options=[
+                "",
+                "اصطدام بالمقدمة",
+                "اصطدام بالمؤخرة",
+                "اصطدام بالجانب الأيمن",
+                "اصطدام بالجانب الأيسر",
+                "اصطدام بزاوية أمامية يمنى",
+                "اصطدام بزاوية أمامية يسرى",
+                "دهس عند ممر المشاة",
+                "ارتطام في منتصف التقاطع",
+            ],
+            key="narrative_impact_point",
+        )
+    # اقرأ أي بيانات اتجاه/مسار متاحة من الكروكي إن وُجدت
+    if not str(st.session_state.get("narrative_travel_direction") or "").strip():
+        for _sk in ("sketch_travel_direction", "sketch_direction", "road_direction"):
+            _sv = str(st.session_state.get(_sk) or "").strip()
+            if _sv:
+                st.session_state["narrative_travel_direction"] = _sv
+                break
+    acc_how = render_tab3_locked_text_area(
+        "technical_description",
+        "كيفية وقوع الحادث (الصياغة الفنية الدقيقة)",
+        height=140,
+    )
+    if "p1_title_input" not in st.session_state:
+        st.session_state.p1_title_input = DEFAULT_REPORT_STATE["p1_title_input"]
+    if "p2_custom_title" not in st.session_state:
+        st.session_state.p2_custom_title = DEFAULT_REPORT_STATE["p2_custom_title"]
+    if "p1_reasons" not in st.session_state and _is_blank_form_value(_read_tab3_saved_text("p1_reasons")):
+        _write_tab3_saved_text("p1_reasons", DEFAULT_REPORT_STATE["p1_reasons"], mark_manual=False)
+    if "p2_reasons" not in st.session_state and _is_blank_form_value(_read_tab3_saved_text("p2_reasons")):
+        _write_tab3_saved_text("p2_reasons", DEFAULT_REPORT_STATE["p2_reasons"], mark_manual=False)
+    if not isinstance(st.session_state.get("custom_p1_ratio"), int):
+        try:
+            st.session_state.custom_p1_ratio = int(st.session_state.get("custom_p1_ratio") or 75)
+        except (TypeError, ValueError):
+            st.session_state.custom_p1_ratio = 75
+    _role_titles = refresh_party_role_titles(force=False)
+    st.markdown("### ⚖️ الرأي وتوزيع نسب المسؤولية")
+    _liability_party_rows = _party_rows_for_liability(st.session_state.get("parties") or [])
+    _license_violation_parties = _unqualified_driver_parties(st.session_state.get("parties") or [])
+    # استبعاد الراكب/المشاة من قوائم توزيع المسؤولية ومخالفات رخصة القيادة
+    if _liability_party_rows:
+        _liab_labels = []
+        for _idx, p in enumerate(_liability_party_rows, start=1):
+            _role_title = (
+                st.session_state.get(f"party_role_title_{_idx}")
+                or build_driver_party_title(_idx)
+                or (p.get("الطرف") or "طرف")
+            )
+            _liab_labels.append(
+                f"{_role_title} — {(p.get('الاسم') or 'بدون اسم')} | {(p.get('التأهيل') or '')}"
+            )
+        st.caption("أطراف توزيع المسؤولية (السائقون فقط — الراكب/المشاة مستبعدون): " + " · ".join(_liab_labels))
+    if _license_violation_parties:
+        _lic_labels = [
+            f"{(p.get('الطرف') or 'طرف')} — {(p.get('الاسم') or 'سائق')}"
+            for p in _license_violation_parties
+        ]
+        st.info("مخالفات رخصة القيادة المحتملة (سائق غير مؤهل فقط): " + " · ".join(_lic_labels))
+        # لا تُقترح مادة الرخصة على راكب/مشاة
+        _sel = st.session_state.get("selected_articles") or []
+        if "art_32" not in _sel:
+            st.caption("يمكن إدراج المادة (32) يدوياً للسائق غير المؤهل عند الحاجة.")
+        if "art_32" in _sel and "art_77" not in _sel:
+            st.caption("إن سمح المالك لغير المرخص بالقيادة، أدرج المادة (77) لتضامن المالك في المسؤولية المادية.")
+    _ensure_liability_ratio_defaults()
+    ratio_options = list(_LIABILITY_RATIO_LOOKUP.keys())
+    _ratio_head_l, _ratio_head_r = st.columns([4, 1.2])
+    with _ratio_head_r:
+        if st.session_state.get(LIABILITY_RATIO_IS_MANUAL):
+            st.caption("🔒 نسبة مثبتة")
+        if st.button("استعادة تلقائية", key="restore_auto_liability_ratio", use_container_width=True):
+            restore_liability_ratio_automatic()
+            st.rerun()
+    with _ratio_head_l:
+        selected_ratio = st.selectbox(
+            "توزيع نسبة الخطأ والمسؤولية (وفق الفقرة 60/2):",
+            options=ratio_options,
+            key="liability_ratio_select",
+            format_func=_fmt_ratio_rtl,
+            on_change=_on_liability_ratio_select_change,
+        )
+    # زامن المحفوظ الدائم دون فرض قفل يدوي إلا إذا كان مثبتاً مسبقاً أو تغيّر الاختيار
+    st.session_state[SAVED_LIABILITY_RATIO_SELECT] = selected_ratio
+    st.session_state["p1_ratio"], st.session_state["p2_ratio"] = _LIABILITY_RATIO_LOOKUP[selected_ratio]
+    p1_ratio, p2_ratio = _LIABILITY_RATIO_LOOKUP[selected_ratio]
+    p1_ratio = int(p1_ratio)
+    p2_ratio = int(p2_ratio)
+    st.session_state["p1_ratio"] = p1_ratio
+    st.session_state["p2_ratio"] = p2_ratio
+    _p2_driver_title = (
+        (_role_titles or {}).get(2)
+        or st.session_state.get("party_role_title_2")
+        or build_driver_party_title(2)
+    )
+    c_t1, c_t2 = st.columns(2)
+    with c_t1:
+        p1_title = st.text_input(
+            "صفة الطرف الأول في التقرير:",
+            key="p1_title_input"
+        )
+    with c_t2:
+        p2_role_options = [
+            _p2_driver_title,
+            "عابر الطريق (المشاة)",
+            "قائد الدراجة النارية / الهوائية",
+            "تحديد صفة مخصصة",
+        ]
+        # ترحيل القيمة القديمة لصفة الطرف الثاني إلى الصيغة الجديدة باسم السائق
+        _cur_p2 = str(st.session_state.get("p2_role_select") or "")
+        if _cur_p2 not in p2_role_options:
+            if _is_auto_managed_party_title(_cur_p2, 2) or _cur_p2.startswith("قائد المركبة الثانية"):
+                st.session_state.p2_role_select = _p2_driver_title
+            else:
+                st.session_state.p2_role_select = p2_role_options[0]
+        p2_role_type = st.selectbox(
+            "نوع وصفة الطرف الثاني:",
+            options=p2_role_options,
+            key="p2_role_select"
+        )
+        if p2_role_type == "تحديد صفة مخصصة":
+            p2_title = st.text_input(
+                "اكتب صفة الطرف الثاني:",
+                key="p2_custom_title"
+            )
+        else:
+            p2_title = p2_role_type
+        st.session_state["p2_title"] = p2_title
+    if p1_ratio > 0:
+        p1_reasons = render_tab3_locked_text_area(
+            "p1_reasons",
+            f"المواد النظامية وأسباب إدانة {p1_title} ({p1_ratio}%) — (كل سبب في سطر جديد):",
+            height=110,
+        )
+    else:
+        p1_reasons = _read_tab3_saved_text("p1_reasons")
+    if p2_ratio > 0:
+        p2_reasons = render_tab3_locked_text_area(
+            "p2_reasons",
+            f"المواد النظامية وأسباب إدانة {p2_title} ({p2_ratio}%) — (كل سبب في سطر جديد):",
+            height=110,
+        )
+    else:
+        p2_reasons = _read_tab3_saved_text("p2_reasons")
+    liability_html = _refresh_saved_opinion_text(
+        build_liability_section_html(
+            p1_title=p1_title,
+            p1_ratio=p1_ratio,
+            p1_reasons=p1_reasons,
+            p2_title=p2_title,
+            p2_ratio=p2_ratio,
+            p2_reasons=p2_reasons,
+        )
+    )
+    st.session_state.tab3_content_fingerprint = compute_tab3_content_fingerprint()
+    try:
+        sync_permanent_form_data(reason="tab3_liability")
+    except Exception:
+        pass
 if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
     st.markdown(
         "<hr style='border:0;height:1px;background:linear-gradient(90deg,transparent,#7dd3fc,transparent);margin:22px 0 14px 0;'>",
@@ -11380,6 +11601,10 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
         for entry in st.session_state.gallery_photos:
             if entry.get("id"):
                 st.session_state.uploaded_ids.add(entry["id"])
+    if "deleted_photo_ids" not in st.session_state:
+        st.session_state.deleted_photo_ids = set(st.session_state.get("deleted_photo_fingerprints") or set())
+    else:
+        st.session_state.deleted_photo_ids = set(st.session_state.deleted_photo_ids or set())
     # لا تعيّن session_state["mobile_gallery_uploader"] أبداً — أفرغ الرفع بمفتاح ديناميكي
     if "uploader_reset_id" not in st.session_state:
         st.session_state.uploader_reset_id = 0
@@ -11474,13 +11699,20 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
         """,
         height=0,
     )
-    gallery_photos = st.session_state.gallery_photos
-    uploaded_ids = set(st.session_state.uploaded_ids)
+    gallery_photos = list(st.session_state.gallery_photos or [])
+    uploaded_ids = set(st.session_state.uploaded_ids or set())
+    deleted_ids = set(st.session_state.deleted_photo_ids or set())
+    # أزل فوراً أي صورة محذوفة أعادها الـ file_uploader أو الاسترجاع
+    gallery_photos = [e for e in gallery_photos if isinstance(e, dict) and e.get("id") not in deleted_ids]
     photo_limit_hit = False
     absorbed_uploads = False
     if gallery_uploads:
         for item in gallery_uploads:
             uid = f"{getattr(item, 'name', '')}_{getattr(item, 'size', 0)}"
+            if uid in deleted_ids:
+                # صورة حُذفت سابقاً — لا تُعاد من الودجت
+                uploaded_ids.add(uid)
+                continue
             if uid in uploaded_ids:
                 continue
             if len(gallery_photos) >= _max_accident_photos:
@@ -11500,6 +11732,8 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
         absorbed_uploads = True
     st.session_state.gallery_photos = gallery_photos
     st.session_state.uploaded_ids = uploaded_ids
+    st.session_state.deleted_photo_ids = deleted_ids
+    st.session_state["deleted_photo_fingerprints"] = set(deleted_ids)
     if photo_limit_hit:
         st.warning("تم الوصول للحد الأقصى (50 صورة).")
     # مزامنة قائمة الحفظ/الاسترجاع بنفس الحد
@@ -11522,10 +11756,20 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
                     pending_remove = entry["id"]
                 entry["caption"] = st.text_input("تعليق الصورة", key=cap_key)
     if pending_remove:
+        deleted_ids = set(st.session_state.get("deleted_photo_ids") or set())
+        deleted_ids.add(pending_remove)
+        st.session_state.deleted_photo_ids = deleted_ids
+        st.session_state["deleted_photo_fingerprints"] = set(deleted_ids)
+        # أبقِ المعرف في uploaded_ids حتى لا يُعاد امتصاصه من file_uploader قبل إعادة ضبط المفتاح
+        _uids = set(st.session_state.get("uploaded_ids") or set())
+        _uids.add(pending_remove)
+        st.session_state.uploaded_ids = _uids
         st.session_state.gallery_photos = [
-            entry for entry in gallery_photos if entry["id"] != pending_remove
+            entry for entry in gallery_photos if entry.get("id") != pending_remove
         ]
         st.session_state["accident_photos_data"] = list(st.session_state.gallery_photos[:_max_accident_photos])
+        # حدّث عداد مفتاح الرفع لإفراغ ودجت file_uploader فوراً
+        st.session_state.uploader_reset_id = int(st.session_state.get("uploader_reset_id") or 0) + 1
         st.rerun()
     
 def build_full_a4_report_html():
