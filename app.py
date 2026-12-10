@@ -840,6 +840,222 @@ def _official_article_cite(code: str) -> str:
     """يحذف اللاحقة المختصرة داخل القوس مثل «- إشارة» ويبقي رقم المادة النظامي."""
     return re.sub(r"\s*-\s*[^)]+", "", str(code or "").strip())
 
+
+def _ensure_selected_article_parties(selected_ids=None) -> dict:
+    """خريطة طرف لكل مادة مختارة: p1 / p2 / both."""
+    ids = list(selected_ids if selected_ids is not None else (st.session_state.get("selected_articles") or []))
+    raw = st.session_state.get("selected_article_parties")
+    if not isinstance(raw, dict):
+        raw = {}
+    cleaned = {}
+    for aid in ids:
+        val = str(raw.get(aid) or "both").strip().lower()
+        if val not in {"p1", "p2", "both"}:
+            val = "both"
+        cleaned[aid] = val
+    st.session_state.selected_article_parties = cleaned
+    return cleaned
+
+
+def _party_label_ar(code: str) -> str:
+    return {"p1": "الطرف الأول", "p2": "الطرف الثاني", "both": "مشترك"}.get(str(code or "both"), "مشترك")
+
+
+def sync_party_conviction_lines_from_selection(selected_ids=None) -> None:
+    """اربط المواد المختارة مباشرة بأسباب الإدانة حسب طرف كل مادة."""
+    ids = list(selected_ids if selected_ids is not None else (st.session_state.get("selected_articles") or []))
+    parties = _ensure_selected_article_parties(ids)
+    art_map = globals().get("TRAFFIC_LAW_BY_ID") or {}
+    aliases = globals().get("_TRAFFIC_ARTICLE_ID_ALIASES") or {}
+
+    def _lines_for(side: str) -> list[str]:
+        out = []
+        seen = set()
+        for raw in ids:
+            aid = aliases.get(raw, raw)
+            side_code = parties.get(raw) or parties.get(aid) or "both"
+            if side == "p1" and side_code not in {"p1", "both"}:
+                continue
+            if side == "p2" and side_code not in {"p2", "both"}:
+                continue
+            art = art_map.get(aid) if isinstance(art_map, dict) else None
+            if not isinstance(art, dict):
+                continue
+            line = _literal_statute_line_for_article(art)
+            if line and line not in seen:
+                seen.add(line)
+                out.append(line)
+        return out
+
+    # لا تستبدل نصاً يدوياً بالكامل إن وُجدت أسطر غير نظامية؛ احرص على بنود المواد المختارة
+    for field_id, side in (("p1_reasons", "p1"), ("p2_reasons", "p2")):
+        wanted = _lines_for(side)
+        try:
+            current = _read_tab3_saved_text(field_id)
+        except Exception:
+            current = str(st.session_state.get(field_id) or "")
+        current_lines = [ln.strip() for ln in str(current or "").splitlines() if ln.strip()]
+        # أزل بنود الإدانة القديمة المعروفة لأي مادة ثم أعد المطلوب لهذا الطرف
+        known = set()
+        for raw in list(art_map.keys()) if isinstance(art_map, dict) else []:
+            art = art_map.get(raw)
+            if isinstance(art, dict):
+                ln = _literal_statute_line_for_article(art)
+                if ln:
+                    known.add(ln)
+        kept_manual = [ln for ln in current_lines if ln not in known]
+        merged = list(kept_manual)
+        for ln in wanted:
+            if ln not in merged:
+                merged.append(ln)
+        joined = "\n".join(merged)
+        if joined != str(current or "").strip():
+            try:
+                manual = _tab3_text_is_manual(field_id)
+            except Exception:
+                manual = False
+            try:
+                _write_tab3_saved_text(field_id, joined, mark_manual=manual)
+            except Exception:
+                st.session_state[field_id] = joined
+    st.session_state.pop("liability_html", None)
+    st.session_state.pop(SAVED_OPINION_TEXT, None)
+
+
+def render_traffic_law_engine_ui():
+    """واجهة محرك المواد: أقسام أفقية + اختيار تراكمي + طرف + إزالة."""
+    st.subheader("📚 محرك المواد النظامية وفروعها")
+
+    if not isinstance(st.session_state.get("selected_articles"), list):
+        stored = list(get_form_value("selected_articles") or [])
+    else:
+        stored = list(st.session_state.get("selected_articles") or [])
+    migrated = []
+    for article_id in stored:
+        article_id = _TRAFFIC_ARTICLE_ID_ALIASES.get(article_id, article_id)
+        if article_id in TRAFFIC_LAW_BY_ID and article_id not in migrated:
+            migrated.append(article_id)
+    st.session_state.selected_articles = migrated
+    _ensure_selected_article_parties(migrated)
+
+    section_labels = [row["label"] for row in LAW_UI_SECTIONS]
+    label_to_id = {row["label"]: row["id"] for row in LAW_UI_SECTIONS}
+    if "law_ui_section_label" not in st.session_state:
+        st.session_state.law_ui_section_label = section_labels[0]
+    if st.session_state.law_ui_section_label not in label_to_id:
+        st.session_state.law_ui_section_label = section_labels[0]
+
+    chosen_label = st.radio(
+        "أقسام المواد النظامية",
+        options=section_labels,
+        horizontal=True,
+        key="law_ui_section_label",
+        label_visibility="collapsed",
+    )
+    section_id = label_to_id.get(chosen_label, "search")
+
+    search_q = ""
+    if section_id == "search":
+        search_q = st.text_input(
+            "ابحث في المواد والجداول (تقاطع، فرعي، قف، دوار، إشارة…)",
+            key="law_ui_search_query",
+            placeholder="مثال: أفضلية / قف / جدول 4 / فرعي",
+        )
+    else:
+        search_q = st.text_input(
+            "تصفية داخل القسم الحالي",
+            key=f"law_ui_filter_{section_id}",
+            placeholder="اكتب للتصفية داخل هذا القسم",
+        )
+
+    section_articles = articles_for_ui_section(section_id, query=search_q)
+    section_ids = [a["id"] for a in section_articles if a.get("id") in TRAFFIC_LAW_BY_ID]
+    widget_key = f"law_section_multiselect_{section_id}"
+
+    # مزامنة قيمة ويدجت القسم مع الاختيار التراكمي دون فقدان الأقسام الأخرى
+    desired_widget = [aid for aid in st.session_state.selected_articles if aid in section_ids]
+    if widget_key not in st.session_state:
+        st.session_state[widget_key] = desired_widget
+    else:
+        # حدّث إن تغيّر المصدر التراكمي (إزالة من الأسفل مثلاً)
+        cur_widget = list(st.session_state.get(widget_key) or [])
+        if set(cur_widget) != set(desired_widget) and st.session_state.get("_law_force_section_sync") == section_id:
+            st.session_state[widget_key] = desired_widget
+            st.session_state.pop("_law_force_section_sync", None)
+        elif any(x not in section_ids for x in cur_widget):
+            st.session_state[widget_key] = [x for x in cur_widget if x in section_ids]
+
+    picked = st.multiselect(
+        f"مواد القسم: {chosen_label}",
+        options=section_ids,
+        format_func=lambda article_id: TRAFFIC_LAW_BY_ID.get(article_id, {}).get("label", article_id),
+        key=widget_key,
+    )
+
+    master = list(st.session_state.get("selected_articles") or [])
+    section_set = set(section_ids)
+    picked_set = set(picked)
+    master = [aid for aid in master if aid not in section_set or aid in picked_set]
+    for aid in picked:
+        if aid not in master:
+            master.append(aid)
+    st.session_state.selected_articles = master
+    parties = _ensure_selected_article_parties(master)
+
+    st.markdown("### ✅ المواد النظامية المختارة على الحادث")
+    if not master:
+        st.caption("لا توجد مواد مختارة بعد. اختر من القسم أعلاه؛ الاختيار تراكمي بين الأقسام.")
+    else:
+        for aid in master:
+            art = TRAFFIC_LAW_BY_ID.get(aid) or {}
+            full_line = _literal_statute_line_for_article(art) if isinstance(art, dict) else ""
+            if not full_line:
+                full_line = str(art.get("compactConviction") or art.get("label") or aid)
+            c_txt, c_party, c_del = st.columns([6.2, 2.3, 0.8])
+            with c_txt:
+                st.markdown(f"**{art.get('label') or aid}**")
+                st.caption(full_line)
+            with c_party:
+                party_opts = ["الطرف الأول", "الطرف الثاني", "مشترك"]
+                inv = {"p1": "الطرف الأول", "p2": "الطرف الثاني", "both": "مشترك"}
+                cur = inv.get(parties.get(aid, "both"), "مشترك")
+                new_label = st.selectbox(
+                    "الطرف",
+                    options=party_opts,
+                    index=party_opts.index(cur) if cur in party_opts else 2,
+                    key=f"law_party_select_{aid}",
+                    label_visibility="collapsed",
+                )
+                parties[aid] = {"الطرف الأول": "p1", "الطرف الثاني": "p2", "مشترك": "both"}[new_label]
+            with c_del:
+                if st.button("✖", key=f"law_remove_{aid}", help="إزالة المادة", use_container_width=True):
+                    st.session_state.selected_articles = [x for x in master if x != aid]
+                    st.session_state.selected_article_parties = {
+                        k: v for k, v in parties.items() if k != aid
+                    }
+                    st.session_state["_law_force_section_sync"] = section_id
+                    # نظّف ويدجت القسم الحالي
+                    if widget_key in st.session_state:
+                        st.session_state[widget_key] = [
+                            x for x in list(st.session_state.get(widget_key) or []) if x != aid
+                        ]
+                    st.rerun()
+        st.session_state.selected_article_parties = parties
+
+    selected_law_ids = list(st.session_state.get("selected_articles") or [])
+    sync_liability_reasons_to_selected_articles(selected_law_ids)
+    try:
+        sync_party_conviction_lines_from_selection(selected_law_ids)
+    except Exception:
+        pass
+    render_legal_articles_inserter(
+        [TRAFFIC_LAW_BY_ID[article_id] for article_id in selected_law_ids if article_id in TRAFFIC_LAW_BY_ID],
+        p1_reasons_key="p1_reasons",
+        p2_reasons_key="p2_reasons",
+    )
+    return selected_law_ids
+
+
 def render_legal_articles_inserter(selected_articles: list, p1_reasons_key: str = "p1_reasons", p2_reasons_key: str = "p2_reasons"):
     """إدراج النص النظامي الحرفي للمواد المختارة في أسباب الطرف الأول أو الثاني."""
     if not selected_articles:
@@ -2980,6 +3196,7 @@ DEFAULT_REPORT_STATE = {
     "p1_reasons": "",
     "p2_reasons": "",
     "selected_articles": [],
+    "selected_article_parties": {},
     "accident_nature": "حادث مروري اعتيادي (تلفيات مادية)",
     "rights_status": "انقضاء الحق الخاص بالتنازل والصلح، ولا يوجد حق عام",
     "acc_nature_sel": "حادث مروري اعتيادي (تلفيات مادية)",
@@ -3077,6 +3294,7 @@ LIABILITY_RATIO_RESTORE_FLAG = "_restore_liability_ratio_auto"
 
 TAB3_PERMANENT_KEYS = (
     "selected_articles",
+    "selected_article_parties",
     "accident_results",
     "technical_description",
     "legal_opinion",
@@ -8953,6 +9171,10 @@ from traffic_law_db import (
     VIOLATION_BY_KEY,
     VIOLATION_STATUTE_LINKS,
     violation_text,
+    LAW_UI_SECTIONS,
+    articles_for_ui_section,
+    law_ui_section_label,
+    article_ui_section_ids,
     _TRAFFIC_ARTICLE_ID_ALIASES,
     _TRAFFIC_SYSTEM_ARTICLE_KEYS,
     _TRAFFIC_REGULATION_PARAGRAPH_KEYS,
@@ -9870,7 +10092,6 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         _ensure_liability_ratio_defaults()
     except Exception:
         pass
-    st.subheader("📚 محرك المواد النظامية وفروعها")
     if st.session_state.get("acc_how_override"):
         override_text = st.session_state.pop("acc_how_override")
         if not _tab3_text_is_manual("technical_description"):
@@ -9881,30 +10102,7 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
                 mark_manual=False,
             )
             _bump_tab3_text_rev("technical_description")
-    valid_article_ids = [article["id"] for article in TRAFFIC_LAW_ARTICLES]
-    stored_articles = st.session_state.get("selected_articles")
-    if not isinstance(stored_articles, list):
-        stored_articles = list(get_form_value("selected_articles") or [])
-    # ترحيل مفاتيح الجلسة القديمة عبر aliases لتفادي KeyError
-    migrated_articles = []
-    for article_id in stored_articles:
-        article_id = _TRAFFIC_ARTICLE_ID_ALIASES.get(article_id, article_id)
-        if article_id in TRAFFIC_LAW_BY_ID and article_id not in migrated_articles:
-            migrated_articles.append(article_id)
-    st.session_state.selected_articles = migrated_articles
-    selected_law_ids = st.multiselect(
-        "اختر المواد النظامية وفروعها المطبقة على الحادث:",
-        options=valid_article_ids,
-        format_func=lambda article_id: TRAFFIC_LAW_BY_ID[article_id]["label"],
-        key="selected_articles"
-    )
-    # القائمة هي المصدر الحصري: عند الحذف من القائمة تختفي فوراً من أسباب الإدانة المخزّنة والتقرير
-    sync_liability_reasons_to_selected_articles(selected_law_ids)
-    render_legal_articles_inserter(
-        [TRAFFIC_LAW_BY_ID[article_id] for article_id in selected_law_ids if article_id in TRAFFIC_LAW_BY_ID],
-        p1_reasons_key="p1_reasons",
-        p2_reasons_key="p2_reasons",
-    )
+    selected_law_ids = render_traffic_law_engine_ui()
     # نفّذ توليداً معلّقاً من أزرار الإدراج إن تعذّر الاستدعاء المباشر
     if st.session_state.pop("_pending_full_narrative_force", None):
         apply_full_accident_narrative(force=True, selected_article_ids=selected_law_ids)

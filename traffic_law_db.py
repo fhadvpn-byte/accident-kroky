@@ -1362,3 +1362,227 @@ VIOLATION_STATUTE_LINKS = {
     (7, 3): ['60', '62/2/3'],
     (7, 6): ['60'],
 }
+
+
+# =============================================================================
+# وسوم وتصنيف واجهة محرك المواد (للتوافق مع app.py دون كسر التقارير)
+# =============================================================================
+
+LAW_UI_SECTIONS: list[dict[str, str]] = [
+    {"id": "search", "label": "🔍 بحث شامل"},
+    {"id": "rules_50_58", "label": "🛣️ قواعد السير والتقاطعات والأفضلية (50–58)"},
+    {"id": "accidents_59_79", "label": "🚨 باب الحوادث والهروب والتفحيط (59–63، 69، 79/2)"},
+    {"id": "docs_load", "label": "🪪 الرخص والتأمين والحمولة والتجهيزات (8/ج، 11، 14، 25–28، 32–33)"},
+    {"id": "table_1", "label": "📋 جدول المخالفات (1)"},
+    {"id": "table_2", "label": "📋 جدول المخالفات (2)"},
+    {"id": "table_3", "label": "📋 جدول المخالفات (3)"},
+    {"id": "table_4", "label": "📋 جدول المخالفات (4)"},
+    {"id": "table_5", "label": "📋 جدول المخالفات (5)"},
+    {"id": "table_6", "label": "📋 جدول المخالفات (6)"},
+    {"id": "table_7_8", "label": "📋 جدول المخالفات (7) و(8)"},
+]
+
+_SUPPORT_ROOTS = frozenset({"8", "8/ج", "11", "14", "25", "26", "28", "32", "33", "77"})
+_RULES_ROOTS = frozenset({str(n) for n in range(50, 59)})
+_ACCIDENT_ROOTS = frozenset({str(n) for n in range(59, 64)} | {"69", "79", "79/2"})
+
+
+def _article_root_keys(article: dict) -> set[str]:
+    roots: set[str] = set()
+    for raw in article.get("statuteKeys") or []:
+        key = str(raw or "").strip()
+        if not key:
+            continue
+        if key == "8/ج" or key.startswith("8/"):
+            roots.add("8/ج" if key == "8/ج" else "8")
+            continue
+        if key == "79/2":
+            roots.add("79/2")
+            roots.add("79")
+            continue
+        roots.add(key.split("/")[0])
+    return roots
+
+
+def article_ui_section_ids(article: dict) -> list[str]:
+    """أرجع معرّفات أقسام الواجهة التي ينتمي إليها البند."""
+    if not isinstance(article, dict):
+        return []
+    if article.get("uiSections"):
+        return [str(x) for x in article.get("uiSections") or [] if x]
+    secs: list[str] = []
+    roots = _article_root_keys(article)
+    if roots & _RULES_ROOTS:
+        secs.append("rules_50_58")
+    if roots & _ACCIDENT_ROOTS:
+        secs.append("accidents_59_79")
+    if roots & _SUPPORT_ROOTS:
+        secs.append("docs_load")
+    try:
+        vt = int(str(article.get("violationTable") or "").strip() or "0")
+    except ValueError:
+        vt = 0
+    if 1 <= vt <= 6:
+        secs.append(f"table_{vt}")
+    elif vt in (7, 8):
+        secs.append("table_7_8")
+    # مواد بلا جذر واضح: أبقها في البحث الشامل فقط
+    return list(dict.fromkeys(secs))
+
+
+def _numeric_article_sort_key(article: dict):
+    keys = article.get("statuteKeys") or []
+    nums = []
+    for key in keys:
+        parts = []
+        for tok in re.split(r"(\d+)", str(key)):
+            if not tok:
+                continue
+            # وحّد النوع للمقارنة: أرقام كـ int والنصوص كـ str داخل صفوف متجانسة عبر تمثيل نصي بادئ
+            parts.append((0, int(tok)) if tok.isdigit() else (1, tok))
+        if parts:
+            nums.append(tuple(parts))
+    try:
+        vt = int(str(article.get("violationTable") or "0") or 0)
+    except ValueError:
+        vt = 0
+    try:
+        vp = int(str(article.get("violationParagraph") or "0") or 0)
+    except ValueError:
+        vp = 0
+    primary = nums[0] if nums else (((0, 9999),),)
+    return (primary, vt, vp, str(article.get("id") or ""))
+
+
+def build_violation_paragraph_article(table: int, paragraph: int, text: str) -> dict:
+    """بند قابل للاختيار من فقرة جدول مخالفات (للفهرسة في أقسام الجداول)."""
+    text = str(text or "").strip()
+    links = list(VIOLATION_STATUTE_LINKS.get((int(table), int(paragraph)), []) or [])
+    short = text if len(text) <= 90 else (text[:90].rstrip() + "…")
+    cite_bits = []
+    arts = [k for k in links if k in _TRAFFIC_SYSTEM_ARTICLE_KEYS or k.isdigit() or k == "8/ج"]
+    regs = [k for k in links if k not in arts]
+    if len(arts) >= 2:
+        cite_bits.append(f"المادتان ({arts[0]}) و({arts[1]}) من نظام المرور")
+        for a in arts[2:]:
+            cite_bits.append(f"المادة ({a})")
+    elif len(arts) == 1:
+        cite_bits.append(f"المادة ({arts[0]}) من نظام المرور")
+    if regs:
+        if cite_bits:
+            cite_bits.append(f"والفقرة ({regs[0]}) من لائحته التنفيذية")
+        else:
+            cite_bits.append(f"الفقرة ({regs[0]}) من اللائحة التنفيذية")
+        for r in regs[1:3]:
+            cite_bits.append(f"والفقرة ({r})")
+    cite_bits.append(f"والفقرة ({paragraph}) من جدول المخالفات رقم ({table}) الملحق بالنظام")
+    head = " ".join(cite_bits).replace(" ووال", " وال")
+    if not arts and not regs:
+        head = f"الفقرة ({paragraph}) من جدول المخالفات رقم ({table}) الملحق بالنظام"
+    if text.startswith(("عدم", "قيام", "تجاوز", "قيادة", "استعمال", "ترك", "رمي", "الان", "الرجوع", "ملاحقة", "الت", "إحداث", "سير", "طمس", "استخدام", "نقل", "الوقوف", "وضع", "تسيير", "تظليل", "عبور", "سماح", "النزول", "التحرك", "التجمهر", "المراوغة", "إجراء", "رفض", "دخول", "القيام", "زيادة", "عبث", "السرعة")):
+        compact = f"{head}؛ ل{text}"
+    else:
+        compact = f"{head}؛ {text}"
+    ui = [f"table_{table}"] if 1 <= int(table) <= 6 else ["table_7_8"]
+    return {
+        "id": f"vt_{table}_{paragraph}",
+        "code": f"الفقرة ({paragraph}) من جدول ({table})",
+        "label": f"جدول ({table}) فقرة ({paragraph}) - {short}",
+        "category": f"جدول المخالفات رقم ({table})",
+        "isQuasiCriminal": False,
+        "statuteKeys": links or [f"جدول/{table}/{paragraph}"],
+        "violationParagraph": str(paragraph),
+        "violationTable": str(table),
+        "resultPoint": text,
+        "technicalDraft": text,
+        "legalOpinion": compact,
+        "compactConviction": compact.rstrip(".") + ("" if compact.endswith(".") else ""),
+        "uiSections": ui,
+        "isViolationTableItem": True,
+    }
+
+
+def _register_violation_table_articles() -> None:
+    """أدرج فقرات الجداول في BY_ID دون تكرار فقرة لها مادة حادث جاهزة."""
+    occupied: set[tuple[str, str]] = set()
+    for art in TRAFFIC_LAW_ARTICLES:
+        vt = str(art.get("violationTable") or "").strip()
+        vp = str(art.get("violationParagraph") or "").strip()
+        if vt and vp:
+            occupied.add((vt, vp))
+    for t, meta in VIOLATION_TABLES.items():
+        for p, text in (meta.get("paragraphs") or {}).items():
+            key = (str(t), str(p))
+            if key in occupied:
+                continue
+            art = build_violation_paragraph_article(int(t), int(p), text)
+            aid = art["id"]
+            if aid not in TRAFFIC_LAW_BY_ID:
+                TRAFFIC_LAW_BY_ID[aid] = art
+
+
+_register_violation_table_articles()
+
+
+def articles_for_ui_section(section_id: str, query: str = "") -> list[dict]:
+    """قائمة بنود القسم مرتبة رقمياً، مع بحث اختياري."""
+    section_id = str(section_id or "search").strip() or "search"
+    q = str(query or "").strip()
+    items: list[dict] = []
+    seen: set[str] = set()
+
+    def _add(art: dict):
+        if not isinstance(art, dict):
+            return
+        aid = str(art.get("id") or "")
+        if not aid or aid in seen:
+            return
+        seen.add(aid)
+        items.append(art)
+
+    if section_id == "search":
+        for art in TRAFFIC_LAW_ARTICLES:
+            _add(art)
+        # أضف بنود الجداول الافتراضية أيضاً للبحث الشامل
+        for art in TRAFFIC_LAW_BY_ID.values():
+            if art.get("isViolationTableItem"):
+                _add(art)
+    else:
+        for art in TRAFFIC_LAW_BY_ID.values():
+            if section_id in article_ui_section_ids(art):
+                _add(art)
+
+    if q:
+        ql = q.lower()
+        filtered = []
+        for art in items:
+            blob = " ".join(
+                str(art.get(k) or "")
+                for k in ("label", "code", "compactConviction", "resultPoint", "id", "category")
+            )
+            if q in blob or ql in blob.lower():
+                filtered.append(art)
+        items = filtered
+
+    if section_id.startswith("table_"):
+        def _table_key(art: dict):
+            try:
+                vt = int(str(art.get("violationTable") or "0") or 0)
+            except ValueError:
+                vt = 0
+            try:
+                vp = int(str(art.get("violationParagraph") or "0") or 0)
+            except ValueError:
+                vp = 0
+            return (vt, vp, str(art.get("id") or ""))
+        items.sort(key=_table_key)
+    else:
+        items.sort(key=_numeric_article_sort_key)
+    return items
+
+
+def law_ui_section_label(section_id: str) -> str:
+    for row in LAW_UI_SECTIONS:
+        if row.get("id") == section_id:
+            return str(row.get("label") or section_id)
+    return str(section_id or "")
