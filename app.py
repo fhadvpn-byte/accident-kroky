@@ -1808,6 +1808,12 @@ def _mark_missing_driver_vehicles_as_deleted(parties, vehicle_rows, rendered_lab
     norm_parties = _normalize_party_labels_list(parties)
     deleted = _prune_deleted_vehicle_labels(norm_parties)
     valid_vehs = [v for v in (vehicle_rows or []) if isinstance(v, dict)]
+    driver_cnt = sum(1 for p in norm_parties if isinstance(p, dict) and _canonical_party_label(p.get("الطرف")) and not _is_non_driver_role(p.get("المشاركة")))
+    nonblank_cnt = sum(1 for v in valid_vehs if not _is_blank_vehicle_row(v))
+    if nonblank_cnt >= driver_cnt and driver_cnt > 0:
+        deleted.clear()
+        _set_deleted_vehicle_labels(deleted)
+        return deleted
     present = {_canonical_party_label(v.get("الطرف")) for v in valid_vehs if _clean_party_text(v.get("الطرف"))}
     deleted.difference_update(present)
     if rendered_labels is not None:
@@ -2175,6 +2181,7 @@ def _vehicles_excluding_pedestrians(parties, vehicles) -> list:
 
 
 def _align_vehicles_to_non_pedestrian_parties(parties, vehicles, *, respect_deletions: bool = True) -> list:
+    # _v3_passenger_driver_remap_ok
     norm_parties = _normalize_party_labels_list(parties)
     excluded = {_canonical_party_label(x) for x in _non_vehicle_party_labels(norm_parties) if _clean_party_text(x)}
     deleted = _prune_deleted_vehicle_labels(norm_parties) if respect_deletions else set()
@@ -2188,14 +2195,15 @@ def _align_vehicles_to_non_pedestrian_parties(parties, vehicles, *, respect_dele
     for veh in valid_vehs:
         raw_lbl = _clean_party_text(veh.get("الطرف"))
         c_lbl = _canonical_party_label(raw_lbl) if raw_lbl else ""
-        if c_lbl and c_lbl in excluded:
-            continue
         if c_lbl and c_lbl in driver_labels:
             if c_lbl not in by_label or (_is_blank_vehicle_row(by_label[c_lbl]) and not _is_blank_vehicle_row(veh)):
                 by_label[c_lbl] = dict(veh)
             elif not _is_blank_vehicle_row(veh):
                 unmatched.append((c_lbl, dict(veh)))
-        else:
+        elif not _is_blank_vehicle_row(veh):
+            # لا تحذف مركبة معبأة فعلياً إذا كتب المستخدم (الطرف الثاني) وكان الطرف الثاني راكباً والسائق الفعلي هو الطرف الثالث
+            unmatched.append((c_lbl, dict(veh)))
+        elif not c_lbl:
             unmatched.append((c_lbl, dict(veh)))
     rem_drivers = [lbl for lbl in driver_labels if lbl not in by_label]
     extra_vehs = []
@@ -3350,10 +3358,10 @@ def compute_results_data_fingerprint() -> tuple:
 
 
 def _party_result_role_name(party_index: int, party_row: dict) -> str:
-    """صفة موحّدة لنتائج الحادث: قائد/مرافق مركبة الطرف (…) / الاسم."""
+    """صفة موحّدة لنتائج الحادث: قائد/مرافق مركبة الطرف (…) / الاسم — _v3_result_role_ok."""
     name = str(party_row.get("الاسم") or "").strip()
     participation = str(party_row.get("المشاركة") or "").strip()
-    party_label = str(party_row.get("الطرف") or f"الطرف {party_index}").strip()
+    party_label = _canonical_party_label(party_row.get("الطرف")) or str(party_row.get("الطرف") or f"الطرف {party_index}").strip()
     if "الأول" in party_label:
         slot = "الطرف الأول"
     elif "الثاني" in party_label:
@@ -3362,18 +3370,19 @@ def _party_result_role_name(party_index: int, party_row: dict) -> str:
         slot = party_label or f"الطرف {party_index}"
     veh_type = ""
     try:
-        veh_type = _vehicle_type_for_party_index(
-            st.session_state.get("vehicles") or [],
-            int(party_index) or 1,
-        )
+        for _rv in (st.session_state.get("vehicles") or []):
+            if isinstance(_rv, dict) and _canonical_party_label(_rv.get("الطرف")) == party_label:
+                veh_type = _clean_title_fragment(_rv.get("نوع المركبة"))
+                break
     except Exception:
         veh_type = ""
     if participation in ("مشاة",) or "مشاة" in participation or "عابر" in participation:
         role = f"عابر الطريق (المشاة) {slot}"
     elif participation in ("راكب", "مرافق") or "مرافق" in participation or "راكب" in participation:
-        role = f"مرافق مركبة {slot}"
         if veh_type:
-            role += f" ({veh_type})"
+            role = f"مرافق مركبة {slot} ({veh_type})"
+        else:
+            role = f"الراكب ({slot})"
     else:
         role = f"قائد مركبة {slot}"
         if veh_type:
@@ -8578,6 +8587,17 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
         sketch_leg2_key="legend_key_2",
     )
     if _do_p1_submit_rerun:
+        # _v3_auto_refresh_tab3_texts_ok
+        try:
+            if not _tab3_text_is_manual("accident_results"):
+                _set_tab3_generated_text("accident_results", build_accident_results_text())
+        except Exception:
+            pass
+        try:
+            if not _tab3_text_is_manual("technical_description"):
+                apply_full_accident_narrative(force=False)
+        except Exception:
+            pass
         if perform_manual_save(show_toast=False):
             st.session_state["_p1_submit_saved_ok"] = True
         else:
@@ -9534,14 +9554,18 @@ def _join_technical_drafts(drafts) -> str:
     return joined.strip()
 
 def _at_fault_party_phrase() -> str:
-    """عبارة الطرف المتسبب لربط صياغة كيفية الوقوع بصيغة جازمة."""
+    """عبارة الطرف المتسبب لربط صياغة كيفية الوقوع بصيغة جازمة — _v3_at_fault_drivers_ok."""
     try:
         selected = str(get_form_value("liability_ratio_select") or "")
         lookup = globals().get("_LIABILITY_RATIO_LOOKUP") or {}
         p1, p2 = lookup.get(selected, (100, 0))
         idx = 1 if int(p1 or 0) >= int(p2 or 0) else 2
         parties = list(st.session_state.get("parties") or [])
-        row = parties[idx - 1] if 0 <= idx - 1 < len(parties) and isinstance(parties[idx - 1], dict) else {}
+        drivers = [p for p in parties if isinstance(p, dict) and not _is_non_driver_role(p.get("المشاركة"))]
+        if 0 <= idx - 1 < len(drivers):
+            row = drivers[idx - 1]
+        else:
+            row = parties[idx - 1] if 0 <= idx - 1 < len(parties) and isinstance(parties[idx - 1], dict) else {}
         return _party_result_role_name(idx, row or {"الطرف": f"الطرف {idx}"})
     except Exception:
         return "قائد مركبة الطرف الأول"
@@ -9618,15 +9642,25 @@ def _strip_doubt_or(text: str) -> str:
 def _narrative_ordinal_ar(idx: int) -> str:
     return {1: "الأولى", 2: "الثانية", 3: "الثالثة", 4: "الرابعة"}.get(int(idx) or 1, str(idx))
 
+def _driver_party_for_slot(slot_index: int, parties=None) -> dict:
+    parties = list(parties if parties is not None else (st.session_state.get("parties") or []))
+    drivers = [p for p in parties if isinstance(p, dict) and not _is_non_driver_role(p.get("المشاركة"))]
+    if 0 <= int(slot_index) - 1 < len(drivers):
+        return drivers[int(slot_index) - 1]
+    if 0 <= int(slot_index) - 1 < len(parties) and isinstance(parties[int(slot_index) - 1], dict):
+        return parties[int(slot_index) - 1]
+    return {}
+
 def _vehicle_for_party_index(party_index: int, parties=None, vehicles=None) -> dict:
+    # _v3_narrative_driver_slot_ok
     parties = list(parties if parties is not None else (st.session_state.get("parties") or []))
     vehicles = list(vehicles if vehicles is not None else (st.session_state.get("vehicles") or []))
-    party = parties[party_index - 1] if 0 <= party_index - 1 < len(parties) and isinstance(parties[party_index - 1], dict) else {}
-    plabel = str(party.get("الطرف") or f"الطرف {party_index}").strip()
+    party = _driver_party_for_slot(party_index, parties)
+    plabel = _canonical_party_label(party.get("الطرف")) or str(party.get("الطرف") or f"الطرف {party_index}").strip()
     for veh in vehicles:
         if not isinstance(veh, dict):
             continue
-        if str(veh.get("الطرف") or "").strip() == plabel:
+        if (_canonical_party_label(veh.get("الطرف")) or str(veh.get("الطرف") or "").strip()) == plabel:
             return veh
     if 0 <= party_index - 1 < len(vehicles) and isinstance(vehicles[party_index - 1], dict):
         return vehicles[party_index - 1]
@@ -9636,8 +9670,8 @@ def _companion_count_for_party(party_index: int, parties=None) -> int:
     parties = list(parties if parties is not None else (st.session_state.get("parties") or []))
     if not parties or party_index < 1:
         return 0
-    anchor = parties[party_index - 1] if party_index - 1 < len(parties) else {}
-    plabel = str((anchor or {}).get("الطرف") or f"الطرف {party_index}").strip()
+    anchor = _driver_party_for_slot(party_index, parties)
+    plabel = _canonical_party_label(anchor.get("الطرف")) or str((anchor or {}).get("الطرف") or f"الطرف {party_index}").strip()
     n = 0
     for p in parties:
         if not isinstance(p, dict):
@@ -9645,14 +9679,18 @@ def _companion_count_for_party(party_index: int, parties=None) -> int:
         role = str(p.get("المشاركة") or "")
         if not (_is_non_driver_role(role) and ("راكب" in role or "مرافق" in role)):
             continue
-        if str(p.get("الطرف") or "").strip() == plabel:
+        if (_canonical_party_label(p.get("الطرف")) or str(p.get("الطرف") or "").strip()) == plabel:
             n += 1
-    # لا تحسب السائق نفسه
     return max(0, n)
 
 def _describe_party_vehicle_intro(party_index: int, *, counterpart: bool = False) -> str:
     parties = list(st.session_state.get("parties") or [])
-    party = parties[party_index - 1] if 0 <= party_index - 1 < len(parties) and isinstance(parties[party_index - 1], dict) else {}
+    raw_at_idx = parties[party_index - 1] if 0 <= party_index - 1 < len(parties) and isinstance(parties[party_index - 1], dict) else {}
+    if counterpart and (_is_pedestrian_party(raw_at_idx) or "مشاة" in str(raw_at_idx.get("المشاركة") or "") or "عابر" in str(raw_at_idx.get("المشاركة") or "")):
+        pname = str(raw_at_idx.get("الاسم") or "").strip()
+        who = f"عابر الطريق (المشاة) / {pname}" if pname else "عابر الطريق (المشاة)"
+        return "وفي المقابل يتواجد " + who
+    party = _driver_party_for_slot(party_index, parties)
     role = str(party.get("المشاركة") or "")
     name = str(party.get("الاسم") or "").strip()
     if _is_pedestrian_party(party) or "مشاة" in role or "عابر" in role:
@@ -9666,7 +9704,6 @@ def _describe_party_vehicle_intro(party_index: int, *, counterpart: bool = False
     lead = "وفي المقابل / المسار الآخر تسير" if counterpart else "أثناء سير"
     driver = f"بقيادة / {name}" if name else "بقيادة قائدها"
     clause = f"{lead} المركبة {ord_ar} ({vtype}{plate_bit}) {driver}"
-    # مرافقون على نفس الطرف
     comps = []
     for p in parties:
         if not isinstance(p, dict) or p is party:
