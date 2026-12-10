@@ -6454,15 +6454,16 @@ def sanitize_liability_reason_lines(reasons_text: str) -> list[str]:
             parts = [ln]
         for part in parts:
             part = str(part or "").strip()
-            if not part or "|" in part:
-                # إن بقي | حاول قسماً خاماً
-                if "|" in part:
-                    for sub in [p.strip() for p in part.split("|") if p.strip()]:
-                        if "والتي تنص على:" in ln and "والتي تنص على:" not in sub:
-                            # احتفظ بالإسناد إن أمكن
-                            cite = ln.split("، والتي تنص على:")[0].strip()
-                            sub = f"{cite}، والتي تنص على: ( {sub} )."
-                        _append_sanitized_line(out, seen, sub)
+            if not part:
+                continue
+            # إن بقي إسناد مزدوج أو | أعد الشطر مرة أخرى
+            if "|" in part or "الفقرتان" in part or "والفقرتان" in part:
+                try:
+                    sub_parts = list(split_pipe_conviction_text(part))
+                except Exception:
+                    sub_parts = [p.strip() for p in part.split("|") if p.strip()] or [part]
+                for sub in sub_parts:
+                    _append_sanitized_line(out, seen, sub)
                 continue
             _append_sanitized_line(out, seen, part)
     return out
@@ -6471,6 +6472,21 @@ def sanitize_liability_reason_lines(reasons_text: str) -> list[str]:
 def _append_sanitized_line(out: list, seen: set, ln: str) -> None:
     ln = re.sub(r"\s+", " ", str(ln or "")).strip()
     if not ln:
+        return
+    # لا تُبقِ عنوان «والفقرتان» في بند مطبوع
+    if "الفقرتان" in ln or "والفقرتان" in ln:
+        try:
+            fixed = list(split_pipe_conviction_text(ln))
+        except Exception:
+            fixed = []
+        if fixed:
+            for part in fixed:
+                part = str(part or "").strip()
+                if part and "الفقرتان" not in part and "والفقرتان" not in part:
+                    _append_sanitized_line(out, seen, part)
+            return
+        return
+    if "|" in ln:
         return
     if "والتي تنص على:" in ln:
         if not ln.endswith(").") and not ln.endswith(")"):

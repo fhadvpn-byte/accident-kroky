@@ -47,18 +47,6 @@ ARTICLES_SECTION_TRAFFIC_AND_ACCIDENTS: list[dict[str, Any]] = [
         "compactConviction": "المادة (50) من نظام المرور والفقرة (50/6/1/1/7) من لائحته التنفيذية والفقرة (14) من جدول المخالفات رقم (4) الملحق بالنظام لعدم قيام السائق في حال إغلاق جزء من الطريق بإعطاء أفضلية المرور لمن كان طريقه مفتوحا.",
     },
     {
-        "id": "art_50_control_speed",
-        "code": "اللائحة (50/2/4)",
-        "label": "المادة (50) واللائحة (50/2/4) و(50/9/3) - عدم السيطرة على المركبة وعدم تكييف السرعة مع ظروف ومنعطفات الطريق",
-        "category": "قواعد السير والسيطرة (المادة 50)",
-        "isQuasiCriminal": False,
-        "statuteKeys": ["50", "50/2/4", "50/9/3"],
-        "resultPoint": "عدم السيطرة على المركبة وعدم تكييف السرعة مع ظروف ومنعطفات الطريق.",
-        "technicalDraft": "نتيجة عدم سيطرة قائد المركبة على مركبته وعدم مواءمة سرعته مع ظروف ومنعطفات الطريق بما يحقق السلامة العامة لمستخدمي الطريق.",
-        "legalOpinion": "ثبوت المسؤولية استناداً إلى المادة (50) والفقرتين (50/2/4) و(50/9/3) لعدم السيطرة وتكييف السرعة.",
-        "compactConviction": "المادة (50) من نظام المرور والفقرتان (50/2/4) و(50/9/3) من لائحته التنفيذية؛ لعدم السيطرة على المركبة وعدم مواءمة سرعتها مع ظروف ومنعطفات الطريق لتفادي وقوع الحادث.",
-    },
-    {
         "id": "art_50_equal_cross_right_priority",
         "code": "الفقرة (5) من جدول (4)",
         "label": "المادة (50) والفقرة (5) من جدول المخالفات رقم (4) - تقاطع متساوي: عدم إعطاء الأفضلية للمركبة القادمة من اليمين",
@@ -169,20 +157,6 @@ ARTICLES_SECTION_TRAFFIC_AND_ACCIDENTS: list[dict[str, Any]] = [
         "compactConviction": "المادتان (50) و(51) من نظام المرور والفقرة (50/7/4) من لائحته التنفيذية والفقرة (7) من جدول المخالفات رقم (3) الملحق بالنظام؛ لعدم الالتزام بحدود المسارات المحددة على الطريق وتخطي الخطوط الطولية المتصلة.",
     },
     {
-        "id": "art_50_left_turn_oncoming",
-        "code": "اللائحة (50/7/6)",
-        "label": "المادة (50) واللائحة (50/2/24) و(50/7/6) - الانعطاف يسارا في التقاطع دون التأكد من خلو الطريق وإعطاء الأفضلية للمركبات القادمة من الاتجاه المقابل",
-        "category": "قواعد السير والسيطرة (المادة 50)",
-        "isQuasiCriminal": False,
-        "statuteKeys": ["50", "50/2/24", "50/7/6"],
-        "violationParagraph": "",
-        "violationTable": "",
-        "resultPoint": "الانعطاف يسارا في التقاطع دون التأكد من خلو الطريق ودون إعطاء الأفضلية للمركبات القادمة في الاتجاه المقابل.",
-        "technicalDraft": "شرع قائد المركبة في الانعطاف يسارا عبر التقاطع قاطعا مسار الاتجاه المقابل دون التحقق من خلوه ودون إعطاء أفضلية المرور للمركبة القادمة باستقامة.",
-        "legalOpinion": "ثبوت المسؤولية استنادا إلى المادة (50) من نظام المرور والفقرتين (50/2/24) و(50/7/6) من اللائحة التنفيذية للانعطاف يسارا دون التأكد من خلو المسار المقابل وإعطاء الأفضلية.",
-        "compactConviction": "المادة (50) من نظام المرور والفقرتان (50/2/24) و(50/7/6) من لائحته التنفيذية والفقرة (15) من جدول المخالفات رقم (4) الملحق بالنظام للانعطاف يسارا في التقاطع دون التأكد من خلو الطريق وإعطاء أفضلية المرور للمركبة القادمة من الاتجاه المقابل.",
-    },
-    {
         "id": "art_50_main_road_no_priority_sign",
         "code": "الفقرة (6) من جدول (4)",
         "label": "المادة (50) والفقرة (6) من جدول المخالفات رقم (4) - رئيسي بدون إشارة أفضلية: عدم إعطاء الأفضلية للمركبات التي على الطريق الرئيسة",
@@ -221,18 +195,6 @@ ARTICLES_SECTION_TRAFFIC_AND_ACCIDENTS: list[dict[str, Any]] = [
         "resultPoint": "إيقاف المركبة بشكل خاطئ أو عدم اتخاذ احتياطات السلامة عند التعطل.",
         "technicalDraft": "أُوقفت المركبة بصورة خاطئة أو تعطلت دون إخراجها ووضع علامات التحذير اللازمة، مما عرّض مستخدمي الطريق للخطر.",
         "legalOpinion": "ثبوت التفريط وفق اللائحتين (50/2/3) و(62/2/1) لعدم اتخاذ احتياطات السلامة عند الإيقاف أو التعطل.",
-    },
-    {
-        "id": "art_50_priority",
-        "code": "اللائحة (50/2/14)",
-        "label": "المادة (50) واللائحة (50/2/14) و(50/6/1/1/4، 5، 6، 9) وجدول المخالفات رقم (4) - عدم مراعاة قواعد الأفضلية في التقاطعات أو الدوار أو الطريق الرئيسي",
-        "category": "قواعد السير والسيطرة (المادة 50)",
-        "isQuasiCriminal": False,
-        "statuteKeys": ["50", "50/2/14", "50/6/1/1"],
-        "violationTable": "4",
-        "resultPoint": "عدم مراعاة قواعد الأفضلية في التقاطعات أو الدوار أو الطريق الرئيسي.",
-        "technicalDraft": "دخل قائد المركبة تقاطعاً أو دواراً أو طريقاً رئيسياً دون منح أولوية المرور لمن له الأفضلية نظاماً.",
-        "legalOpinion": "ثبوت المسؤولية وفق المادة (50) واللائحتين (50/2/14) و(50/6/1/1).",
     },
     {
         "id": "art_50_red_light",
@@ -274,20 +236,6 @@ ARTICLES_SECTION_TRAFFIC_AND_ACCIDENTS: list[dict[str, Any]] = [
         "technicalDraft": "انعطف قائد المركبة يمينا أثناء الإشارة الحمراء دون التوقف التام وإعطاء الأفضلية.",
         "legalOpinion": "ثبوت المسؤولية استناداً إلى المادتين (50) و(51) والفقرة (1) من جدول المخالفات رقم (6).",
         "compactConviction": "المادتان (50) و(51) من نظام المرور والفقرة (1) من جدول المخالفات رقم (6) الملحق بالنظام؛ لتجاوز إشارة المرور الضوئية أثناء الضوء الأحمر.",
-    },
-    {
-        "id": "art_50_right_turn_wide_swing",
-        "code": "اللائحة (50/7/3)",
-        "label": "المادة (50) واللائحة (50/2/24) و(50/7/3) - الانعطاف يمينا في التقاطع بشكل واسع والتعدي على المسارات المجاورة للطريق المتقاطع",
-        "category": "قواعد السير والسيطرة (المادة 50)",
-        "isQuasiCriminal": False,
-        "statuteKeys": ["50", "50/2/24", "50/7/3"],
-        "violationParagraph": "",
-        "violationTable": "",
-        "resultPoint": "الانعطاف يمينا في التقاطع بشكل واسع دون التزام أقصى الطرف الأيمن ومزاحمة المركبات السائرة في الطريق المتقاطع.",
-        "technicalDraft": "انعطف قائد المركبة إلى اليمين عند التقاطع بقوس واسع متجاوزا المسار الأيمن إلى المسارات الداخلية للطريق المتقاطع دون التأكد من خلوها.",
-        "legalOpinion": "ثبوت المسؤولية استنادا إلى المادة (50) من نظام المرور والفقرتين (50/2/24) و(50/7/3) من اللائحة التنفيذية لعدم التزام الطرف الأيمن عند الانعطاف يمينا ومزاحمة المركبات.",
-        "compactConviction": "المادة (50) من نظام المرور والفقرتان (50/2/24) و(50/7/3) من لائحته التنفيذية والفقرة (15) من جدول المخالفات رقم (4) الملحق بالنظام لعدم التزام أقصى الطرف الأيمن عند الانعطاف يمينا والتعدي على مسار المركبات في الطريق المتقاطع.",
     },
     {
         "id": "art_50_roundabout_priority",
@@ -522,17 +470,6 @@ ARTICLES_SECTION_TRAFFIC_AND_ACCIDENTS: list[dict[str, Any]] = [
         "compactConviction": "المادة (52) من نظام المرور؛ لعدم التقيد بتعليمات رجال الأمن أو تنظيمات المرور على الطريق.",
     },
     {
-        "id": "art_50_right_side",
-        "code": "المادة (53)",
-        "label": "المادة (53) والمادة (50) واللائحة (50/2/12) و(50/2/20) و(50/2/23) - عدم التزام الجانب الأيمن من الطريق أو عدم ترك مسافة جانبية عند التلاقي",
-        "category": "قواعد السير والسيطرة (المادة 50)",
-        "isQuasiCriminal": False,
-        "statuteKeys": ["53", "50", "50/2/12", "50/2/20", "50/2/23"],
-        "resultPoint": "عدم التزام الجانب الأيمن من الطريق أو عدم ترك مسافة جانبية كافية عند التلاقي.",
-        "technicalDraft": "لم يلتزم قائد المركبة بالجهة اليمنى أو لم يترك مسافة جانبية كافية عند التلاقي مع مستعملي الطريق القادمين من الجهة المقابلة.",
-        "legalOpinion": "ثبوت المسؤولية استناداً إلى المادة (53) والمادة (50) واللائحة (50/2/20).",
-    },
-    {
         "id": "art_53_wrong_way",
         "code": "المادة (53)",
         "label": "المادة (53) والمادة (62) واللائحة (62/1/4) والفقرة (6) من جدول المخالفات رقم (6) - قيادة المركبة بالاتجاه المعاكس لحركة السير",
@@ -652,18 +589,6 @@ ARTICLES_SECTION_TRAFFIC_AND_ACCIDENTS: list[dict[str, Any]] = [
         "compactConviction": "المادة (60) من نظام المرور والفقرة (50/2/1) من اللائحة التنفيذية؛ لعدم أخذ الحيطة والحذر اللازمين أثناء السير.",
     },
     {
-        "id": "art_60_animals",
-        "code": "اللائحة (60/5)",
-        "label": "المادة (60) واللائحة (60/5) واللائحة (50/1/9) و(62/2/3) وجدول (6/10) و(7/3) - ترك الحيوانات سائبة في حرم الطريق أو عبورها من غير الأماكن المخصصة",
-        "category": "المشاة والحيوانات",
-        "isQuasiCriminal": False,
-        "statuteKeys": ["60", "60/5", "50/1/9", "62/2/3"],
-        "violationTable": "6",
-        "resultPoint": "ترك الحيوانات سائبة في حرم الطريق أو عبورها من غير الأماكن المخصصة.",
-        "technicalDraft": "وقع الحادث بسبب حيوان ترك سائباً في حرم الطريق أو عبر من غير الأماكن المخصصة، ويتحمل المسؤولية مالكه أو المسؤول عنه عند ثبوتها.",
-        "legalOpinion": "ثبوت المسؤولية وفق اللائحتين (60/5) و(62/2/3) على مالك الحيوان أو المسؤول عنه.",
-    },
-    {
         "id": "art_62_2_grave",
         "code": "المادة (62)",
         "label": "المادة (62) والفقرة (62/2) من اللائحة التنفيذية - ارتكاب حادث مروري متعدياً أو مفرطاً نتج عنه وفاة أو إصابة جسيمة",
@@ -686,39 +611,6 @@ ARTICLES_SECTION_TRAFFIC_AND_ACCIDENTS: list[dict[str, Any]] = [
         "resultPoint": "الانشغال بغير الطريق أو استخدام الهاتف المحمول باليد أثناء القيادة.",
         "technicalDraft": "انشغل قائد المركبة عن مراقبة الطريق أثناء القيادة (ومن ذلك استخدام الهاتف باليد)، مما أدى إلى وقوع الاصطدام.",
         "legalOpinion": "ثبوت التفريط وفق اللائحة (62/2/4) للانشغال عن الطريق أثناء القيادة.",
-    },
-    {
-        "id": "art_62_serious",
-        "code": "المادة (62)",
-        "label": "المادة (62) الفقرتان (1، 2) - التسبب في حادث مروري جسيم (وفاة أو إصابة تتجاوز 15 يوماً) مقترن بالتعدي أو التفريط",
-        "category": "الحوادث الجسيمة والإجراءات",
-        "isQuasiCriminal": True,
-        "statuteKeys": ["62", "62/1", "62/2"],
-        "resultPoint": "التسبب في حادث مروري جسيم مقترن بالتعدي أو التفريط نتج عنه وفاة أو إصابة تتجاوز خمسة عشر يوماً.",
-        "technicalDraft": "نتج عن الحادث المقترن بالتعدي أو التفريط وفاة أو زوال عضو أو تعطيل منفعته أو إصابة تزيد مدة شفائها على خمسة عشر يوماً.",
-        "legalOpinion": "تطبيق المادة (62) الفقرتين (1) و(2) من نظام المرور وإحالة المتسبب للجهة المختصة مع حفظ الحق الخاص.",
-    },
-    {
-        "id": "art_63_flee",
-        "code": "المادة (63)",
-        "label": "المادة (63) الفقرتان (1، 2) - مغادرة موقع الحادث دون إبلاغ الإدارة المختصة أو استبدال السائق",
-        "category": "الحوادث الجسيمة والإجراءات",
-        "isQuasiCriminal": True,
-        "statuteKeys": ["63", "63/1", "63/2"],
-        "resultPoint": "مغادرة موقع الحادث دون إبلاغ الإدارة المختصة أو استبدال السائق.",
-        "technicalDraft": "غادر أحد الأطراف موقع الحادث دون إبلاغ الإدارة المختصة أو دون تقديم المساعدة الممكنة للمصابين، أو ثبت استبدال السائق.",
-        "legalOpinion": "تطبيق المادة (63) الفقرتين (1) و(2) من نظام المرور، مع الإحالة للجهة المختصة.",
-    },
-    {
-        "id": "art_63_hit_and_run",
-        "code": "المادة (63)",
-        "label": "المادة (63) والفقرتان (63/1، 63/2) من اللائحة التنفيذية - عدم التوقف في مكان الحادث وعدم إبلاغ الإدارة المختصة أو تقديم المساعدة الممكنة للمصابين (الفرار من موقع الحادث)",
-        "category": "المشاة والهروب من الموقع",
-        "isQuasiCriminal": True,
-        "statuteKeys": ["63", "63/1", "63/2"],
-        "resultPoint": "عدم التوقف في مكان الحادث وعدم إبلاغ الإدارة المختصة أو تقديم المساعدة الممكنة للمصابين (الفرار من موقع الحادث).",
-        "technicalDraft": "كما تبين من المعاينة الفنية أن المتسبب لم يتوقف في مكان الحادث ولم يبادر بإبلاغ الإدارة المختصة ولم يقدم المساعدة الممكنة للمصابين، وغادر الموقع (فرار من موقع الحادث).",
-        "legalOpinion": "ثبوت مخالفة المادة (63) والفقرتين (63/1) و(63/2) من اللائحة التنفيذية لعدم التوقف في مكان الحادث وعدم إبلاغ الإدارة المختصة أو تقديم المساعدة الممكنة للمصابين (الفرار من موقع الحادث)، مع الإحالة للجهة المختصة.",
     },
     {
         "id": "art_69_drifting",
@@ -1431,19 +1323,10 @@ def _build_conviction_cite(system_keys: list[str], reg_keys: list[str], vpara: s
             continue
         seen_reg.add(rr)
         norm_regs.append(rr)
-    if len(norm_regs) == 1:
-        bits.append(f"والفقرة ({norm_regs[0]}) من لائحته التنفيذية" if bits else f"الفقرة ({norm_regs[0]}) من اللائحة التنفيذية")
-    elif len(norm_regs) == 2:
-        bits.append(
-            f"والفقرتان ({norm_regs[0]}) و({norm_regs[1]}) من لائحته التنفيذية"
-            if bits else f"الفقرتان ({norm_regs[0]}) و({norm_regs[1]}) من اللائحة التنفيذية"
-        )
-    elif len(norm_regs) > 2:
-        mid = " و".join(f"({k})" for k in norm_regs[:-1])
-        bits.append(
-            f"والفقرات {mid} و({norm_regs[-1]}) من لائحته التنفيذية"
-            if bits else f"الفقرات {mid} و({norm_regs[-1]}) من اللائحة التنفيذية"
-        )
+    # بند واحد = فقرة لائحة واحدة فقط (لا والفقرتان/الفقرات المدمجة)
+    if norm_regs:
+        rr = norm_regs[0]
+        bits.append(f"والفقرة ({rr}) من لائحته التنفيذية" if bits else f"الفقرة ({rr}) من اللائحة التنفيذية")
     if vpara and vtable:
         bits.append(
             f"والفقرة ({vpara}) من جدول المخالفات رقم ({vtable}) الملحق بالنظام"
@@ -1987,26 +1870,149 @@ def expand_article_ids(selected_ids) -> list[str]:
     return out
 
 
+def _singularize_dual_paragraph_cite(cite: str, reg_key: str | None = None) -> str:
+    """حوّل إسناد «والفقرتان (A) و(B)» إلى فقرة مفردة."""
+    c = str(cite or "").strip()
+    if not c:
+        return c
+    # والفقرتان (A) و(B) / الفقرتان (A) و(B)
+    m = re.search(
+        r"(وال)?الفقرتان\s*\(\s*([^)]+?)\s*\)\s*و\s*\(\s*([^)]+?)\s*\)",
+        c,
+    )
+    if m:
+        a = str(m.group(2) or "").strip()
+        b = str(m.group(3) or "").strip()
+        chosen = str(reg_key or a).strip() or a
+        if chosen not in {a, b}:
+            chosen = a
+        prefix = "والفقرة" if m.group(1) else "الفقرة"
+        c = c[: m.start()] + f"{prefix} ({chosen})" + c[m.end() :]
+    # الفقرتان (1، 2) داخل المادة
+    m2 = re.search(r"الفقرتان\s*\(\s*([^)]+?)\s*\)", c)
+    if m2 and "،" in m2.group(1):
+        parts = [p.strip() for p in re.split(r"[،,]", m2.group(1)) if p.strip()]
+        chosen = str(reg_key or (parts[0] if parts else "")).strip()
+        if chosen:
+            # إن كان المفتاح كامل مثل 62/1 استخدم الجزء بعد /
+            if "/" in chosen and chosen.split("/", 1)[0] in c:
+                leaf = chosen.split("/")[-1]
+            else:
+                leaf = chosen
+            # فضّل الرقم المطابق من القائمة إن وُجد
+            for p in parts:
+                if p == chosen or p == leaf or chosen.endswith("/" + p):
+                    leaf = p
+                    break
+            c = c[: m2.start()] + f"الفقرة ({leaf})" + c[m2.end() :]
+    # والفقرتان (63/1، 63/2)
+    m3 = re.search(r"(وال)?الفقرتان\s*\(\s*([^)]*?[،,][^)]*?)\s*\)", c)
+    if m3:
+        parts = [p.strip() for p in re.split(r"[،,]", m3.group(2)) if p.strip()]
+        chosen = str(reg_key or (parts[0] if parts else "")).strip() or (parts[0] if parts else "")
+        prefix = "والفقرة" if m3.group(1) else "الفقرة"
+        if chosen:
+            c = c[: m3.start()] + f"{prefix} ({chosen})" + c[m3.end() :]
+    c = re.sub(r"\s+", " ", c).strip()
+    return c
+
+
+def _extract_regs_from_dual_cite(cite: str) -> list[str]:
+    c = str(cite or "")
+    m = re.search(
+        r"(?:وال)?الفقرتان\s*\(\s*([^)]+?)\s*\)\s*و\s*\(\s*([^)]+?)\s*\)",
+        c,
+    )
+    if m:
+        return [m.group(1).strip(), m.group(2).strip()]
+    m = re.search(r"(?:وال)?الفقرتان\s*\(\s*([^)]*?[،,][^)]*?)\s*\)", c)
+    if m:
+        return [p.strip() for p in re.split(r"[،,]", m.group(1)) if p.strip()]
+    return []
+
+
+def _statutory_body_for_reg(reg_key: str) -> str:
+    key = str(reg_key or "").strip()
+    if not key:
+        return ""
+    body = TRAFFIC_STATUTORY_TEXTS.get(key) or ""
+    if not body and key in {"1/51", "51/1"}:
+        body = TRAFFIC_STATUTORY_TEXTS.get("1/51") or TRAFFIC_STATUTORY_TEXTS.get("51/1") or ""
+    return str(body or "").strip().rstrip(" .")
+
+
 def split_pipe_conviction_text(text: str) -> list[str]:
-    """قسّم سطر إدانة يحتوي | داخل النص الرسمي إلى بنود متتالية بلا |."""
+    """قسّم سطر إدانة يحتوي | أو إسناداً مزدوجاً إلى بنود متتالية بصيغة المفرد بلا |."""
     t = str(text or "").strip()
     if not t:
         return []
-    if "|" not in t:
-        return [t]
+
+    def _line(cite: str, reg: str | None, body: str) -> str:
+        cite_s = _singularize_dual_paragraph_cite(cite, reg)
+        if "الفقرتان" in cite_s or "والفقرتان" in cite_s:
+            cite_s = re.sub(
+                r"(وال)?الفقرتان\s*\([^)]+\)(?:\s*و\s*\([^)]+\))?",
+                (f"والفقرة ({reg})" if reg else "والفقرة"),
+                cite_s,
+                count=1,
+            )
+        body = str(body or "").strip().rstrip(" .")
+        return f"{cite_s}، والتي تنص على: ( {body} )." if body else cite_s
+
     m = re.match(r"^(.*?)،\s*والتي تنص على:\s*\(\s*(.*?)\s*\)\.?\s*$", t, flags=re.S)
-    if not m:
-        # تقسيم خام مع الحفاظ على أجزاء غير فارغة
-        return [p.strip().rstrip(".") + ("." if p.strip() and not p.strip().endswith((".", ")", "»")) else "") for p in t.split("|") if p.strip()]
-    cite = m.group(1).strip()
-    body = m.group(2).strip()
-    parts = [p.strip().rstrip(" .") for p in body.split("|") if p.strip()]
-    if len(parts) <= 1:
-        return [t.replace("|", " ").strip()]
-    out = []
-    for part in parts:
-        out.append(f"{cite}، والتي تنص على: ( {part} ).")
-    return out
+    if m:
+        cite = m.group(1).strip()
+        body = m.group(2).strip()
+        regs = _extract_regs_from_dual_cite(cite)
+        body_parts = [p.strip().rstrip(" .") for p in body.split("|") if p.strip()] if "|" in body else []
+        # إسناد مزدوج → بندين مفردين (الفقرة الأولى ثم الثانية) دون تكرار «والفقرتان»
+        if regs and len(regs) >= 2:
+            out = []
+            for i, reg in enumerate(regs):
+                if body_parts and i < len(body_parts):
+                    part = body_parts[i]
+                else:
+                    part = _statutory_body_for_reg(reg) or (body if i == 0 else "")
+                if not part:
+                    continue
+                out.append(_line(cite, reg, part))
+            if out:
+                return out
+        if "|" in body and body_parts:
+            out = []
+            for i, part in enumerate(body_parts):
+                reg = regs[i] if i < len(regs) else (regs[0] if regs else None)
+                out.append(_line(cite, reg, part))
+            return out
+        if "الفقرتان" in cite or "والفقرتان" in cite:
+            return [_line(cite, regs[0] if regs else None, body)]
+        return [t]
+    if "|" not in t:
+        if "الفقرتان" in t or "والفقرتان" in t:
+            regs = _extract_regs_from_dual_cite(t)
+            if len(regs) >= 2:
+                out = []
+                for reg in regs:
+                    part = _statutory_body_for_reg(reg)
+                    cite_s = _singularize_dual_paragraph_cite(t, reg)
+                    if part:
+                        # إن لم تكن صيغة «والتي تنص» موجودة، ابنِ إسناداً مبسّطاً من النص بعد التفريد
+                        if "والتي تنص على:" not in cite_s:
+                            # اقتطع شروح العلة القديمة بعد ؛ إن وُجدت
+                            cite_s = cite_s.split("؛", 1)[0].strip().rstrip(" .")
+                            out.append(f"{cite_s}، والتي تنص على: ( {part} ).")
+                        else:
+                            out.append(_line(cite_s.split("، والتي تنص على:")[0].strip(), reg, part))
+                    else:
+                        out.append(_singularize_dual_paragraph_cite(t, reg))
+                return [x for x in out if x]
+            return [_singularize_dual_paragraph_cite(t, regs[0] if regs else None)]
+        return [t]
+    return [
+        p.strip().rstrip(".") + ("." if p.strip() and not p.strip().endswith((".", ")", "»")) else "")
+        for p in t.split("|")
+        if p.strip()
+    ]
 
 
 def _apply_split_articles() -> None:
