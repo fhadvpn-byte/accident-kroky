@@ -2977,14 +2977,8 @@ DEFAULT_REPORT_STATE = {
     "p1_title_input": "قائد المركبة الأولى (الطرف الأول)",
     "p2_role_select": "قائد المركبة الثانية (الطرف الثاني)",
     "p2_custom_title": "الطرف الثاني",
-    "p1_reasons": (
-        "بناءً على المعاينة الفنية وتطبيق قواعد المساءلة المرورية واستناداً إلى المادة (60) والفقرات (60/1، 60/2، 60/3) من اللائحة التنفيذية.\n"
-        "عدم التأكد من خلو الطريق وأخذ الحيطة والحذر اللازمين قبل المناورة أو التجاوز."
-    ),
-    "p2_reasons": (
-        "استناداً إلى المادة (60) والفقرة (60/2) من نظام المرور ولائحته التنفيذية.\n"
-        "الإهمال وضعف الانتباه وعدم تفادي الخطأ الممكن تلافيه أثناء السير أو العبور."
-    ),
+    "p1_reasons": "",
+    "p2_reasons": "",
     "selected_articles": [],
     "accident_nature": "حادث مروري اعتيادي (تلفيات مادية)",
     "rights_status": "انقضاء الحق الخاص بالتنازل والصلح، ولا يوجد حق عام",
@@ -5773,17 +5767,25 @@ def _signature_data_url(*names):
     return ""
 
 def _is_liability_preamble_line(raw: str) -> bool:
-    """السطر التمهيدي الأول لا يُدرج تحته نص المواد النظامية."""
+    """ديباجة الصندوق أو أسطر تمهيدية لا تُدرج كبنود أ/ب/ج."""
     text = str(raw or "").strip().lstrip("-•*⚠️ ").strip()
     if not text:
         return True
     if text.startswith("بناءً على المعاينة الفنية"):
         return True
+    if text.startswith("بعد المعاينة واستكمال إجراءات الاستدلال"):
+        return True
     if text.startswith("تنبيه نظامي"):
         return True
+    if text.startswith("وعليه يوصى"):
+        return True
+    # ديباجة المادة 60 المكررة داخل البنود
+    if re.search(r"استناداً\s*إلى\s*المادة\s*\(\s*60\s*\)", text) and re.search(r"60\s*/\s*2", text):
+        if "لعدم" not in text and "؛" not in text and "والتي تنص" not in text:
+            return True
     if text.startswith("استناداً إلى") and "القرائن الفنية" in text:
         return True
-    if text.startswith("وعليه يوصى"):
+    if text.startswith("تتحدد المسؤولية على النحو"):
         return True
     return False
 
@@ -6037,39 +6039,23 @@ def _parse_violation_table_from_label(label: str) -> tuple[str, str]:
 
 
 def _literal_statute_line_for_article(art: dict) -> str:
-    """نص إدانة حرفي للمادة المختارة فقط — بدون مواد افتراضية أو اختصار إنشائي."""
+    """سطر إدانة نظامي مكتمل: إسناد المواد + علة المخالفة (صيغة compactConviction المعتمدة)."""
     if not isinstance(art, dict):
         return ""
+    # فضّل النص المعتمد في compactConviction إن وُجد
+    compact = str(art.get("compactConviction") or "").strip()
+    if compact:
+        compact = re.sub(r"\s+", " ", compact).strip().rstrip(" .")
+        return compact + "."
     keys = [str(k).strip() for k in (art.get("statuteKeys") or []) if str(k).strip()]
-    # لا تُقحم مواداً غير موجودة في statuteKeys
-    st_map = globals().get("TRAFFIC_STATUTORY_TEXTS") or {}
-    # اختر أفضل مفتاح نصي للاقتباس: أول فقرة لائحة إن وُجدت وإلا المادة الأم
-    quote_key = ""
-    quote = ""
+    system_keys, reg_keys = [], []
+    sys_set = globals().get("_TRAFFIC_SYSTEM_ARTICLE_KEYS") or set()
     for k in keys:
-        tx = str(st_map.get(k) or "").strip()
-        if tx and "/" in k:
-            quote_key, quote = k, tx
-            break
-    if not quote:
-        for k in keys:
-            tx = str(st_map.get(k) or "").strip()
-            if tx:
-                quote_key, quote = k, tx
-                break
-    if not quote:
-        quote = str(art.get("resultPoint") or art.get("legalOpinion") or "").strip()
-    quote = re.sub(r"\s+", " ", quote).strip().strip("«»\"' ").rstrip(".")
-    # بناء صيغة الإسناد من المفاتيح المختارة فقط
-    system_keys = []
-    reg_keys = []
-    for k in keys:
-        if k in (globals().get("_TRAFFIC_SYSTEM_ARTICLE_KEYS") or set()) or (k.isdigit() or k in ("8/ج",)):
+        if k in sys_set or k.isdigit() or k == "8/ج":
             if k not in system_keys:
                 system_keys.append(k)
         elif "/" in k and k not in reg_keys:
             reg_keys.append(k)
-    # إن لم تُصنَّف: اعتبر أول مفتاح بلا / مادة نظام، والباقي فقرات
     if not system_keys and not reg_keys and keys:
         for k in keys:
             (system_keys if "/" not in k or k == "8/ج" else reg_keys).append(k)
@@ -6077,14 +6063,14 @@ def _literal_statute_line_for_article(art: dict) -> str:
     if len(system_keys) == 1:
         cite_bits.append(f"المادة ({system_keys[0]}) من نظام المرور")
     elif len(system_keys) == 2:
-        cite_bits.append(f"المادتين ({system_keys[0]}) و({system_keys[1]}) من نظام المرور")
+        cite_bits.append(f"المادتان ({system_keys[0]}) و({system_keys[1]}) من نظام المرور")
     elif len(system_keys) > 2:
         mid = " و".join(f"({k})" for k in system_keys[:-1])
         cite_bits.append(f"المواد {mid} و({system_keys[-1]}) من نظام المرور")
     if len(reg_keys) == 1:
         cite_bits.append(f"الفقرة ({reg_keys[0]}) من لائحته التنفيذية")
     elif len(reg_keys) == 2:
-        cite_bits.append(f"الفقرتين ({reg_keys[0]}) و({reg_keys[1]}) من لائحته التنفيذية")
+        cite_bits.append(f"الفقرتان ({reg_keys[0]}) و({reg_keys[1]}) من لائحته التنفيذية")
     elif len(reg_keys) > 2:
         mid = " و".join(f"({k})" for k in reg_keys[:-1])
         cite_bits.append(f"الفقرات {mid} و({reg_keys[-1]}) من لائحته التنفيذية")
@@ -6099,12 +6085,27 @@ def _literal_statute_line_for_article(art: dict) -> str:
     elif vtable:
         cite_bits.append(f"جدول المخالفات رقم ({vtable}) الملحق بالنظام")
     if not cite_bits:
-        code = str(art.get("code") or "").strip()
-        cite_bits.append(code or "الأحكام النظامية المختارة")
+        return ""
     cite = " و".join(cite_bits)
-    if quote:
-        return f"مخالفة {cite} والتي تنص على: «{quote}»."
-    return f"مخالفة {cite}."
+    reason = str(art.get("resultPoint") or "").strip()
+    reason = re.sub(r"\s+", " ", reason).strip().rstrip(".")
+    reason = re.sub(
+        r"^(?:ثبوت\s+)?(?:المخالفة|المسؤولية|التعدي|التفريط)\s*(?:استناداً\s*إلى)?\s*",
+        "",
+        reason,
+    ).strip()
+    if not reason:
+        label = str(art.get("label") or "")
+        m = re.search(r"-\s*(.+)$", label)
+        reason = (m.group(1).strip() if m else "").rstrip(".")
+    if not reason:
+        # ممنوع إخراج إسناد أصم بلا نص/علة
+        return ""
+    if reason.startswith("ل"):
+        tail = reason
+    else:
+        tail = "ل" + reason
+    return f"{cite}؛ {tail}."
 
 
 def _literal_conviction_texts(selected_ids=None) -> list[str]:
@@ -6133,20 +6134,120 @@ def _compact_conviction_texts(selected_ids=None) -> list[str]:
     return _literal_conviction_texts(selected_ids)
 
 
-def _reason_lines_from_text(reasons_text: str) -> list[str]:
-    lines = []
+def _is_bare_statute_cite_line(text: str) -> bool:
+    """سطر إسناد أصم: يذكر مادة/فقرة دون علة المخالفة."""
+    t = str(text or "").strip()
+    if not t:
+        return False
+    if _is_liability_preamble_line(t):
+        return True
+    has_cite = bool(re.search(r"(?:المادة|المادتان|المادتين|المواد|الفقرة|الفقرتان|الفقرات|اللائحة)\s*\(", t))
+    if not has_cite:
+        return False
+    # مكتمل إن وُجدت علة بعد فاصلة منقوطة أو صيغ «لعدم/والتي تنص/؛ ل»
+    if "؛" in t or "والتي تنص" in t or re.search(r"[؛:]\s*ل", t):
+        return False
+    if re.search(r"(?:^|\s)لعدم\s", t) or re.search(r"(?:^|\s)ل(?:عدم|قياد|تجاوز|انحر|استعم)", t):
+        return False
+    # «استناداً إلى المادة...» بلا تتمة = أصم
+    if t.startswith("استناداً إلى") or t.startswith("مخالفة المادة") or t.startswith("تطبيق المادة"):
+        return True
+    # إسناد فقط بلا فعل علة
+    if has_cite and len(t) < 160 and "لعدم" not in t and "؛" not in t:
+        return True
+    return False
+
+
+def _match_article_for_bare_cite(text: str):
+    """اربط سطر إسناد أصم بأقرب مادة في TRAFFIC_LAW_ARTICLES."""
+    codes = _extract_statute_codes_from_text(text)
+    if not codes:
+        return None
+    art_map = globals().get("TRAFFIC_LAW_BY_ID") or {}
+    articles = list(art_map.values()) if isinstance(art_map, dict) else list(globals().get("TRAFFIC_LAW_ARTICLES") or [])
+    best, best_score = None, -1
+    code_set = set(codes)
+    for art in articles:
+        if not isinstance(art, dict):
+            continue
+        keys = [str(k).strip() for k in (art.get("statuteKeys") or []) if str(k).strip()]
+        if not keys:
+            continue
+        score = len(code_set.intersection(keys))
+        # فضّل تطابقاً على فقرات دقيقة
+        score += sum(2 for k in keys if k in code_set and "/" in k)
+        if score > best_score:
+            best, best_score = art, score
+    return best if best_score > 0 else None
+
+
+def _complete_bare_statute_line(text: str) -> str:
+    """أكمل سطر الإسناد الأصم بنص نظامي كامل أو احذفه إن تعذّر."""
+    art = _match_article_for_bare_cite(text)
+    if not art:
+        return ""
+    return _literal_statute_line_for_article(art)
+
+
+def sanitize_liability_reason_lines(reasons_text: str) -> list[str]:
+    """نظّف بنود الأسباب: احذف الديباجة، وأكمل الأسطر الصمّاء، وامنع التكرار."""
+    out: list[str] = []
+    seen: set[str] = set()
     for raw in str(reasons_text or "").splitlines():
         ln = str(raw or "").strip()
         ln = re.sub(r"^[-•*]+\s*", "", ln)
         ln = re.sub(r"^[أ-ي]\s*[.\)\-]\s*", "", ln)
         ln = re.sub(r"^\d+\s*[.\)\-]\s*", "", ln)
         ln = ln.strip()
-        if ln:
-            lines.append(ln if ln.endswith((".", "»")) else ln + ".")
-    return lines
+        if not ln or _is_liability_preamble_line(ln):
+            continue
+        if _is_bare_statute_cite_line(ln):
+            ln = _complete_bare_statute_line(ln)
+            if not ln:
+                continue
+        # أسطر علة بلا إسناد: اتركها إن كانت substantive، وإلا تجاهل
+        if ln.startswith("استناداً إلى") and _is_bare_statute_cite_line(ln):
+            continue
+        ln = ln if ln.endswith((".", "»")) else ln + "."
+        # وحّد بادئة «مخالفة » القديمة إلى الصيغة المعتمدة إن أمكن
+        if ln.startswith("مخالفة المادة") or ln.startswith("مخالفة الماد"):
+            completed = _complete_bare_statute_line(ln)
+            if completed:
+                ln = completed if completed.endswith(".") else completed + "."
+        key = re.sub(r"\s+", " ", ln)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(ln)
+    return out
+
+
+def _reason_lines_from_text(reasons_text: str) -> list[str]:
+    return sanitize_liability_reason_lines(reasons_text)
+
+
+def sanitize_and_store_liability_reasons(field_id: str) -> str:
+    """عند التحميل/الطباعة: نظّف المسودة المخزّنة للطرف إن احتوت ديباجة أو أسطر صمّاء."""
+    if field_id not in ("p1_reasons", "p2_reasons"):
+        return _read_tab3_saved_text(field_id)
+    raw = _read_tab3_saved_text(field_id)
+    cleaned_lines = sanitize_liability_reason_lines(raw)
+    cleaned = "\n".join(cleaned_lines)
+    if cleaned != str(raw or "").strip():
+        manual = _tab3_text_is_manual(field_id)
+        _write_tab3_saved_text(field_id, cleaned, mark_manual=True if manual else None)
+        _bump_tab3_text_rev(field_id)
+    return cleaned
 
 
 def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ratio, p2_reasons):
+    # نظّف المسودات القديمة (ديباجة مكررة / إسناد أصم) قبل البناء
+    try:
+        p1_reasons = "\n".join(sanitize_liability_reason_lines(p1_reasons))
+        p2_reasons = "\n".join(sanitize_liability_reason_lines(p2_reasons))
+    except Exception:
+        p1_reasons = str(p1_reasons or "")
+        p2_reasons = str(p2_reasons or "")
     # أولاً/ثانياً للأطراف فقط — مواد المدان تُرقَّم بحروف أ. ب. ج. مع إزاحة
     party_ords = ("أولاً", "ثانياً")
     letter_marks = (
@@ -6257,10 +6358,9 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         return ("متوف" in health) or health in ("وفاة", "متوفي")
 
     def _conviction_lis(reasons_text: str, unlic: bool, *, field_id: str = "", allow_article_fallback: bool = True) -> str:
-        # المصدر: نص حقل الأسباب الفعلي (بما فيه التعديل اليدوي)
-        texts = _reason_lines_from_text(reasons_text)
+        # المصدر: نص حقل الأسباب بعد التنظيف (بدون ديباجة أو أسطر صمّاء)
+        texts = sanitize_liability_reason_lines(reasons_text)
         if not texts:
-            # لا تُعد إدراج مواد بعد مسح يدوي أو تفريغ مقصود للحقل
             manual = bool(field_id) and _tab3_text_is_manual(field_id)
             saved_exists = bool(field_id) and (
                 (TAB3_LOCKED_TEXT_BY_ID.get(field_id) or {}).get("saved") in st.session_state
@@ -6269,13 +6369,15 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
                 saved_exists and not str(reasons_text or "").strip()
             ):
                 texts = list(_literal_conviction_texts(st.session_state.get("selected_articles") or []))
+                texts = sanitize_liability_reason_lines("\n".join(texts))
         if unlic:
-            lic_line = (
-                "مخالفة المادة (32) من نظام المرور والفقرة (11) من جدول المخالفات رقم (5) الملحق به "
-                "والتي تنص على: «يحظر على أي شخص قيادة أي مركبة قبل الحصول على رخصة القيادة اللازمة وفقاً لأحكام هذا النظام ولائحته»."
+            art32 = (globals().get("TRAFFIC_LAW_BY_ID") or {}).get("art_32")
+            lic_line = _literal_statute_line_for_article(art32) if isinstance(art32, dict) else (
+                "المادة (32) من نظام المرور والفقرة (11) من جدول المخالفات رقم (5) الملحق بالنظام؛ "
+                "لقيادة المركبة قبل الحصول على رخصة القيادة اللازمة."
             )
-            if not any("المادة (32)" in t for t in texts):
-                texts.append(lic_line)
+            if lic_line and not any("المادة (32)" in t for t in texts):
+                texts.append(lic_line if lic_line.endswith(".") else lic_line + ".")
         li = []
         for i, tx in enumerate(texts):
             letter = letter_marks[i] if i < len(letter_marks) else str(i + 1)
@@ -6309,46 +6411,37 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
             f"{ul}{deceased_note}</div>"
         )
 
-    def _inn(ord_label, ts, unlic, party_idx: int = 1):
-        """طرف بريء 0%: إعفاء استناداً للمادة (60) + مخالفات إدارية مستقلة عند الاقتضاء."""
+    def _inn(ord_label, ts, unlic, reasons_text: str = "", party_idx: int = 1):
+        """طرف بريء 0%: إعفاء (60)/(60/2) دون بنود إدانة قديمة + مخالفات إدارية مستقلة / سقوط (79/2)."""
         adm_bits = []
-        if _party_is_deceased(ts, party_idx):
-            adm_bits.append(
-                "<div class='liability-innocent liability-admin-note'>"
-                f"علماً بأن المخالفات المرورية الإدارية تسقط عن المتوفى ({ts}) بموجب المادة (79/2) من نظام المرور، "
-                "دون إخلال بما يتقرر للحقوق الخاصة شرعاً ونظاماً."
-                "</div>"
+        try:
+            admin_lines = _admin_violation_lines_for_zero_ratio(
+                html.unescape(str(ts)),
+                reasons_text or "",
+                selected_ids=st.session_state.get("selected_articles") or [],
+                party_index=party_idx,
             )
-        elif unlic:
-            adm_bits.append(
-                "<div class='liability-innocent liability-admin-note'>"
-                f"ثبتت مخالفة إدارية مستقلة على ({ts}) بقيادة المركبة قبل الحصول على رخصة القيادة اللازمة "
+        except Exception:
+            admin_lines = []
+        if not admin_lines and _party_is_deceased(ts, party_idx):
+            admin_lines = [
+                f"• بالنسبة لـ({ts}): تسقط المخالفات المرورية الإدارية بوفاة المخالف بموجب المادة (79/2) من نظام المرور، "
+                "مع بقاء المسؤولية في الحقوق الخاصة وفق الوجه الشرعي والنظامي."
+            ]
+        elif not admin_lines and unlic and not _party_is_deceased(ts, party_idx):
+            admin_lines = [
+                f"• ثبتت مخالفة إدارية مستقلة على ({ts}) بقيادة المركبة قبل الحصول على رخصة القيادة اللازمة "
                 f"وفق المادة (32) من نظام المرور والفقرة (11) من جدول المخالفات رقم (5) الملحق به، "
                 "وهي مخالفة إدارية مستقلة لا علاقة سببية لها بوقوع الحادث وفق الفقرة (60/1) من اللائحة التنفيذية، "
                 "ولا تؤثر على إعفائه من مسؤولية الحادث (0%)."
-                "</div>"
+            ]
+        for line in admin_lines:
+            clean = re.sub(r"^[-•*]+\s*", "", str(line or "").strip())
+            if not clean:
+                continue
+            adm_bits.append(
+                f"<div class='liability-innocent liability-admin-note'>{html.escape(clean)}</div>"
             )
-        try:
-            parties = list(st.session_state.get("parties") or [])
-            row = _resolve_party_for_liability_slot(html.unescape(str(ts)), party_index=party_idx, parties=parties)
-            plabel = str((row or {}).get("الطرف") or "").strip()
-            for veh in list(st.session_state.get("vehicles") or []):
-                if not isinstance(veh, dict):
-                    continue
-                if plabel and str(veh.get("الطرف") or "").strip() == plabel:
-                    vins = str(veh.get("التأمين") or "")
-                    if any(x in vins for x in ("غير مؤمن", "غير مؤمنة", "منته")) and not _party_is_deceased(ts, party_idx):
-                        adm_bits.append(
-                            "<div class='liability-innocent liability-admin-note'>"
-                            f"ثبتت مخالفة إدارية مستقلة على ({ts}) بعدم وجود تأمين سارٍ للمركبة "
-                            "وفق المادة (8/ج) من نظام المرور والفقرة (3) من جدول المخالفات رقم (1) الملحق به، "
-                            "وهي مخالفة إدارية مستقلة لا علاقة سببية لها بوقوع الحادث وفق الفقرة (60/1) من اللائحة التنفيذية، "
-                            "ولا تؤثر على إعفائه من مسؤولية الحادث (0%)."
-                            "</div>"
-                        )
-                    break
-        except Exception:
-            pass
         adm = "".join(adm_bits)
         return (
             "<div class='liability-block liability-innocent-wrap'>"
@@ -6385,11 +6478,11 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
     if p1_ratio > 0:
         party_blocks.append(_conv(party_ords[0], safe_p1_title, p1_ratio, u1, reasons_text=p1_reasons, party_idx=1))
     else:
-        party_blocks.append(_inn(party_ords[0], safe_p1_title, u1, party_idx=1))
+        party_blocks.append(_inn(party_ords[0], safe_p1_title, u1, reasons_text=p1_reasons, party_idx=1))
     if p2_ratio > 0:
         party_blocks.append(_conv(party_ords[1], safe_p2_title, p2_ratio, u2, reasons_text=p2_reasons, party_idx=2))
     elif not _solo_single_party:
-        party_blocks.append(_inn(party_ords[1], safe_p2_title, u2, party_idx=2))
+        party_blocks.append(_inn(party_ords[1], safe_p2_title, u2, reasons_text=p2_reasons, party_idx=2))
 
     joined_parties = party_blocks[0] if party_blocks else ""
     if len(party_blocks) > 1:
@@ -10790,14 +10883,22 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         and not _tab3_text_is_manual("p1_reasons")
         and _is_blank_form_value(_read_tab3_saved_text("p1_reasons"))
     ):
-        _write_tab3_saved_text("p1_reasons", DEFAULT_REPORT_STATE["p1_reasons"], mark_manual=False)
+        _write_tab3_saved_text("p1_reasons", "", mark_manual=False)
     if (
         "saved_p2_reasons_text" not in st.session_state
         and "p2_reasons" not in st.session_state
         and not _tab3_text_is_manual("p2_reasons")
         and _is_blank_form_value(_read_tab3_saved_text("p2_reasons"))
     ):
-        _write_tab3_saved_text("p2_reasons", DEFAULT_REPORT_STATE["p2_reasons"], mark_manual=False)
+        _write_tab3_saved_text("p2_reasons", "", mark_manual=False)
+    # تنظيف مسودات قديمة مرة واحدة لكل جلسة عند الدخول للتبويب
+    if not st.session_state.get("_liability_reasons_sanitized_once"):
+        try:
+            sanitize_and_store_liability_reasons("p1_reasons")
+            sanitize_and_store_liability_reasons("p2_reasons")
+            st.session_state["_liability_reasons_sanitized_once"] = True
+        except Exception:
+            pass
     if not isinstance(st.session_state.get("custom_p1_ratio"), int):
         try:
             st.session_state.custom_p1_ratio = int(st.session_state.get("custom_p1_ratio") or 75)
