@@ -2725,21 +2725,26 @@ def sync_page1_to_vault(
     if "_p1_vault" not in st.session_state:
         st.session_state["_p1_vault"] = dict(ALL_PAGE1_DEFAULTS)
     vault = st.session_state["_p1_vault"]
-    # ادفع قيم الودجات إلى saved_acc_* دون تعيين عكسي على الودجت
+    # ادفع قيم الودجات إلى saved_acc_* حتى لو فارغة (تفريغ يدوي مقصود)
     for widget_key, saved_key in WIDGET_TO_SAVED_ACC.items():
-        if widget_key in st.session_state and not _is_blank_p1_value(st.session_state.get(widget_key)):
+        if widget_key in st.session_state:
             st.session_state[saved_key] = st.session_state.get(widget_key)
     keys_to_sync = list(ALL_PAGE1_DEFAULTS.keys()) + list(PAGE1_EXTRA_SYNC_KEYS) + list(extra_keys or [])
     for key in keys_to_sync:
         if key in WIDGET_TO_SAVED_ACC:
-            new_val = _read_core_accident_value(key)
+            # إن وُجد الودجت في الجلسة فقراءته هي المصدر حتى لو ""
+            if key in st.session_state:
+                new_val = st.session_state.get(key)
+            else:
+                new_val = _read_core_accident_value(key)
             old_val = vault.get(key)
             if (
                 not allow_blank_overwrite
+                and key not in st.session_state
                 and _is_blank_p1_value(new_val)
                 and not _is_blank_p1_value(old_val)
             ):
-                st.session_state[WIDGET_TO_SAVED_ACC[key]] = _clone_page1_value(old_val)
+                # حماية التنقل بين التبويبات فقط — لا تمنع المسح اليدوي للطرف الأول
                 continue
             vault[key] = _clone_page1_value(new_val)
             st.session_state[WIDGET_TO_SAVED_ACC[key]] = _clone_page1_value(new_val)
@@ -2751,10 +2756,10 @@ def sync_page1_to_vault(
         if (
             not allow_blank_overwrite
             and key in PAGE1_CORE_TEXT_KEYS
+            and key not in st.session_state
             and _is_blank_p1_value(new_val)
             and not _is_blank_p1_value(old_val)
         ):
-            # لا تعيّن على مفتاح ودجت — خزّن في الخزنة/saved فقط
             continue
         vault[key] = _clone_page1_value(new_val)
     if not write_disk:
@@ -2774,23 +2779,25 @@ def ensure_core_accident_fields_from_vault() -> None:
     if not isinstance(vault, dict):
         vault = {}
     for widget_key, saved_key in WIDGET_TO_SAVED_ACC.items():
+        # إن وُجد saved_* (حتى "") فهو تفريغ مقصود — لا تملأه من الخزنة
+        if saved_key in st.session_state:
+            if widget_key not in st.session_state and not _is_blank_p1_value(st.session_state.get(saved_key)):
+                st.session_state[widget_key] = st.session_state.get(saved_key)
+            continue
         candidates = (
-            st.session_state.get(saved_key),
             vault.get(widget_key),
             vault.get(saved_key),
             st.session_state.get("acc_loc_value") if widget_key == "p1_acc_location" else None,
         )
         best = next((c for c in candidates if not _is_blank_p1_value(c)), None)
-        if best is not None and _is_blank_p1_value(st.session_state.get(saved_key)):
+        if best is not None:
             st.session_state[saved_key] = _clone_page1_value(best)
-        # لا تُعيّن على مفتاح الودجت إن وُجد — فقط عند الغياب التام
         if widget_key not in st.session_state and not _is_blank_p1_value(st.session_state.get(saved_key)):
             st.session_state[widget_key] = st.session_state.get(saved_key)
     for key in ("hijri_date", "p1_acc_date", "p1_acc_time"):
         vault_val = vault.get(key)
+        # ازرع فقط عند غياب المفتاح تماماً — لا تستبدل تفريغاً يدوياً
         if key not in st.session_state and not _is_blank_p1_value(vault_val):
-            st.session_state[key] = _clone_page1_value(vault_val)
-        elif _is_blank_p1_value(st.session_state.get(key)) and not _is_blank_p1_value(vault_val):
             st.session_state[key] = _clone_page1_value(vault_val)
     loc = str(_read_core_accident_value("p1_acc_location") or "").strip()
     if loc:
@@ -3166,13 +3173,16 @@ def _clone_form_value(value):
 
 def _ensure_tab3_locked_text_defaults() -> None:
     for spec in TAB3_LOCKED_TEXT_SPECS:
-        st.session_state.setdefault(spec["saved"], "")
         st.session_state.setdefault(spec["manual"], False)
         st.session_state.setdefault(spec["rev"], 0)
-        # ترحيل القيم القديمة من مفتاح المرآة إن وُجدت
-        legacy = st.session_state.get(spec["id"])
-        if _is_blank_form_value(st.session_state.get(spec["saved"])) and not _is_blank_form_value(legacy):
-            st.session_state[spec["saved"]] = str(legacy)
+        # ترحيل legacy مرة واحدة فقط عند غياب saved_* تماماً — لا تملأ "" بعد المسح اليدوي
+        if spec["saved"] not in st.session_state:
+            legacy = st.session_state.get(spec["id"])
+            if not _is_blank_form_value(legacy) and not st.session_state.get(spec["manual"]):
+                st.session_state[spec["saved"]] = str(legacy)
+            else:
+                st.session_state[spec["saved"]] = ""
+        # لا تستبدل saved_* الفارغ من مرآة id بعد أن صار المفتاح موجوداً
 
 
 def _tab3_text_widget_key(field_id: str) -> str:
@@ -3249,8 +3259,31 @@ def _bump_tab3_text_rev(field_id: str) -> None:
         st.session_state[spec["rev"]] = 1
 
 
+def clear_tab3_locked_text(field_id: str) -> None:
+    """فرّغ نص حقل التبويب3 فوراً وبشكل مستقل، واحفظه فارغاً دون رجوع النص القديم."""
+    spec = TAB3_LOCKED_TEXT_BY_ID.get(field_id)
+    if not spec:
+        st.session_state[field_id] = ""
+        return
+    _write_tab3_saved_text(field_id, "", mark_manual=True)
+    _bump_tab3_text_rev(field_id)
+    # أفرغ الظل الدائم حتى لا يعيد reinject النص القديم
+    shadow = st.session_state.get("_PERMANENT_FORM_DATA_")
+    if isinstance(shadow, dict):
+        shadow[spec["saved"]] = ""
+        shadow[field_id] = ""
+        shadow[spec["manual"]] = True
+        for mirror in spec.get("mirrors") or ():
+            shadow[mirror] = ""
+        st.session_state["_PERMANENT_FORM_DATA_"] = shadow
+    try:
+        sync_permanent_form_data(reason=f"clear_{field_id}")
+    except Exception:
+        pass
+
+
 def render_tab3_locked_text_area(field_id: str, label: str, height: int = 110):
-    """text_area مثبت: on_change يحفظ ويقفل؛ زر استعادة تلقائية يرفع rev."""
+    """text_area مثبت: on_change يحفظ ويقفل؛ أزرار استعادة/مسح مستقلة لكل طرف."""
     _ensure_tab3_locked_text_defaults()
     spec = TAB3_LOCKED_TEXT_BY_ID[field_id]
     rev = int(st.session_state.get(spec["rev"]) or 0)
@@ -3258,27 +3291,37 @@ def render_tab3_locked_text_area(field_id: str, label: str, height: int = 110):
     if widget_key not in st.session_state:
         st.session_state[widget_key] = _read_tab3_saved_text(field_id)
     if field_id == "technical_description":
-        head_l, head_m, head_r = st.columns([3.2, 2.2, 1.1])
+        head_l, head_m, head_r = st.columns([3.0, 2.0, 1.6])
     else:
-        head_l, head_r = st.columns([4, 1.2])
+        head_l, head_r = st.columns([3.4, 1.8])
         head_m = None
     with head_r:
         if _tab3_text_is_manual(field_id):
             st.caption("🔒 تعديل يدوي")
-        if st.button(
-            "استعادة تلقائية",
-            key=f"restore_auto_{field_id}_{rev}",
-            use_container_width=True,
-        ):
-            st.session_state[spec["manual"]] = False
-            if field_id == "technical_description":
-                try:
-                    apply_full_accident_narrative(force=True)
-                except Exception:
-                    st.session_state["_pending_full_narrative_force"] = True
-            else:
-                _bump_tab3_text_rev(field_id)
-            st.rerun()
+        btn_a, btn_b = st.columns(2)
+        with btn_a:
+            if st.button(
+                "استعادة تلقائية",
+                key=f"restore_auto_{field_id}_{rev}",
+                use_container_width=True,
+            ):
+                st.session_state[spec["manual"]] = False
+                if field_id == "technical_description":
+                    try:
+                        apply_full_accident_narrative(force=True)
+                    except Exception:
+                        st.session_state["_pending_full_narrative_force"] = True
+                else:
+                    _bump_tab3_text_rev(field_id)
+                st.rerun()
+        with btn_b:
+            if st.button(
+                "🗑️ مسح النص",
+                key=f"clear_text_{field_id}_{rev}",
+                use_container_width=True,
+            ):
+                clear_tab3_locked_text(field_id)
+                st.rerun()
     if head_m is not None:
         with head_m:
             if st.button(
@@ -3298,13 +3341,42 @@ def render_tab3_locked_text_area(field_id: str, label: str, height: int = 110):
             height=height,
             on_change=_make_tab3_text_on_change(field_id, widget_key),
         )
-    # حافظ على المرآة بعد الرسم
+    # حافظ على المرآة بعد الرسم — احترم "" بعد المسح اليدوي
     _write_tab3_saved_text(
         field_id,
         st.session_state.get(widget_key, _read_tab3_saved_text(field_id)),
-        mark_manual=None,
+        mark_manual=True if _tab3_text_is_manual(field_id) else None,
     )
     return _read_tab3_saved_text(field_id)
+
+
+
+def _clear_zero_ratio_liability_reasons(p1_ratio: int, p2_ratio: int) -> None:
+    """إذا أصبحت نسبة أي طرف 0% امسح أسباب إدانته من الحقل والظل والتقرير."""
+    changed = False
+    for field_id, ratio in (("p1_reasons", p1_ratio), ("p2_reasons", p2_ratio)):
+        if int(ratio or 0) > 0:
+            continue
+        current = str(_read_tab3_saved_text(field_id) or "")
+        if current.strip():
+            clear_tab3_locked_text(field_id)
+            changed = True
+        else:
+            # ثبّت الفراغ حتى لا يُعاد ملؤه من الظل/التوليد
+            _write_tab3_saved_text(field_id, "", mark_manual=True)
+            shadow = st.session_state.get("_PERMANENT_FORM_DATA_")
+            spec = TAB3_LOCKED_TEXT_BY_ID.get(field_id)
+            if isinstance(shadow, dict) and spec:
+                if shadow.get(spec["saved"]) not in ("", None) or shadow.get(field_id) not in ("", None):
+                    shadow[spec["saved"]] = ""
+                    shadow[field_id] = ""
+                    shadow[spec["manual"]] = True
+                    st.session_state["_PERMANENT_FORM_DATA_"] = shadow
+                    changed = True
+    if changed:
+        st.session_state.pop("liability_html", None)
+        st.session_state.pop(SAVED_OPINION_TEXT, None)
+
 
 
 def _set_tab3_generated_text(field_id: str, generated: str) -> bool:
@@ -3754,12 +3826,25 @@ def reinject_permanent_form_data() -> int:
     if not isinstance(shadow, dict):
         return 0
     injected = 0
+    locked_saved = set(TAB3_LOCKED_SAVED_KEYS)
+    locked_ids = set(TAB3_LOCKED_TEXT_BY_ID.keys())
     for key in TAB3_PERMANENT_KEYS:
         if key not in shadow:
             continue
         stored = shadow.get(key)
         if _is_blank_form_value(stored):
             continue
+        # نصوص مقفلة: لا تُعد الحقن إذا وُجد المفتاح أو وُسم يدوياً (المسح المقصود يبقى فارغاً)
+        if key in locked_ids:
+            spec = TAB3_LOCKED_TEXT_BY_ID[key]
+            if st.session_state.get(spec["manual"]) or spec["saved"] in st.session_state or key in st.session_state:
+                continue
+        if key in locked_saved:
+            if key in st.session_state:
+                continue
+            owner = next((sp for sp in TAB3_LOCKED_TEXT_SPECS if sp["saved"] == key), None)
+            if owner and st.session_state.get(owner["manual"]):
+                continue
         current = st.session_state.get(key) if key in st.session_state else None
         if key not in st.session_state or _is_blank_form_value(current):
             st.session_state[key] = _clone_form_value(stored)
@@ -3771,6 +3856,11 @@ def get_form_value(key: str, default=None):
     """قراءة من session مع fallback لظل _PERMANENT_FORM_DATA_ — نصوص التبويب3 من saved_*."""
     spec = TAB3_LOCKED_TEXT_BY_ID.get(key)
     if spec:
+        # إن وُجد saved_* في الجلسة (حتى "") فهو المصدر — لا تُعد الملء من الظل بعد المسح اليدوي
+        if spec["saved"] in st.session_state:
+            return str(st.session_state.get(spec["saved"]) or "")
+        if st.session_state.get(spec["manual"]):
+            return str(st.session_state.get(spec["saved"]) or st.session_state.get(key) or "")
         saved_val = st.session_state.get(spec["saved"])
         if not _is_blank_form_value(saved_val):
             return saved_val
@@ -6166,11 +6256,19 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         health = str((row or {}).get("الحالة") or "").strip().replace("ى", "ي")
         return ("متوف" in health) or health in ("وفاة", "متوفي")
 
-    def _conviction_lis(reasons_text: str, unlic: bool) -> str:
-        # المصدر: نص حقل الأسباب الفعلي (بما فيه التعديل اليدوي)، لا selected_articles وحدها
+    def _conviction_lis(reasons_text: str, unlic: bool, *, field_id: str = "", allow_article_fallback: bool = True) -> str:
+        # المصدر: نص حقل الأسباب الفعلي (بما فيه التعديل اليدوي)
         texts = _reason_lines_from_text(reasons_text)
         if not texts:
-            texts = list(_literal_conviction_texts(st.session_state.get("selected_articles") or []))
+            # لا تُعد إدراج مواد بعد مسح يدوي أو تفريغ مقصود للحقل
+            manual = bool(field_id) and _tab3_text_is_manual(field_id)
+            saved_exists = bool(field_id) and (
+                (TAB3_LOCKED_TEXT_BY_ID.get(field_id) or {}).get("saved") in st.session_state
+            )
+            if allow_article_fallback and not manual and not (
+                saved_exists and not str(reasons_text or "").strip()
+            ):
+                texts = list(_literal_conviction_texts(st.session_state.get("selected_articles") or []))
         if unlic:
             lic_line = (
                 "مخالفة المادة (32) من نظام المرور والفقرة (11) من جدول المخالفات رقم (5) الملحق به "
@@ -6189,7 +6287,13 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
 
     def _conv(ord_label, ts, ratio, unlic, reasons_text: str = "", party_idx: int = 1):
         """طرف مدان بنسبة >0: أولاً/ثانياً ثم بنود من حقل الأسباب."""
-        ul = _conviction_lis(reasons_text, unlic)
+        field_id = "p1_reasons" if int(party_idx) == 1 else "p2_reasons"
+        ul = _conviction_lis(
+            reasons_text,
+            unlic,
+            field_id=field_id,
+            allow_article_fallback=int(ratio or 0) > 0,
+        )
         deceased_note = ""
         if _party_is_deceased(ts, party_idx):
             deceased_note = (
@@ -10549,10 +10653,8 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
                 _set_tab3_generated_text("p1_reasons", opinion_text)
             if _p2r > 0:
                 _set_tab3_generated_text("p2_reasons", opinion_text)
-            if _p1r <= 0 and not _tab3_text_is_manual("p1_reasons"):
-                _write_tab3_saved_text("p1_reasons", "", mark_manual=False)
-            if _p2r <= 0 and not _tab3_text_is_manual("p2_reasons"):
-                _write_tab3_saved_text("p2_reasons", "", mark_manual=False)
+        # نسبة 0% → مسح أسباب ذلك الطرف دائماً (مستقل عن الطرف الآخر)
+        _clear_zero_ratio_liability_reasons(_p1r, _p2r)
     # بصمة واحدة فقط — لا تُحدَّث مجدداً بعد محرك القرائن حتى لا تُخفى تغيّراته
     st.session_state.tab3_content_fingerprint = content_fp
     if generated_fields["hasCriminalSuspicion"]:
@@ -10681,9 +10783,20 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         st.session_state.p1_title_input = DEFAULT_REPORT_STATE["p1_title_input"]
     if "p2_custom_title" not in st.session_state:
         st.session_state.p2_custom_title = DEFAULT_REPORT_STATE["p2_custom_title"]
-    if "p1_reasons" not in st.session_state and _is_blank_form_value(_read_tab3_saved_text("p1_reasons")):
+    # لا تزرع نصوصاً افتراضية فوق تفريغ يدوي أو saved_* موجود (حتى لو فارغ)
+    if (
+        "saved_p1_reasons_text" not in st.session_state
+        and "p1_reasons" not in st.session_state
+        and not _tab3_text_is_manual("p1_reasons")
+        and _is_blank_form_value(_read_tab3_saved_text("p1_reasons"))
+    ):
         _write_tab3_saved_text("p1_reasons", DEFAULT_REPORT_STATE["p1_reasons"], mark_manual=False)
-    if "p2_reasons" not in st.session_state and _is_blank_form_value(_read_tab3_saved_text("p2_reasons")):
+    if (
+        "saved_p2_reasons_text" not in st.session_state
+        and "p2_reasons" not in st.session_state
+        and not _tab3_text_is_manual("p2_reasons")
+        and _is_blank_form_value(_read_tab3_saved_text("p2_reasons"))
+    ):
         _write_tab3_saved_text("p2_reasons", DEFAULT_REPORT_STATE["p2_reasons"], mark_manual=False)
     if not isinstance(st.session_state.get("custom_p1_ratio"), int):
         try:
@@ -10782,6 +10895,8 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         else:
             p2_title = p2_role_type
         st.session_state["p2_title"] = p2_title
+    # عند 0% امسح أسباب ذلك الطرف فوراً من الحقل ومن A4
+    _clear_zero_ratio_liability_reasons(p1_ratio, p2_ratio)
     if p1_ratio > 0:
         p1_reasons = render_tab3_locked_text_area(
             "p1_reasons",
@@ -10789,7 +10904,7 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
             height=110,
         )
     else:
-        p1_reasons = _read_tab3_saved_text("p1_reasons")
+        p1_reasons = ""
     if p2_ratio > 0:
         p2_reasons = render_tab3_locked_text_area(
             "p2_reasons",
@@ -10797,7 +10912,7 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
             height=110,
         )
     else:
-        p2_reasons = _read_tab3_saved_text("p2_reasons")
+        p2_reasons = ""
     liability_html = _refresh_saved_opinion_text(
         build_liability_section_html(
             p1_title=p1_title,
