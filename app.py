@@ -1254,6 +1254,11 @@ def _driver_name_for_party_index(parties, party_index: int) -> str:
 
 def _vehicle_type_for_party_index(vehicles, party_index: int) -> str:
     rows = list(vehicles or [])
+    want = _PARTY_LABELS.get(int(party_index) or 1, f"الطرف {party_index}") if "_PARTY_LABELS" in globals() else ""
+    if want:
+        for r in rows:
+            if isinstance(r, dict) and _clean_title_fragment(r.get("الطرف")) == want:
+                return _clean_title_fragment(r.get("نوع المركبة"))
     if 0 <= party_index - 1 < len(rows) and isinstance(rows[party_index - 1], dict):
         return _clean_title_fragment(rows[party_index - 1].get("نوع المركبة"))
     return ""
@@ -1576,7 +1581,7 @@ PAGE1_STATIC_KEYS = {
     "p1_parties_records": _blank_parties(),
     "p1_vehicles_records": _blank_vehicles(),
 }
-DELETED_VEHICLE_LABELS_KEY = "deleted_vehicle_party_labels"
+DELETED_VEHICLE_LABELS_KEY = "_manual_deleted_vehicles_v2"
 _VEHICLE_CORE_FIELDS = ("نوع المركبة", "رقم اللوحة", "الرقم التسلسلي")
 PAGE1_EXTRA_SYNC_KEYS = (
     "p1_acc_type_choice",
@@ -1723,46 +1728,96 @@ def _get_deleted_vehicle_labels() -> set[str]:
     return {_clean_party_text(item) for item in raw if _clean_party_text(item)}
 
 
+_ARABIC_ORDINAL_ALIASES = {
+    "1": 1, "اول": 1, "أول": 1, "الاول": 1, "الأول": 1, "طرف اول": 1, "طرف أول": 1, "الطرف الاول": 1, "الطرف الأول": 1,
+    "2": 2, "ثاني": 2, "ثانى": 2, "الثاني": 2, "الثانى": 2, "طرف ثاني": 2, "طرف ثانى": 2, "الطرف الثاني": 2, "الطرف الثانى": 2,
+    "3": 3, "ثالث": 3, "الثالث": 3, "الطرف الثالث": 3,
+    "4": 4, "رابع": 4, "الرابع": 4, "الطرف الرابع": 4,
+    "5": 5, "خامس": 5, "الخامس": 5, "الطرف الخامس": 5,
+    "6": 6, "سادس": 6, "السادس": 6, "الطرف السادس": 6,
+    "7": 7, "سابع": 7, "السابع": 7, "الطرف السابع": 7,
+    "8": 8, "ثامن": 8, "الثامن": 8, "الطرف الثامن": 8,
+    "9": 9, "تاسع": 9, "التاسع": 9, "الطرف التاسع": 9,
+    "10": 10, "عاشر": 10, "العاشر": 10, "الطرف العاشر": 10,
+}
+
+
+def _canonical_party_label(raw, fallback_index: int | None = None) -> str:
+    txt = _clean_party_text(raw)
+    if txt:
+        t = re.sub(r"\s+", " ", re.sub(r"[‎‏‪-‮]", "", txt).translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))).strip()
+        idx = _ARABIC_ORDINAL_ALIASES.get(t)
+        if idx is None:
+            m = re.fullmatch(r"(?:الطرف|طرف)?\s*(\d{1,2})", t)
+            if m:
+                idx = int(m.group(1))
+        if idx is not None and idx >= 1:
+            return _PARTY_LABELS.get(idx, f"الطرف {idx}")
+        return t
+    if fallback_index is not None and int(fallback_index) >= 1:
+        return _PARTY_LABELS.get(int(fallback_index), f"الطرف {int(fallback_index)}")
+    return ""
+
+
+def _normalize_party_labels_list(rows) -> list[dict]:
+    out, used = [], set()
+    for idx, item in enumerate(rows or [], start=1):
+        if not isinstance(item, dict):
+            continue
+        row = dict(item)
+        raw_lbl = _clean_party_text(row.get("الطرف"))
+        role = _clean_party_text(row.get("المشاركة"))
+        has_any = any(_clean_party_text(v) for k, v in row.items() if k not in ("الطرف", "المشاركة", "الحالة", "التأهيل"))
+        if raw_lbl:
+            lbl = _canonical_party_label(raw_lbl, fallback_index=idx)
+            row["الطرف"] = lbl
+            if not _is_non_driver_role(role):
+                used.add(lbl)
+        elif has_any or idx <= 2 or role:
+            c = idx
+            lbl = _canonical_party_label("", fallback_index=c)
+            while not _is_non_driver_role(role) and lbl in used and c < 20:
+                c += 1
+                lbl = _canonical_party_label("", fallback_index=c)
+            row["الطرف"] = lbl
+            if not _is_non_driver_role(role):
+                used.add(lbl)
+        out.append(row)
+    return out
+
+
 def _set_deleted_vehicle_labels(labels) -> None:
-    cleaned = sorted({_clean_party_text(item) for item in (labels or []) if _clean_party_text(item)})
-    st.session_state[DELETED_VEHICLE_LABELS_KEY] = cleaned
+    st.session_state[DELETED_VEHICLE_LABELS_KEY] = sorted({_canonical_party_label(x) for x in (labels or []) if _clean_party_text(x)})
 
 
 def _prune_deleted_vehicle_labels(parties) -> set[str]:
-    """أبقِ الحذف اليدوي لسائقيْن فقط؛ إن صار الطرف راكباً/مشاة أزل الحذف ليُعاد الصف عند عودته سائقاً."""
-    deleted = _get_deleted_vehicle_labels()
+    deleted = {_canonical_party_label(x) for x in _get_deleted_vehicle_labels() if _clean_party_text(x)}
     if not deleted:
         return set()
-    keep: set[str] = set()
-    for label in deleted:
-        party = _party_by_label(parties, label)
-        if not party:
-            continue
-        if _is_non_driver_role(party.get("المشاركة")):
-            # لم يعد سائقاً — امسح علامة الحذف ليُولَّد صف مركبة عند عودته سائقاً
-            continue
-        keep.add(label)
+    keep = set()
+    for lbl in deleted:
+        p = _party_by_label(parties, lbl)
+        if p and not _is_non_driver_role(p.get("المشاركة")):
+            keep.add(lbl)
     if keep != deleted:
         _set_deleted_vehicle_labels(keep)
     return keep
 
 
-def _mark_missing_driver_vehicles_as_deleted(parties, vehicle_rows) -> set[str]:
-    """عند اعتماد الجدول: أي سائق بلا صف مركبة يُعدّ حذفاً يدوياً دائماً."""
-    deleted = _prune_deleted_vehicle_labels(parties)
-    present = {
-        _clean_party_text(veh.get("الطرف"))
-        for veh in (vehicle_rows or [])
-        if isinstance(veh, dict) and _clean_party_text(veh.get("الطرف"))
-    }
-    for party in parties or []:
-        if not isinstance(party, dict):
-            continue
-        label = _clean_party_text(party.get("الطرف"))
-        if not label or _is_non_driver_role(party.get("المشاركة")):
-            continue
-        if label not in present:
-            deleted.add(label)
+def _mark_missing_driver_vehicles_as_deleted(parties, vehicle_rows, rendered_labels=None) -> set[str]:
+    norm_parties = _normalize_party_labels_list(parties)
+    deleted = _prune_deleted_vehicle_labels(norm_parties)
+    valid_vehs = [v for v in (vehicle_rows or []) if isinstance(v, dict)]
+    present = {_canonical_party_label(v.get("الطرف")) for v in valid_vehs if _clean_party_text(v.get("الطرف"))}
+    deleted.difference_update(present)
+    if rendered_labels is not None:
+        r_clean = [_canonical_party_label(x) for x in rendered_labels if _clean_party_text(x)]
+        if len(valid_vehs) < len(r_clean):
+            r_set = set(r_clean)
+            for p in norm_parties:
+                lbl = _canonical_party_label(p.get("الطرف"))
+                if lbl and not _is_non_driver_role(p.get("المشاركة")) and lbl in r_set and lbl not in present:
+                    deleted.add(lbl)
     _set_deleted_vehicle_labels(deleted)
     return deleted
 
@@ -2120,33 +2175,63 @@ def _vehicles_excluding_pedestrians(parties, vehicles) -> list:
 
 
 def _align_vehicles_to_non_pedestrian_parties(parties, vehicles, *, respect_deletions: bool = True) -> list:
-    """ابنِ صفوف المركبات للسائقين فقط (استبعاد مشاة/راكب/مرافق) مع احترام الحذف اليدوي."""
-    excluded = _non_vehicle_party_labels(parties)
-    deleted = _prune_deleted_vehicle_labels(parties) if respect_deletions else set()
-    by_label = {}
-    for veh in vehicles or []:
-        if not isinstance(veh, dict):
+    norm_parties = _normalize_party_labels_list(parties)
+    excluded = {_canonical_party_label(x) for x in _non_vehicle_party_labels(norm_parties) if _clean_party_text(x)}
+    deleted = _prune_deleted_vehicle_labels(norm_parties) if respect_deletions else set()
+    driver_labels = []
+    for p in norm_parties:
+        lbl = _canonical_party_label(p.get("الطرف"))
+        if lbl and lbl not in excluded and lbl not in driver_labels:
+            driver_labels.append(lbl)
+    valid_vehs = [v for v in (vehicles or []) if isinstance(v, dict)]
+    by_label, unmatched = {}, []
+    for veh in valid_vehs:
+        raw_lbl = _clean_party_text(veh.get("الطرف"))
+        c_lbl = _canonical_party_label(raw_lbl) if raw_lbl else ""
+        if c_lbl and c_lbl in excluded:
             continue
-        label = _clean_party_text(veh.get("الطرف"))
-        if not label or label in excluded:
-            continue
-        by_label[label] = dict(veh)
-    aligned = []
-    for party in parties or []:
-        if not isinstance(party, dict):
-            continue
-        label = _clean_party_text(party.get("الطرف"))
-        if not label or label in excluded:
-            continue
-        # صف حُذف يدوياً وهو لا يزال سائقاً: لا تُعد توليده تلقائياً
-        if respect_deletions and label in deleted:
-            continue
-        if label in by_label:
-            row = dict(by_label[label])
-            row["الطرف"] = label
-            aligned.append(row)
+        if c_lbl and c_lbl in driver_labels:
+            if c_lbl not in by_label or (_is_blank_vehicle_row(by_label[c_lbl]) and not _is_blank_vehicle_row(veh)):
+                by_label[c_lbl] = dict(veh)
+            elif not _is_blank_vehicle_row(veh):
+                unmatched.append((c_lbl, dict(veh)))
         else:
-            aligned.append(_blank_vehicle_row_for_label(label))
+            unmatched.append((c_lbl, dict(veh)))
+    rem_drivers = [lbl for lbl in driver_labels if lbl not in by_label]
+    extra_vehs = []
+    for c_lbl, v_copy in unmatched:
+        has_data = not _is_blank_vehicle_row(v_copy)
+        if not has_data and not c_lbl:
+            continue
+        if rem_drivers:
+            t_lbl = rem_drivers.pop(0)
+            v_copy["الطرف"] = t_lbl
+            by_label[t_lbl] = v_copy
+        elif has_data and (c_lbl not in excluded) and (bool(c_lbl) or len(valid_vehs) > len(norm_parties)):
+            nxt = len(driver_labels) + len(extra_vehs) + 1
+            e_lbl = c_lbl or _PARTY_LABELS.get(nxt, f"الطرف {nxt}")
+            while e_lbl in driver_labels or e_lbl in excluded or any(ev.get("الطرف") == e_lbl for ev in extra_vehs):
+                nxt += 1
+                e_lbl = _PARTY_LABELS.get(nxt, f"الطرف {nxt}")
+            v_copy["الطرف"] = e_lbl
+            deleted.discard(e_lbl)
+            extra_vehs.append(v_copy)
+    aligned, del_changed = [], False
+    for lbl in driver_labels:
+        if lbl in by_label:
+            if lbl in deleted:
+                deleted.discard(lbl)
+                del_changed = True
+            row = dict(by_label[lbl])
+            row["الطرف"] = lbl
+            aligned.append(row)
+        elif respect_deletions and lbl in deleted:
+            continue
+        else:
+            aligned.append(_blank_vehicle_row_for_label(lbl))
+    if del_changed or extra_vehs:
+        _set_deleted_vehicle_labels(deleted)
+    aligned.extend(extra_vehs)
     return aligned
 
 
@@ -2528,9 +2613,13 @@ def init_and_restore_page1_state():
         vehicle_records = _records_from_dynamic_vehicles(vault) or vehicle_records
     if not isinstance(vehicle_records, list) or not vehicle_records:
         vehicle_records = _blank_vehicles()
-    if "parties" not in st.session_state:
+    st.session_state.pop("deleted_vehicle_party_labels", None)
+    vault.pop("deleted_vehicle_party_labels", None)
+    _fp_cnt = lambda rs: sum(1 for r in (rs or []) if isinstance(r, dict) and (_clean_party_text(r.get("الاسم")) or _clean_party_text(r.get("الهوية"))))
+    _fv_cnt = lambda rs: sum(1 for r in (rs or []) if isinstance(r, dict) and not _is_blank_vehicle_row(r))
+    if "parties" not in st.session_state or _fp_cnt(party_records) > _fp_cnt(st.session_state.get("parties")):
         st.session_state.parties = _clone_page1_value(party_records)
-    if "vehicles" not in st.session_state:
+    if "vehicles" not in st.session_state or _fv_cnt(vehicle_records) > _fv_cnt(st.session_state.get("vehicles")):
         st.session_state.vehicles = _clone_page1_value(vehicle_records)
 
 # مفاتيح بيانات منفصلة عن ودجات text_input — لا تُعيَّن على مفاتيح الودجت مباشرة
@@ -2772,8 +2861,11 @@ def reset_page1_payload():
     for key in (
         "p1_parties_editor",
         "p1_vehicles_editor",
+        DELETED_VEHICLE_LABELS_KEY,
+        "deleted_vehicle_party_labels",
+        "_vehicles_eligible_sig",
+        "_rendered_vehicle_labels",
         "p1_acc_type_choice",
-        "p1_acc_weather_choice",
         "hijri_month_label",
         "hijri_year_label",
         "hijri_date_manual_in",
