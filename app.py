@@ -6257,73 +6257,19 @@ def _parse_violation_table_from_label(label: str) -> tuple[str, str]:
 
 
 def _literal_statute_line_for_article(art: dict) -> str:
-    """سطر إدانة نظامي مكتمل: إسناد المواد + علة المخالفة (صيغة compactConviction المعتمدة)."""
+    """سطر إدانة بالصيغة الإلزامية: [إسناد]، والتي تنص على: ( [نص رسمي] )."""
     if not isinstance(art, dict):
         return ""
-    # فضّل النص المعتمد في compactConviction إن وُجد
+    try:
+        line = format_official_conviction_line(art)
+    except Exception:
+        line = ""
+    if line:
+        return str(line).strip()
     compact = str(art.get("compactConviction") or "").strip()
-    if compact:
-        compact = re.sub(r"\s+", " ", compact).strip().rstrip(" .")
-        return compact + "."
-    keys = [str(k).strip() for k in (art.get("statuteKeys") or []) if str(k).strip()]
-    system_keys, reg_keys = [], []
-    sys_set = globals().get("_TRAFFIC_SYSTEM_ARTICLE_KEYS") or set()
-    for k in keys:
-        if k in sys_set or k.isdigit() or k == "8/ج":
-            if k not in system_keys:
-                system_keys.append(k)
-        elif "/" in k and k not in reg_keys:
-            reg_keys.append(k)
-    if not system_keys and not reg_keys and keys:
-        for k in keys:
-            (system_keys if "/" not in k or k == "8/ج" else reg_keys).append(k)
-    cite_bits = []
-    if len(system_keys) == 1:
-        cite_bits.append(f"المادة ({system_keys[0]}) من نظام المرور")
-    elif len(system_keys) == 2:
-        cite_bits.append(f"المادتان ({system_keys[0]}) و({system_keys[1]}) من نظام المرور")
-    elif len(system_keys) > 2:
-        mid = " و".join(f"({k})" for k in system_keys[:-1])
-        cite_bits.append(f"المواد {mid} و({system_keys[-1]}) من نظام المرور")
-    if len(reg_keys) == 1:
-        cite_bits.append(f"الفقرة ({reg_keys[0]}) من لائحته التنفيذية")
-    elif len(reg_keys) == 2:
-        cite_bits.append(f"الفقرتان ({reg_keys[0]}) و({reg_keys[1]}) من لائحته التنفيذية")
-    elif len(reg_keys) > 2:
-        mid = " و".join(f"({k})" for k in reg_keys[:-1])
-        cite_bits.append(f"الفقرات {mid} و({reg_keys[-1]}) من لائحته التنفيذية")
-    vpara, vtable = "", ""
-    if art.get("violationParagraph") or art.get("violationTable"):
-        vpara = str(art.get("violationParagraph") or "").strip()
-        vtable = str(art.get("violationTable") or "").strip()
-    else:
-        vpara, vtable = _parse_violation_table_from_label(str(art.get("label") or ""))
-    if vpara and vtable:
-        cite_bits.append(f"الفقرة ({vpara}) من جدول المخالفات رقم ({vtable}) الملحق بالنظام")
-    elif vtable:
-        cite_bits.append(f"جدول المخالفات رقم ({vtable}) الملحق بالنظام")
-    if not cite_bits:
-        return ""
-    cite = " و".join(cite_bits)
-    reason = str(art.get("resultPoint") or "").strip()
-    reason = re.sub(r"\s+", " ", reason).strip().rstrip(".")
-    reason = re.sub(
-        r"^(?:ثبوت\s+)?(?:المخالفة|المسؤولية|التعدي|التفريط)\s*(?:استناداً\s*إلى)?\s*",
-        "",
-        reason,
-    ).strip()
-    if not reason:
-        label = str(art.get("label") or "")
-        m = re.search(r"-\s*(.+)$", label)
-        reason = (m.group(1).strip() if m else "").rstrip(".")
-    if not reason:
-        # ممنوع إخراج إسناد أصم بلا نص/علة
-        return ""
-    if reason.startswith("ل"):
-        tail = reason
-    else:
-        tail = "ل" + reason
-    return f"{cite}؛ {tail}."
+    if compact and "والتي تنص على:" in compact:
+        return re.sub(r"\s+", " ", compact).strip()
+    return ""
 
 
 def _literal_conviction_texts(selected_ids=None) -> list[str]:
@@ -6362,7 +6308,9 @@ def _is_bare_statute_cite_line(text: str) -> bool:
     has_cite = bool(re.search(r"(?:المادة|المادتان|المادتين|المواد|الفقرة|الفقرتان|الفقرات|اللائحة)\s*\(", t))
     if not has_cite:
         return False
-    # مكتمل إن وُجدت علة بعد فاصلة منقوطة أو صيغ «لعدم/والتي تنص/؛ ل»
+    # مكتمل بالصيغة الإلزامية الجديدة أو أي تتمة نصية
+    if "والتي تنص على:" in t:
+        return False
     if "؛" in t or "والتي تنص" in t or re.search(r"[؛:]\s*ل", t):
         return False
     if re.search(r"(?:^|\s)لعدم\s", t) or re.search(r"(?:^|\s)ل(?:عدم|قياد|تجاوز|انحر|استعم)", t):
@@ -6407,8 +6355,22 @@ def _complete_bare_statute_line(text: str) -> str:
     return _literal_statute_line_for_article(art)
 
 
+def _is_legacy_liability_conviction_line(text: str) -> bool:
+    """بند قديم بأسلوب «؛ لعدم...» أو بلا صيغة «والتي تنص على»."""
+    t = str(text or "").strip()
+    if not t:
+        return False
+    if "والتي تنص على:" in t:
+        return False
+    if "؛ ل" in t or "؛ل" in t or "؛ لعدم" in t:
+        return True
+    if re.search(r"(?:المادة|المادتان|المواد|الفقرة).+ملحق بالنظام", t) and "والتي تنص على:" not in t:
+        return True
+    return False
+
+
 def sanitize_liability_reason_lines(reasons_text: str) -> list[str]:
-    """نظّف بنود الأسباب: احذف الديباجة، وأكمل الأسطر الصمّاء، وامنع التكرار."""
+    """نظّف بنود الأسباب: احذف الديباجة، وحوّل الصيغة القديمة، وأكمل الأسطر الصمّاء."""
     out: list[str] = []
     seen: set[str] = set()
     for raw in str(reasons_text or "").splitlines():
@@ -6419,19 +6381,27 @@ def sanitize_liability_reason_lines(reasons_text: str) -> list[str]:
         ln = ln.strip()
         if not ln or _is_liability_preamble_line(ln):
             continue
-        if _is_bare_statute_cite_line(ln):
-            ln = _complete_bare_statute_line(ln)
-            if not ln:
-                continue
-        # أسطر علة بلا إسناد: اتركها إن كانت substantive، وإلا تجاهل
-        if ln.startswith("استناداً إلى") and _is_bare_statute_cite_line(ln):
-            continue
-        ln = ln if ln.endswith((".", "»")) else ln + "."
-        # وحّد بادئة «مخالفة » القديمة إلى الصيغة المعتمدة إن أمكن
-        if ln.startswith("مخالفة المادة") or ln.startswith("مخالفة الماد"):
+        if _is_legacy_liability_conviction_line(ln) or _is_bare_statute_cite_line(ln):
             completed = _complete_bare_statute_line(ln)
             if completed:
-                ln = completed if completed.endswith(".") else completed + "."
+                ln = completed
+            elif _is_bare_statute_cite_line(ln):
+                continue
+        if ln.startswith("مخالفة المادة") or ln.startswith("مخالفة الماد") or ln.startswith("استناداً إلى"):
+            completed = _complete_bare_statute_line(ln)
+            if completed:
+                ln = completed
+            elif _is_bare_statute_cite_line(ln) or ln.startswith("استناداً إلى"):
+                continue
+        ln = re.sub(r"\s+", " ", ln).strip()
+        if "والتي تنص على:" in ln:
+            # لا تُضف نقطة إن وُجدت الصيغة المختومة بـ ).
+            if not ln.endswith(").") and not ln.endswith(")"):
+                ln = ln.rstrip(".") + "."
+            if ln.endswith(")") and not ln.endswith(")."):
+                ln = ln + "."
+        elif not ln.endswith((".", "»", ")")):
+            ln = ln + "."
         key = re.sub(r"\s+", " ", ln)
         if key in seen:
             continue
@@ -9175,6 +9145,7 @@ from traffic_law_db import (
     articles_for_ui_section,
     law_ui_section_label,
     article_ui_section_ids,
+    format_official_conviction_line,
     _TRAFFIC_ARTICLE_ID_ALIASES,
     _TRAFFIC_SYSTEM_ARTICLE_KEYS,
     _TRAFFIC_REGULATION_PARAGRAPH_KEYS,

@@ -171,15 +171,15 @@ ARTICLES_SECTION_TRAFFIC_AND_ACCIDENTS: list[dict[str, Any]] = [
     {
         "id": "art_50_left_turn_oncoming",
         "code": "اللائحة (50/7/6)",
-        "label": "المادة (50) واللائحة (50/2/24) و(50/7/6) والفقرة (15) من جدول المخالفات رقم (4) - الانعطاف يسارا في التقاطع دون التأكد من خلو الطريق وإعطاء الأفضلية للمركبات القادمة من الاتجاه المقابل",
+        "label": "المادة (50) واللائحة (50/2/24) و(50/7/6) - الانعطاف يسارا في التقاطع دون التأكد من خلو الطريق وإعطاء الأفضلية للمركبات القادمة من الاتجاه المقابل",
         "category": "قواعد السير والسيطرة (المادة 50)",
         "isQuasiCriminal": False,
         "statuteKeys": ["50", "50/2/24", "50/7/6"],
-        "violationParagraph": "15",
-        "violationTable": "4",
+        "violationParagraph": "",
+        "violationTable": "",
         "resultPoint": "الانعطاف يسارا في التقاطع دون التأكد من خلو الطريق ودون إعطاء الأفضلية للمركبات القادمة في الاتجاه المقابل.",
         "technicalDraft": "شرع قائد المركبة في الانعطاف يسارا عبر التقاطع قاطعا مسار الاتجاه المقابل دون التحقق من خلوه ودون إعطاء أفضلية المرور للمركبة القادمة باستقامة.",
-        "legalOpinion": "ثبوت المسؤولية استنادا إلى المادة (50) من نظام المرور والفقرتين (50/2/24) و(50/7/6) من اللائحة التنفيذية والفقرة (15) من جدول المخالفات رقم (4) للانعطاف يسارا دون التأكد من خلو المسار المقابل وإعطاء الأفضلية.",
+        "legalOpinion": "ثبوت المسؤولية استنادا إلى المادة (50) من نظام المرور والفقرتين (50/2/24) و(50/7/6) من اللائحة التنفيذية للانعطاف يسارا دون التأكد من خلو المسار المقابل وإعطاء الأفضلية.",
         "compactConviction": "المادة (50) من نظام المرور والفقرتان (50/2/24) و(50/7/6) من لائحته التنفيذية والفقرة (15) من جدول المخالفات رقم (4) الملحق بالنظام للانعطاف يسارا في التقاطع دون التأكد من خلو الطريق وإعطاء أفضلية المرور للمركبة القادمة من الاتجاه المقابل.",
     },
     {
@@ -190,7 +190,7 @@ ARTICLES_SECTION_TRAFFIC_AND_ACCIDENTS: list[dict[str, Any]] = [
         "isQuasiCriminal": False,
         "statuteKeys": ["50"],
         "violationParagraph": "6",
-        "violationTable": "4",
+        "violationTable": "",
         "resultPoint": "عدم إعطاء الأفضلية للمركبات التي على الطريق الرئيسة في حالة عدم وجود إشارة أفضلية.",
         "technicalDraft": "دخل قائد المركبة الطريق الرئيسة دون إعطاء الأفضلية لمركباتها في حال عدم وجود إشارة أفضلية تنظم المرور.",
         "legalOpinion": "ثبوت المسؤولية استناداً إلى المادة (50) من نظام المرور ولائحته التنفيذية والفقرة (6) من جدول المخالفات رقم (4).",
@@ -254,7 +254,7 @@ ARTICLES_SECTION_TRAFFIC_AND_ACCIDENTS: list[dict[str, Any]] = [
         "label": "المادة (50) واللائحة (50/2/1) والفقرة (2) من جدول المخالفات رقم (2) - الرجوع إلى الخلف في الطريق العام دون التأكد من خلوه أو لمسافة تتجاوز 20 متراً",
         "category": "قواعد السير والسيطرة (المادة 50)",
         "isQuasiCriminal": False,
-        "statuteKeys": ["50", "50/2/1", "60"],
+        "statuteKeys": ["50", "50/2/1"],
         "violationParagraph": "2",
         "violationTable": "2",
         "resultPoint": "الرجوع إلى الخلف في الطريق العام دون التأكد من خلوه أو لمسافة تتجاوز عشرين متراً.",
@@ -278,15 +278,15 @@ ARTICLES_SECTION_TRAFFIC_AND_ACCIDENTS: list[dict[str, Any]] = [
     {
         "id": "art_50_right_turn_wide_swing",
         "code": "اللائحة (50/7/3)",
-        "label": "المادة (50) واللائحة (50/2/24) و(50/7/3) والفقرة (15) من جدول المخالفات رقم (4) - الانعطاف يمينا في التقاطع بشكل واسع والتعدي على المسارات المجاورة للطريق المتقاطع",
+        "label": "المادة (50) واللائحة (50/2/24) و(50/7/3) - الانعطاف يمينا في التقاطع بشكل واسع والتعدي على المسارات المجاورة للطريق المتقاطع",
         "category": "قواعد السير والسيطرة (المادة 50)",
         "isQuasiCriminal": False,
         "statuteKeys": ["50", "50/2/24", "50/7/3"],
-        "violationParagraph": "15",
-        "violationTable": "4",
+        "violationParagraph": "",
+        "violationTable": "",
         "resultPoint": "الانعطاف يمينا في التقاطع بشكل واسع دون التزام أقصى الطرف الأيمن ومزاحمة المركبات السائرة في الطريق المتقاطع.",
         "technicalDraft": "انعطف قائد المركبة إلى اليمين عند التقاطع بقوس واسع متجاوزا المسار الأيمن إلى المسارات الداخلية للطريق المتقاطع دون التأكد من خلوها.",
-        "legalOpinion": "ثبوت المسؤولية استنادا إلى المادة (50) من نظام المرور والفقرتين (50/2/24) و(50/7/3) من اللائحة التنفيذية والفقرة (15) من جدول المخالفات رقم (4) لعدم التزام الطرف الأيمن عند الانعطاف يمينا ومزاحمة المركبات.",
+        "legalOpinion": "ثبوت المسؤولية استنادا إلى المادة (50) من نظام المرور والفقرتين (50/2/24) و(50/7/3) من اللائحة التنفيذية لعدم التزام الطرف الأيمن عند الانعطاف يمينا ومزاحمة المركبات.",
         "compactConviction": "المادة (50) من نظام المرور والفقرتان (50/2/24) و(50/7/3) من لائحته التنفيذية والفقرة (15) من جدول المخالفات رقم (4) الملحق بالنظام لعدم التزام أقصى الطرف الأيمن عند الانعطاف يمينا والتعدي على مسار المركبات في الطريق المتقاطع.",
     },
     {
@@ -310,8 +310,8 @@ ARTICLES_SECTION_TRAFFIC_AND_ACCIDENTS: list[dict[str, Any]] = [
         "category": "التقاطعات والدوارات والدخول من فرعي/خدمة",
         "isQuasiCriminal": False,
         "statuteKeys": ["50", "50/4/11"],
-        "violationParagraph": "15",
-        "violationTable": "4",
+        "violationParagraph": "",
+        "violationTable": "",
         "resultPoint": "عدم قيام السائق الذي يرغب في تغيير مساره بإعطاء الأفضلية لسائق المركبة التي تسير في اتجاه مستقيم في حال سير المركبتين متحاذيتين بشكل متوازٍ.",
         "technicalDraft": "غيّر قائد المركبة مساره بين الطريق الرئيسي وطريق الخدمة أو المسارات المتوازية دون إعطاء الأفضلية للمركبة السائرة باتجاه مستقيم.",
         "legalOpinion": "ثبوت المسؤولية استناداً إلى المادة (50) من نظام المرور والفقرة (50/4/11) من لائحته التنفيذية والفقرة (15) من جدول المخالفات رقم (4).",
@@ -642,10 +642,10 @@ ARTICLES_SECTION_TRAFFIC_AND_ACCIDENTS: list[dict[str, Any]] = [
     {
         "id": "art_50_60_1_pedestrian_caution",
         "code": "المادة (50)",
-        "label": "المادة (60) والفقرة (50/2/1) من اللائحة التنفيذية - عدم أخذ الحيطة والحذر اللازمين أثناء السير",
+        "label": "المادة (60) والفقرة (60/2/1) من اللائحة التنفيذية - عدم أخذ الحيطة والحذر اللازمين أثناء السير (إهمال)",
         "category": "المشاة والهروب من الموقع",
         "isQuasiCriminal": False,
-        "statuteKeys": ["60", "50/2/1"],
+        "statuteKeys": ["60", "60/2/1"],
         "resultPoint": "عدم أخذ الحيطة والحذر اللازمين أثناء السير.",
         "technicalDraft": "كما تبين من المعاينة الفنية عدم أخذ قائد المركبة الحيطة والحذر اللازمين أثناء السير.",
         "legalOpinion": "ثبوت مسؤولية السائق استناداً إلى المادة (60) والفقرة (50/2/1) من اللائحة التنفيذية لعدم أخذ الحيطة والحذر اللازمين أثناء السير.",
@@ -1224,6 +1224,9 @@ TRAFFIC_STATUTORY_TEXTS = {
     "50/6/1/1/2": "الأفضلية لسائق المركبة التي تسير باتجاه مستقيم في حال سير المركبتين محاذيتين بشكل متواز وعلى من يرغب تغيير اتجاهه أن يعطي حق الأفضلية في المرور للمركبة التي تسير باتجاه مستقيم.",
     "50/6/1/1/8": "الأفضلية للمركبات القادمة من الاتجاهات الأخرى على المركبة التي يرغب قائدها بالدوران إلى الخلف.",
     "50/7/5": "عدم الالتفاف إلى الخلف عندما تكون الإشارة حمراء أو عندما توجد إشارة تمنع ذلك.",
+    "50/7/3": "يجري الالتفاف إلى اليمين من الطرف الأيمن للطريق، ما لم تكن هناك إشارات محددة على الطريق ذات أسهم موجهة إلى اليمين فيجب التقيد بها.",
+    "50/7/6": "يلتزم السائق في حالة الالتفاف إلى اليسار بالآتي: (1) السير على يمين الخط المنصف للطريق في الطرق ذات الاتجاهين، (2) السير على المسار الأيسر في الطرق ذات الاتجاه الواحد.",
+    "50/6/1/1/7": "الأفضلية لمن كان طريقه مفتوحاً إذا التقى سائقان في طريق ذي اتجاهين تم إغلاق جزء منه.",
     "50/2/19": "على سائقي المركبات التي تسير في اتجاه واحد أن يتركوا فيما بينهم مسافة كافية تتناسب مع سرعة تلك المركبات بحيث تتسع المسافة كلما زادت السرعة منعاً للحوادث.",
     "50/6/2/3": "عدم التجاوز في المرتفعات غير المكشوفة، والمنحنيات الحادة والجسور المحدبة ومنعطفات الطرق، وعند ممرات المشاة وعندما تكون هناك إشارة أو خطوط ذات الدلالة تمنع ذلك.",
     "50/2/14": "توخي الحذر عند الاقتراب من تقاطع الطرق وأن يقود مركبته بسرعة مناسبة يتمكن معها من إيقافها ليسمح بمرور المركبات التي لها أولوية المرور.",
@@ -1243,9 +1246,9 @@ TRAFFIC_STATUTORY_TEXTS = {
     "60": "يعد الحادث المروري موجباً للمسؤولية إذا نتج من الإهمال، أو قلة الاحتراز، أو عدم مراعاة الأنظمة.",
     "60/1": "تُحدد مسؤولية أطراف الحادث المروري وفق أحكام المادة (60) من النظام وهذه اللائحة.",
     "60/2": "نسب المسؤولية 100%، 75%، 50%، 25%، 0%. وأركان المسؤولية: الإهمال (60/2/1)، قلة الاحتراز (60/2/2)، عدم مراعاة الأنظمة (60/2/3).",
-    "60/2/1": "الإهمال.",
-    "60/2/2": "قلة الاحتراز.",
-    "60/2/3": "عدم مراعاة الأنظمة.",
+    "60/2/1": "الإهمال: ترك عمل كان يجب فعله، أو الامتناع عن اتخاذ فعل يوجبه الحذر والاحتياط ولو اتخذ ذلك الفعل لما وقع الحادث المروري.",
+    "60/2/2": "قلة الاحتراز: ارتكاب فعل خاطئ يدل على قلة التبصر وعدم تقدير النتائج.",
+    "60/2/3": "عدم مراعاة الأنظمة: ارتكاب فعل يخالف الأنظمة الواجب إتباعها.",
     "60/3": "توزَّع نسب المسؤولية بين أطراف الحادث وفق الفقرة (60/2) بحسب ما يثبت من خطأ كل طرف.",
     "60/5": "إذا وقع حادث مروري كان أحد أطرافه حيوان فيتحمل المسئولية في حال ثبوتها مالكه أو المسئول عنه.",
     "62/2/3": "يعد مفرطاً عند عدم قيامه بإبعاد الحيوانات المسئول عنها عن حرم الطريق أو سماحه بعبورها من غير الأماكن المخصصة لها.",
@@ -1290,7 +1293,7 @@ _TRAFFIC_SYSTEM_ARTICLE_KEYS = frozenset({
     "11", "14", "25", "26", "28", "32", "33", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64", "68", "69", "77", "8/ج", "79/2",
 })
 _TRAFFIC_REGULATION_PARAGRAPH_KEYS = frozenset({
-    "1/51", "8/4", "28/1", "32/3", "33/2", "50/1/9", "50/2/1", "50/2/3", "50/2/4", "50/2/5", "50/2/12", "50/2/13", "50/2/14", "50/2/19", "50/2/20", "50/2/23", "50/2/24", "50/4/10", "50/4/11", "50/6/1/1", "50/6/1/1/2", "50/6/1/1/8", "50/6/1/1/12", "50/6/2/3", "50/6/2/7", "50/6/2/7/9", "50/7/4", "50/7/5", "50/8/1", "50/9/1", "50/9/3", "50/10/1/1", "51/1", "55/7/3", "55/10", "55/15", "56/1", "56/2", "60/1", "60/2", "60/2/1", "60/2/2", "60/2/3", "60/3", "60/5", "61/1", "62/1", "62/1/3", "62/1/4", "62/2", "62/2/1", "62/2/2", "62/2/3", "62/2/4", "63/1", "63/2",
+    "1/51", "8/4", "28/1", "32/3", "33/2", "50/1/9", "50/2/1", "50/2/3", "50/2/4", "50/2/5", "50/2/12", "50/2/13", "50/2/14", "50/2/19", "50/2/20", "50/2/23", "50/2/24", "50/4/10", "50/4/11", "50/6/1/1", "50/6/1/1/2", "50/6/1/1/7", "50/6/1/1/8", "50/6/1/1/12", "50/6/2/3", "50/6/2/7", "50/6/2/7/9", "50/7/3", "50/7/4", "50/7/5", "50/7/6", "50/8/1", "50/9/1", "50/9/3", "50/10/1/1", "51/1", "55/7/3", "55/10", "55/15", "56/1", "56/2", "60/1", "60/2", "60/2/1", "60/2/2", "60/2/3", "60/3", "60/5", "61/1", "62/1", "62/1/3", "62/1/4", "62/2", "62/2/1", "62/2/2", "62/2/3", "62/2/4", "63/1", "63/2",
 })
 
 _STATUTE_KEY_ALIASES = {
@@ -1362,6 +1365,175 @@ VIOLATION_STATUTE_LINKS = {
     (7, 3): ['60', '62/2/3'],
     (7, 6): ['60'],
 }
+
+
+
+
+def _parent_article_of_reg_key(reg_key: str) -> str:
+    """انسب فقرة اللائحة لمادتها الصحيحة (مثل 50/2/1 → 50، و1/51 → 51)."""
+    key = str(reg_key or "").strip()
+    if not key:
+        return ""
+    if key in {"1/51", "51/1"}:
+        return "51"
+    if key == "8/4":
+        return "8/ج"
+    return key.split("/")[0]
+
+
+def _split_statute_keys(keys: list[str]) -> tuple[list[str], list[str]]:
+    system_keys: list[str] = []
+    reg_keys: list[str] = []
+    for raw in keys:
+        k = str(raw or "").strip()
+        if not k or k.startswith("جدول/"):
+            continue
+        k = _STATUTE_KEY_ALIASES.get(k, k)
+        if k in _TRAFFIC_SYSTEM_ARTICLE_KEYS or k.isdigit() or k == "8/ج":
+            if k not in system_keys:
+                system_keys.append(k)
+        elif "/" in k:
+            if k not in reg_keys:
+                reg_keys.append(k)
+            parent = _parent_article_of_reg_key(k)
+            if parent and parent not in system_keys and (
+                parent in _TRAFFIC_SYSTEM_ARTICLE_KEYS or parent.isdigit() or parent == "8/ج"
+            ):
+                # أدرج المادة الأم قبل الفقرة
+                system_keys.append(parent)
+        else:
+            if k not in system_keys:
+                system_keys.append(k)
+    # أعد ترتيب المواد الأم بحيث تظهر أولاً ثم تُذكر الفقرات
+    # حافظ على ترتيب الإدراج مع إزالة التكرار
+    system_keys = list(dict.fromkeys(system_keys))
+    reg_keys = list(dict.fromkeys(reg_keys))
+    return system_keys, reg_keys
+
+
+def _build_conviction_cite(system_keys: list[str], reg_keys: list[str], vpara: str = "", vtable: str = "") -> str:
+    bits: list[str] = []
+    if len(system_keys) == 1:
+        bits.append(f"المادة ({system_keys[0]}) من نظام المرور")
+    elif len(system_keys) == 2:
+        bits.append(f"المادتان ({system_keys[0]}) و({system_keys[1]}) من نظام المرور")
+    elif len(system_keys) > 2:
+        mid = " و".join(f"({k})" for k in system_keys[:-1])
+        bits.append(f"المواد {mid} و({system_keys[-1]}) من نظام المرور")
+    # فقرات اللائحة — لا تكرر المفتاح نفسه
+    regs = list(dict.fromkeys(reg_keys))
+    # وحّد 1/51 و51/1
+    norm_regs = []
+    seen_reg = set()
+    for r in regs:
+        rr = "1/51" if r in {"1/51", "51/1"} else r
+        if rr in seen_reg:
+            continue
+        seen_reg.add(rr)
+        norm_regs.append(rr)
+    if len(norm_regs) == 1:
+        bits.append(f"والفقرة ({norm_regs[0]}) من لائحته التنفيذية" if bits else f"الفقرة ({norm_regs[0]}) من اللائحة التنفيذية")
+    elif len(norm_regs) == 2:
+        bits.append(
+            f"والفقرتان ({norm_regs[0]}) و({norm_regs[1]}) من لائحته التنفيذية"
+            if bits else f"الفقرتان ({norm_regs[0]}) و({norm_regs[1]}) من اللائحة التنفيذية"
+        )
+    elif len(norm_regs) > 2:
+        mid = " و".join(f"({k})" for k in norm_regs[:-1])
+        bits.append(
+            f"والفقرات {mid} و({norm_regs[-1]}) من لائحته التنفيذية"
+            if bits else f"الفقرات {mid} و({norm_regs[-1]}) من اللائحة التنفيذية"
+        )
+    if vpara and vtable:
+        bits.append(
+            f"والفقرة ({vpara}) من جدول المخالفات رقم ({vtable}) الملحق بالنظام"
+            if bits else f"الفقرة ({vpara}) من جدول المخالفات رقم ({vtable}) الملحق بالنظام"
+        )
+    elif vtable:
+        bits.append(
+            f"وجدول المخالفات رقم ({vtable}) الملحق بالنظام"
+            if bits else f"جدول المخالفات رقم ({vtable}) الملحق بالنظام"
+        )
+    cite = " ".join(bits)
+    cite = cite.replace(" ووال", " وال").replace("  ", " ").strip()
+    return cite
+
+
+def _official_body_for_article(article: dict, system_keys: list[str], reg_keys: list[str], vpara: str = "", vtable: str = "") -> str:
+    """النص الرسمي الحرفي فقط — بدون شروحات إضافية."""
+    if vpara and vtable:
+        text = violation_text(vtable, vpara)
+        if text:
+            return text.rstrip(" .")
+    texts: list[str] = []
+
+    def _push(key: str) -> None:
+        kk = "51/1" if key in {"1/51", "51/1"} else key
+        body = TRAFFIC_STATUTORY_TEXTS.get(key) or TRAFFIC_STATUTORY_TEXTS.get(kk) or ""
+        if key == "1/51":
+            body = TRAFFIC_STATUTORY_TEXTS.get("1/51") or TRAFFIC_STATUTORY_TEXTS.get("51/1") or body
+        body = str(body or "").strip()
+        if body:
+            body = body.rstrip(" .")
+            if body and body not in texts:
+                texts.append(body)
+
+    # فضّل نصوص فقرات اللائحة أولاً؛ ولا تخلط معها نص المادة الأم إلا عند الحاجة
+    for k in list(reg_keys):
+        _push(k)
+    if not texts:
+        for k in list(system_keys):
+            _push(k)
+    if not texts:
+        rp = str(article.get("resultPoint") or "").strip().rstrip(" .")
+        if rp:
+            texts.append(rp)
+    return " | ".join(texts).strip()
+
+
+def format_official_conviction_line(article: dict) -> str:
+    """الصيغة الإلزامية: [الإسناد]، والتي تنص على: ( [النص الرسمي] )."""
+    if not isinstance(article, dict):
+        return ""
+    keys = [str(k).strip() for k in (article.get("statuteKeys") or []) if str(k).strip()]
+    system_keys, reg_keys = _split_statute_keys(keys)
+    # إن وُجدت مفاتيح الفقرة/الجدول صراحة (حتى لو فارغة) فلا تُستنتج من العنوان حتى لا تُنسب فقرة لبند مختلف.
+    if "violationParagraph" in article or "violationTable" in article:
+        vpara = str(article.get("violationParagraph") or "").strip()
+        vtable = str(article.get("violationTable") or "").strip()
+    else:
+        vpara, vtable = "", ""
+        m = re.search(
+            r"الفقرة\s*\(?\s*(\d+)\s*\)?\s*من\s*جدول(?:\s+المخالفات)?(?:\s+رقم)?\s*\(?\s*(\d+)\s*\)?",
+            str(article.get("label") or ""),
+        )
+        if m:
+            vpara = m.group(1)
+            vtable = m.group(2)
+    cite = _build_conviction_cite(system_keys, reg_keys, vpara, vtable)
+    body = _official_body_for_article(article, system_keys, reg_keys, vpara, vtable)
+    if not cite or not body:
+        return ""
+    body = re.sub(r"\s+", " ", body).strip().rstrip(" .")
+    # امنع شروحات بين أقواس غير رسمية مضافة يدوياً بعد النص إن وُجدت بصيغة قديمة
+    return f"{cite}، والتي تنص على: ( {body} )."
+
+
+def refresh_all_compact_convictions() -> None:
+    """أعد بناء compactConviction لكل البنود بالصيغة الإلزامية الموحدة."""
+    for art in list(TRAFFIC_LAW_ARTICLES):
+        if not isinstance(art, dict):
+            continue
+        line = format_official_conviction_line(art)
+        if line:
+            art["compactConviction"] = line
+    # BY_ID يشمل أيضاً بنود الجداول vt_*
+    for art in list(TRAFFIC_LAW_BY_ID.values()):
+        if not isinstance(art, dict):
+            continue
+        line = format_official_conviction_line(art)
+        if line:
+            art["compactConviction"] = line
 
 
 # =============================================================================
@@ -1479,10 +1651,8 @@ def build_violation_paragraph_article(table: int, paragraph: int, text: str) -> 
     head = " ".join(cite_bits).replace(" ووال", " وال")
     if not arts and not regs:
         head = f"الفقرة ({paragraph}) من جدول المخالفات رقم ({table}) الملحق بالنظام"
-    if text.startswith(("عدم", "قيام", "تجاوز", "قيادة", "استعمال", "ترك", "رمي", "الان", "الرجوع", "ملاحقة", "الت", "إحداث", "سير", "طمس", "استخدام", "نقل", "الوقوف", "وضع", "تسيير", "تظليل", "عبور", "سماح", "النزول", "التحرك", "التجمهر", "المراوغة", "إجراء", "رفض", "دخول", "القيام", "زيادة", "عبث", "السرعة")):
-        compact = f"{head}؛ ل{text}"
-    else:
-        compact = f"{head}؛ {text}"
+    body = text.rstrip(" .")
+    compact = f"{head}، والتي تنص على: ( {body} )."
     ui = [f"table_{table}"] if 1 <= int(table) <= 6 else ["table_7_8"]
     return {
         "id": f"vt_{table}_{paragraph}",
@@ -1522,6 +1692,7 @@ def _register_violation_table_articles() -> None:
 
 
 _register_violation_table_articles()
+refresh_all_compact_convictions()
 
 
 def articles_for_ui_section(section_id: str, query: str = "") -> list[dict]:
