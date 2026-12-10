@@ -1488,7 +1488,8 @@ def _official_body_for_article(article: dict, system_keys: list[str], reg_keys: 
         rp = str(article.get("resultPoint") or "").strip().rstrip(" .")
         if rp:
             texts.append(rp)
-    return " | ".join(texts).strip()
+    # ممنوع دمج نصوص فقرات متعددة بـ | — كل بند يجب أن يحمل نصاً واحداً فقط
+    return (texts[0].strip() if texts else "")
 
 
 def format_official_conviction_line(article: dict) -> str:
@@ -1497,6 +1498,12 @@ def format_official_conviction_line(article: dict) -> str:
         return ""
     keys = [str(k).strip() for k in (article.get("statuteKeys") or []) if str(k).strip()]
     system_keys, reg_keys = _split_statute_keys(keys)
+    # بند واحد = فقرة لائحة واحدة كحد أقصى في الإسناد النصي
+    if len(reg_keys) > 1:
+        primary = reg_keys[-1]
+        parent = _parent_article_of_reg_key(primary)
+        system_keys = [parent] if parent else system_keys[:1]
+        reg_keys = [primary]
     # إن وُجدت مفاتيح الفقرة/الجدول صراحة (حتى لو فارغة) فلا تُستنتج من العنوان حتى لا تُنسب فقرة لبند مختلف.
     if "violationParagraph" in article or "violationTable" in article:
         vpara = str(article.get("violationParagraph") or "").strip()
@@ -1694,6 +1701,355 @@ def _register_violation_table_articles() -> None:
 _register_violation_table_articles()
 refresh_all_compact_convictions()
 
+
+
+# =============================================================================
+# فصل المواد/الفقرات المدمجة سابقاً إلى بنود مستقلة (بدون |)
+# =============================================================================
+
+LEGACY_COMBINED_ARTICLE_EXPAND: dict[str, list[str]] = {
+    "art_50_control_speed": ["art_50_2_4_vehicle_control", "art_50_9_3_adapt_speed"],
+    "art_50_left_turn_oncoming": ["art_50_2_24_deviation_signal", "art_50_7_6_left_turn_lane"],
+    "art_50_right_turn_wide_swing": ["art_50_2_24_deviation_signal", "art_50_7_3_right_turn_edge"],
+    "art_50_priority": ["art_50_2_14_intersection_caution", "art_50_6_1_1_priority_rules"],
+    "art_50_right_side": ["art_53_right_side_rule", "art_50_2_12_multi_lane", "art_50_2_20_meeting_clearance", "art_50_2_23_keep_right_cases"],
+    "art_60_animals": ["art_60_5_animal_liability", "art_50_1_9_animals_away", "art_62_2_3_animals_road"],
+    "art_62_serious": ["art_62_1_death_or_loss", "art_62_2_injury_over_15"],
+    "art_63_flee": ["art_63_1_stop_and_report", "art_63_2_leave_or_swap"],
+    "art_63_hit_and_run": ["art_63_1_stop_and_report", "art_63_2_leave_or_swap"],
+}
+
+NEW_SPLIT_ARTICLES: list[dict] = [
+    {
+        "id": "art_50_2_4_vehicle_control",
+        "code": "اللائحة (50/2/4)",
+        "label": "المادة (50) واللائحة (50/2/4) - السيطرة على سير المركبة وفق السرعة النظامية وظروف الطريق",
+        "category": "قواعد السير والسيطرة (المادة 50)",
+        "isQuasiCriminal": False,
+        "statuteKeys": [
+            "50",
+            "50/2/4"
+        ],
+        "resultPoint": "يلتزم سائق المركبة بالسيطرة على سير مركبته، وأن يقودها وفق السرعة النظامية، وعليه أن يكيف سيره مع كافة الظروف الطبيعية وأحوال الطريق الذي يسير عليه بما يحقق السلامة العامة لبقية مستخدمي الطريق.",
+        "technicalDraft": "نتيجة عدم سيطرة قائد المركبة على مركبته وفق السرعة النظامية وظروف الطريق."
+    },
+    {
+        "id": "art_50_9_3_adapt_speed",
+        "code": "اللائحة (50/9/3)",
+        "label": "المادة (50) واللائحة (50/9/3) - تخفيف السرعة في المنعطفات والمنحدرات والازدحام وضعف الرؤية",
+        "category": "قواعد السير والسيطرة (المادة 50)",
+        "isQuasiCriminal": False,
+        "statuteKeys": [
+            "50",
+            "50/9/3"
+        ],
+        "resultPoint": "لا يعفي تحديد السرعة القصوى السائق من واجب تخفيف السرعة وإيقاف المركبة في كل حالة يمكن أن تسبب حادثاً من جراء الظروف المختلفة، وعليه أن يخفف سرعته بالأخص في المنعطفات والمنحدرات والطرق المزدحمة، وعند الاقتراب من المرتفعات ومفارق الطرق، وإذا كانت الرؤية غير واضحة لوجود ضباب أو هطول أمطار أو هبوب عواصف رملية.",
+        "technicalDraft": "لم يخفف قائد المركبة سرعته في المنعطفات أو المنحدرات أو عند ضعف الرؤية بما يمنع وقوع الحادث."
+    },
+    {
+        "id": "art_50_2_24_deviation_signal",
+        "code": "اللائحة (50/2/24)",
+        "label": "المادة (50) واللائحة (50/2/24) - قواعد الانحراف والالتفاف وإعطاء الإشارة والتأكد من خلو الاتجاه",
+        "category": "قواعد السير والسيطرة (المادة 50)",
+        "isQuasiCriminal": False,
+        "statuteKeys": [
+            "50",
+            "50/2/24"
+        ],
+        "resultPoint": "على كل سائق قبل القيام بأي حركة خاصة بالانحراف بسيارته يميناً أو شمالاً أو الدوران إلى الخلف في الاتجاه المعاكس لخط سيره مراعاة التأكد من إمكان إجراء ذلك دون أن يعرض نفسه أو غيره من مستعملي الطريق للخطر، وإعطاء الإشارات اللازمة قبل بداية إجراء الحركة بوقت كاف، وألا ينعطف إلى الاتجاه الذي يرغب الدخول فيه إلا بعد التأكد من خلوه من المركبات والمشاة وأن يتم ذلك ببطء.",
+        "technicalDraft": "شرع قائد المركبة في الانحراف أو الالتفاف دون التأكد من إمكان إجرائه بأمان ودون إعطاء الإشارة الكافية."
+    },
+    {
+        "id": "art_50_7_6_left_turn_lane",
+        "code": "اللائحة (50/7/6)",
+        "label": "المادة (50) واللائحة (50/7/6) - الالتفاف إلى اليسار من المسار النظامي",
+        "category": "قواعد السير والسيطرة (المادة 50)",
+        "isQuasiCriminal": False,
+        "statuteKeys": [
+            "50",
+            "50/7/6"
+        ],
+        "resultPoint": "يلتزم السائق في حالة الالتفاف إلى اليسار بالآتي: (1) السير على يمين الخط المنصف للطريق في الطرق ذات الاتجاهين، (2) السير على المسار الأيسر في الطرق ذات الاتجاه الواحد.",
+        "technicalDraft": "التف قائد المركبة إلى اليسار من غير الالتزام بالمسار النظامي للالتفاف يساراً."
+    },
+    {
+        "id": "art_50_7_3_right_turn_edge",
+        "code": "اللائحة (50/7/3)",
+        "label": "المادة (50) واللائحة (50/7/3) - الالتفاف إلى اليمين من الطرف الأيمن للطريق",
+        "category": "قواعد السير والسيطرة (المادة 50)",
+        "isQuasiCriminal": False,
+        "statuteKeys": [
+            "50",
+            "50/7/3"
+        ],
+        "resultPoint": "يجري الالتفاف إلى اليمين من الطرف الأيمن للطريق، ما لم تكن هناك إشارات محددة على الطريق ذات أسهم موجهة إلى اليمين فيجب التقيد بها.",
+        "technicalDraft": "التف قائد المركبة إلى اليمين دون التزام الطرف الأيمن أو الأسهم المحددة."
+    },
+    {
+        "id": "art_50_2_14_intersection_caution",
+        "code": "اللائحة (50/2/14)",
+        "label": "المادة (50) واللائحة (50/2/14) - توخي الحذر عند الاقتراب من تقاطع الطرق وسرعة مناسبة",
+        "category": "قواعد السير والسيطرة (المادة 50)",
+        "isQuasiCriminal": False,
+        "statuteKeys": [
+            "50",
+            "50/2/14"
+        ],
+        "resultPoint": "توخي الحذر عند الاقتراب من تقاطع الطرق وأن يقود مركبته بسرعة مناسبة يتمكن معها من إيقافها ليسمح بمرور المركبات التي لها أولوية المرور.",
+        "technicalDraft": "اقترب قائد المركبة من التقاطع دون تهدئة كافية ودون تمكين نفسه من إيقاف المركبة لمن لهم الأولوية."
+    },
+    {
+        "id": "art_50_6_1_1_priority_rules",
+        "code": "اللائحة (50/6/1/1)",
+        "label": "المادة (50) واللائحة (50/6/1/1) - قواعد الأفضلية في التقاطعات غير المنظمة والدوار والطريق الرئيسي",
+        "category": "قواعد السير والسيطرة (المادة 50)",
+        "isQuasiCriminal": False,
+        "statuteKeys": [
+            "50",
+            "50/6/1/1"
+        ],
+        "resultPoint": "الأفضلية في التقاطعات غير المنظمة للمركبة التي دخلت التقاطع أولاً (4)، وللقادمة من اليمين عند تساوي الأفضلية (5)، وللمركبة التي تسير داخل الدوار (6)، وللمركبة على الطريق الرئيسي في حال التقائه مع طريق فرعي (9).",
+        "technicalDraft": "لم يراع قائد المركبة قواعد الأفضلية في التقاطع أو الدوار أو التقاء الطريق الرئيسي بالفرعي."
+    },
+    {
+        "id": "art_53_right_side_rule",
+        "code": "المادة (53)",
+        "label": "المادة (53) - جهة السير على الطرق هي الجهة اليمنى",
+        "category": "قواعد السير والسيطرة (المادة 50)",
+        "isQuasiCriminal": False,
+        "statuteKeys": [
+            "53"
+        ],
+        "resultPoint": "جهة السير على الطرق هي الجهة اليمنى.",
+        "technicalDraft": "لم يلتزم قائد المركبة بجهة السير اليمنى المقررة نظاماً."
+    },
+    {
+        "id": "art_50_2_12_multi_lane",
+        "code": "اللائحة (50/2/12)",
+        "label": "المادة (50) واللائحة (50/2/12) - السير مواكبة والتزام المسار الأيمن للمركبات البطيئة",
+        "category": "قواعد السير والسيطرة (المادة 50)",
+        "isQuasiCriminal": False,
+        "statuteKeys": [
+            "50",
+            "50/2/12"
+        ],
+        "resultPoint": "إذا كان نهر الطريق الواحد مقسماً إلى عدة مسارات جاز السير مواكبة في اتجاه واحد على مسارات نهر الطريق، على أن تلتزم السيارات البطيئة المسار الواقع أقصى اليمين إلا عند التأهب لترك الطريق من أجل سلوك طريق آخر واقع إلى اليسار بعد التأكد من أن ذلك لا يشكل خطراً على الآخرين وبعد أن ينبه الغير من سالكي الطريق.",
+        "technicalDraft": "لم يلتزم قائد المركبة بمسارات نهر الطريق وفق الفقرة (50/2/12)."
+    },
+    {
+        "id": "art_50_2_20_meeting_clearance",
+        "code": "اللائحة (50/2/20)",
+        "label": "المادة (50) واللائحة (50/2/20) - الاقتراب من حافة المسار وترك مسافة جانبية عند التلاقي",
+        "category": "قواعد السير والسيطرة (المادة 50)",
+        "isQuasiCriminal": False,
+        "statuteKeys": [
+            "50",
+            "50/2/20"
+        ],
+        "resultPoint": "على كل سائق مركبة عند التلاقي أن يقترب بقدر الإمكان من حافة مسار المركبات المخصص لاتجاه حركة المرور بحيث يترك مسافة جانبية كافية، ويجب عليه تهدئة سرعته أو التوقف عند الضرورة لحين مرور مستعملي الطريق القادمين من الجهة المقابلة.",
+        "technicalDraft": "عند التلاقي لم يقترب قائد المركبة من حافة المسار ولم يترك مسافة جانبية كافية."
+    },
+    {
+        "id": "art_50_2_23_keep_right_cases",
+        "code": "اللائحة (50/2/23)",
+        "label": "المادة (50) واللائحة (50/2/23) - التزام أقصى الجانب الأيمن في الحالات الموجبة",
+        "category": "قواعد السير والسيطرة (المادة 50)",
+        "isQuasiCriminal": False,
+        "statuteKeys": [
+            "50",
+            "50/2/23"
+        ],
+        "resultPoint": "على سائق المركبة التزام أقصى الجانب الأيمن من الطريق في الحالات التالية: (1) إذا كان سينعطف إلى طريق آخر على يمينه، (2) إذا كان هناك منتفع آخر سيتجاوزه، (3) إذا كانت سرعة سيارته أقل من السرعة القصوى المصرح بها، (4) عندما تكون الرؤية غير واضحة على الطريق، (5) إذا تقابل مع مركبة أخرى قادمة من الاتجاه المعاكس.",
+        "technicalDraft": "لم يلتزم قائد المركبة أقصى الجانب الأيمن في الحالات التي توجب ذلك نظاماً."
+    },
+    {
+        "id": "art_60_5_animal_liability",
+        "code": "اللائحة (60/5)",
+        "label": "المادة (60) واللائحة (60/5) - مسؤولية مالك الحيوان أو المسؤول عنه عند الحادث",
+        "category": "المشاة والحيوانات",
+        "isQuasiCriminal": False,
+        "statuteKeys": [
+            "60",
+            "60/5"
+        ],
+        "resultPoint": "إذا وقع حادث مروري كان أحد أطرافه حيوان فيتحمل المسئولية في حال ثبوتها مالكه أو المسئول عنه.",
+        "technicalDraft": "ثبتت مسؤولية مالك الحيوان أو المسؤول عنه في الحادث وفق الفقرة (60/5)."
+    },
+    {
+        "id": "art_50_1_9_animals_away",
+        "code": "اللائحة (50/1/9)",
+        "label": "المادة (50) واللائحة (50/1/9) - حظر ترك الحيوانات قرب الطريق بدون حراسة",
+        "category": "المشاة والحيوانات",
+        "isQuasiCriminal": False,
+        "statuteKeys": [
+            "50",
+            "50/1/9"
+        ],
+        "resultPoint": "يحظر ترك هذه الحيوانات قرب الطريق بدون حراسة إلا إذا كانت مقيدة بإحكام وبعيدة عن حرم الطريق.",
+        "technicalDraft": "تُركت الحيوانات قرب حرم الطريق بدون حراسة أو تقييد محكم."
+    },
+    {
+        "id": "art_62_2_3_animals_road",
+        "code": "اللائحة (62/2/3)",
+        "label": "المادة (62) واللائحة (62/2/3) - التفريط بعدم إبعاد الحيوانات عن حرم الطريق",
+        "category": "المشاة والحيوانات",
+        "isQuasiCriminal": False,
+        "statuteKeys": [
+            "62",
+            "62/2/3"
+        ],
+        "violationParagraph": "10",
+        "violationTable": "6",
+        "resultPoint": "يعد مفرطاً عند عدم قيامه بإبعاد الحيوانات المسئول عنها عن حرم الطريق أو سماحه بعبورها من غير الأماكن المخصصة لها.",
+        "technicalDraft": "يعد مفرطاً لعدم إبعاد الحيوانات عن حرم الطريق أو السماح بعبورها من غير الأماكن المخصصة."
+    },
+    {
+        "id": "art_62_1_death_or_loss",
+        "code": "المادة (62/1)",
+        "label": "المادة (62) الفقرة (1) - حادث تعدٍ أو تفريط نتج عنه وفاة أو زوال عضو أو تعطيل منفعته",
+        "category": "الحوادث الجسيمة والإجراءات",
+        "isQuasiCriminal": True,
+        "statuteKeys": [
+            "62",
+            "62/1"
+        ],
+        "resultPoint": "كل من ارتكب حادثاً مرورياً متعدياً أو مفرطاً ونتجت عنه وفاة أو زوال عضو أو تعطيل منفعته أو جزء منهما؛ يعاقب بالسجن مدة لا تزيد على أربع سنوات وبغرامة مالية لا تزيد على مائتي ألف ريال، أو بإحدى هاتين العقوبتين، وذلك دون إخلال بما يتقرر للحق الخاص.",
+        "technicalDraft": "نتج عن الحادث المقترن بالتعدي أو التفريط وفاة أو زوال عضو أو تعطيل منفعته أو جزء منهما."
+    },
+    {
+        "id": "art_62_2_injury_over_15",
+        "code": "المادة (62/2)",
+        "label": "المادة (62) الفقرة (2) - حادث تعدٍ أو تفريط نتج عنه إصابة تزيد مدة شفائها على خمسة عشر يوماً",
+        "category": "الحوادث الجسيمة والإجراءات",
+        "isQuasiCriminal": True,
+        "statuteKeys": [
+            "62",
+            "62/2"
+        ],
+        "resultPoint": "كل من ارتكب حادثاً مرورياً متعدياً أو مفرطاً ونتجت عنه إصابة تزيد مدة الشفاء منها على خمسة عشر يوماً؛ يعاقب بالسجن مدة لا تزيد على سنتين وبغرامة مالية لا تزيد على مائة ألف ريال، أو بإحدى هاتين العقوبتين، وذلك دون إخلال بما يتقرر للحق الخاص.",
+        "technicalDraft": "نتج عن الحادث المقترن بالتعدي أو التفريط إصابة تزيد مدة شفائها على خمسة عشر يوماً."
+    },
+    {
+        "id": "art_63_1_stop_and_report",
+        "code": "المادة (63/1)",
+        "label": "المادة (63) الفقرة (1) - إيقاف المركبة في مكان الحادث والإبلاغ وتقديم المساعدة للمصابين",
+        "category": "الحوادث الجسيمة والإجراءات",
+        "isQuasiCriminal": True,
+        "statuteKeys": [
+            "63",
+            "63/1"
+        ],
+        "resultPoint": "على كل سائق يكون طرفاً في حادث مروري أن يوقف المركبة في مكان الحادث، ويبادر بإبلاغ الإدارة المختصة، وأن يقدم المساعدة الممكنة لمصابي الحادث.",
+        "technicalDraft": "لم يوقف السائق المركبة في مكان الحادث أو لم يبادر بالإبلاغ أو تقديم المساعدة للمصابين."
+    },
+    {
+        "id": "art_63_2_leave_or_swap",
+        "code": "المادة (63/2)",
+        "label": "المادة (63) الفقرة (2) - حظر مغادرة موقع الحادث أو استبدال السائق أو طمس المعالم أو الفرار",
+        "category": "الحوادث الجسيمة والإجراءات",
+        "isQuasiCriminal": True,
+        "statuteKeys": [
+            "63",
+            "63/2"
+        ],
+        "resultPoint": "يحظر على أي من أطراف الحادث مغادرة مكانه قبل وصول رجال الأمن، أو استبدال السائق، أو طمس معالم الحادث، أو الفرار من موقع الحادث دون إبلاغ الإدارة المختصة.",
+        "technicalDraft": "غادر أحد أطراف الحادث الموقع أو استُبدل السائق أو طُمست المعالم أو تم الفرار دون إبلاغ الإدارة المختصة."
+    }
+]
+
+
+def expand_article_ids(selected_ids) -> list[str]:
+    """وسّع المعرفات القديمة المدمجة إلى بنودها المستقلة مع الحفاظ على الترتيب."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in list(selected_ids or []):
+        if isinstance(raw, dict):
+            key = str(raw.get("id") or "").strip()
+        else:
+            key = str(raw or "").strip()
+        if not key:
+            continue
+        mapped = _TRAFFIC_ARTICLE_ID_ALIASES.get(key, key)
+        group = LEGACY_COMBINED_ARTICLE_EXPAND.get(key) or LEGACY_COMBINED_ARTICLE_EXPAND.get(mapped)
+        if group:
+            for gid in group:
+                gid = str(gid)
+                if gid in TRAFFIC_LAW_BY_ID and gid not in seen:
+                    seen.add(gid)
+                    out.append(gid)
+            continue
+        aid = mapped
+        if aid not in TRAFFIC_LAW_BY_ID:
+            aid = _TRAFFIC_ARTICLE_ID_ALIASES.get(aid, aid)
+        if aid in TRAFFIC_LAW_BY_ID and aid not in seen:
+            seen.add(aid)
+            out.append(aid)
+    return out
+
+
+def split_pipe_conviction_text(text: str) -> list[str]:
+    """قسّم سطر إدانة يحتوي | داخل النص الرسمي إلى بنود متتالية بلا |."""
+    t = str(text or "").strip()
+    if not t:
+        return []
+    if "|" not in t:
+        return [t]
+    m = re.match(r"^(.*?)،\s*والتي تنص على:\s*\(\s*(.*?)\s*\)\.?\s*$", t, flags=re.S)
+    if not m:
+        # تقسيم خام مع الحفاظ على أجزاء غير فارغة
+        return [p.strip().rstrip(".") + ("." if p.strip() and not p.strip().endswith((".", ")", "»")) else "") for p in t.split("|") if p.strip()]
+    cite = m.group(1).strip()
+    body = m.group(2).strip()
+    parts = [p.strip().rstrip(" .") for p in body.split("|") if p.strip()]
+    if len(parts) <= 1:
+        return [t.replace("|", " ").strip()]
+    out = []
+    for part in parts:
+        out.append(f"{cite}، والتي تنص على: ( {part} ).")
+    return out
+
+
+def _apply_split_articles() -> None:
+    global TRAFFIC_LAW_ARTICLES, TRAFFIC_LAW_BY_ID
+    remove_ids = set(LEGACY_COMBINED_ARTICLE_EXPAND.keys())
+    # أبقِ العناصر غير المدمجة
+    kept = [a for a in TRAFFIC_LAW_ARTICLES if isinstance(a, dict) and a.get("id") not in remove_ids]
+    existing = {a.get("id") for a in kept}
+    for art in NEW_SPLIT_ARTICLES:
+        if not isinstance(art, dict):
+            continue
+        aid = art.get("id")
+        if not aid or aid in existing:
+            continue
+        kept.append(dict(art))
+        existing.add(aid)
+    TRAFFIC_LAW_ARTICLES = sorted(kept, key=_traffic_article_sort_key)
+    _enrich_traffic_articles_violation_meta(TRAFFIC_LAW_ARTICLES)
+    TRAFFIC_LAW_BY_ID = {article["id"]: article for article in TRAFFIC_LAW_ARTICLES}
+    # أعد تسجيل بنود الجداول vt_* ثم حدّث الصيغ
+    _register_violation_table_articles()
+    # انسخ خريطة الفصل لأي اسم مستعار كان يشير للمادة المدمجة
+    for ak, av in list(_TRAFFIC_ARTICLE_ID_ALIASES.items()):
+        if av in LEGACY_COMBINED_ARTICLE_EXPAND and ak not in LEGACY_COMBINED_ARTICLE_EXPAND:
+            LEGACY_COMBINED_ARTICLE_EXPAND[ak] = list(LEGACY_COMBINED_ARTICLE_EXPAND[av])
+    for old, news in list(LEGACY_COMBINED_ARTICLE_EXPAND.items()):
+        if news:
+            _TRAFFIC_ARTICLE_ID_ALIASES[old] = news[0]
+    refresh_all_compact_convictions()
+    # تحقق دفاعي: لا تترك | في نصوص المواد المعروضة
+    for art in TRAFFIC_LAW_BY_ID.values():
+        for field in ("compactConviction", "resultPoint", "label", "technicalDraft"):
+            val = str(art.get(field) or "")
+            if "|" not in val:
+                continue
+            if field == "compactConviction":
+                parts = split_pipe_conviction_text(val)
+                art[field] = parts[0] if parts else val.replace("|", " ")
+            else:
+                art[field] = val.split("|", 1)[0].strip()
+
+
+_apply_split_articles()
 
 def articles_for_ui_section(section_id: str, query: str = "") -> list[dict]:
     """قائمة بنود القسم مرتبة رقمياً، مع بحث اختياري."""

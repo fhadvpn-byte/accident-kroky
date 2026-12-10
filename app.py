@@ -863,8 +863,20 @@ def _party_label_ar(code: str) -> str:
 
 def sync_party_conviction_lines_from_selection(selected_ids=None) -> None:
     """اربط المواد المختارة مباشرة بأسباب الإدانة حسب طرف كل مادة."""
-    ids = list(selected_ids if selected_ids is not None else (st.session_state.get("selected_articles") or []))
-    parties = _ensure_selected_article_parties(ids)
+    raw_ids = list(selected_ids if selected_ids is not None else (st.session_state.get("selected_articles") or []))
+    try:
+        ids = list(expand_article_ids(raw_ids))
+    except Exception:
+        ids = list(raw_ids)
+    # حافظ على طرف المادة القديمة المدمجة لأبنائها
+    base_parties = _ensure_selected_article_parties(raw_ids)
+    parties = dict(base_parties)
+    expand_map = globals().get("LEGACY_COMBINED_ARTICLE_EXPAND") or {}
+    for raw, group in expand_map.items():
+        if raw in base_parties:
+            for gid in group:
+                parties.setdefault(gid, base_parties.get(raw, "both"))
+    parties = {k: v for k, v in parties.items() if k in set(ids) or k in set(raw_ids)}
     art_map = globals().get("TRAFFIC_LAW_BY_ID") or {}
     aliases = globals().get("_TRAFFIC_ARTICLE_ID_ALIASES") or {}
 
@@ -882,9 +894,17 @@ def sync_party_conviction_lines_from_selection(selected_ids=None) -> None:
             if not isinstance(art, dict):
                 continue
             line = _literal_statute_line_for_article(art)
-            if line and line not in seen:
-                seen.add(line)
-                out.append(line)
+            if not line:
+                continue
+            try:
+                parts = list(split_pipe_conviction_text(line))
+            except Exception:
+                parts = [line]
+            for part in parts:
+                part = str(part or "").strip()
+                if part and "|" not in part and part not in seen:
+                    seen.add(part)
+                    out.append(part)
         return out
 
     # لا تستبدل نصاً يدوياً بالكامل إن وُجدت أسطر غير نظامية؛ احرص على بنود المواد المختارة
@@ -1082,13 +1102,25 @@ def render_legal_articles_inserter(selected_articles: list, p1_reasons_key: str 
         else:
             existing = str(st.session_state.get(target_key, "") or "").strip()
         existing_lines = [ln.strip() for ln in existing.splitlines() if ln.strip()]
-        for raw in selected_articles:
+        try:
+            expanded = list(expand_article_ids(selected_articles))
+        except Exception:
+            expanded = list(selected_articles or [])
+        for raw in expanded:
             art = _normalize_article_obj(raw)
             if not isinstance(art, dict):
                 continue
             line = _literal_statute_line_for_article(art)
-            if line and line not in existing_lines:
-                existing_lines.append(line)
+            if not line:
+                continue
+            try:
+                parts = list(split_pipe_conviction_text(line))
+            except Exception:
+                parts = [line]
+            for part in parts:
+                part = str(part or "").strip()
+                if part and "|" not in part and part not in existing_lines:
+                    existing_lines.append(part)
         joined = "\n".join(existing_lines)
         if target_key in TAB3_LOCKED_TEXT_BY_ID:
             _write_tab3_saved_text(target_key, joined, mark_manual=True)
@@ -6128,6 +6160,13 @@ def _extract_statute_codes_from_text(raw) -> list[str]:
 
 
 def _statute_codes_from_selected_articles(selected_ids=None) -> list[str]:
+    try:
+        if selected_ids is not None:
+            selected_ids = expand_article_ids(selected_ids)
+        else:
+            selected_ids = expand_article_ids(st.session_state.get("selected_articles") or [])
+    except Exception:
+        pass
     """المصدر الحصري لمواد الإدانة: statuteKeys (أو code فقط) للخيارات المحددة في القائمة."""
     ids = list(selected_ids if selected_ids is not None else (st.session_state.get("selected_articles") or []))
     art_map = globals().get("TRAFFIC_LAW_BY_ID") or {}
@@ -6273,14 +6312,21 @@ def _literal_statute_line_for_article(art: dict) -> str:
 
 
 def _literal_conviction_texts(selected_ids=None) -> list[str]:
-    """بنود إدانة حرفية للمواد التي اختارها المستخدم فقط."""
-    ids = list(selected_ids if selected_ids is not None else (st.session_state.get("selected_articles") or []))
-    aliases = globals().get("_TRAFFIC_ARTICLE_ID_ALIASES") or {}
+    """بنود إدانة حرفية للمواد التي اختارها المستخدم فقط (مع فصل المدمج القديم)."""
+    raw_ids = list(selected_ids if selected_ids is not None else (st.session_state.get("selected_articles") or []))
+    try:
+        ids = list(expand_article_ids(raw_ids))
+    except Exception:
+        aliases = globals().get("_TRAFFIC_ARTICLE_ID_ALIASES") or {}
+        ids = []
+        for raw in raw_ids:
+            aid = str(aliases.get(str(raw or "").strip(), str(raw or "").strip()) or "").strip()
+            if aid and aid not in ids:
+                ids.append(aid)
     art_map = globals().get("TRAFFIC_LAW_BY_ID") or {}
     out: list[str] = []
     seen: set[str] = set()
-    for raw in ids:
-        aid = str(aliases.get(str(raw or "").strip(), str(raw or "").strip()) or "").strip()
+    for aid in ids:
         if not aid or aid in seen:
             continue
         seen.add(aid)
@@ -6288,8 +6334,16 @@ def _literal_conviction_texts(selected_ids=None) -> list[str]:
         if not isinstance(art, dict):
             continue
         line = _literal_statute_line_for_article(art)
-        if line and line not in out:
-            out.append(line)
+        if not line:
+            continue
+        try:
+            parts = list(split_pipe_conviction_text(line))
+        except Exception:
+            parts = [line]
+        for part in parts:
+            part = str(part or "").strip()
+            if part and "|" not in part and part not in out:
+                out.append(part)
     return out
 
 
@@ -6394,20 +6448,42 @@ def sanitize_liability_reason_lines(reasons_text: str) -> list[str]:
             elif _is_bare_statute_cite_line(ln) or ln.startswith("استناداً إلى"):
                 continue
         ln = re.sub(r"\s+", " ", ln).strip()
-        if "والتي تنص على:" in ln:
-            # لا تُضف نقطة إن وُجدت الصيغة المختومة بـ ).
-            if not ln.endswith(").") and not ln.endswith(")"):
-                ln = ln.rstrip(".") + "."
-            if ln.endswith(")") and not ln.endswith(")."):
-                ln = ln + "."
-        elif not ln.endswith((".", "»", ")")):
-            ln = ln + "."
-        key = re.sub(r"\s+", " ", ln)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(ln)
+        try:
+            parts = list(split_pipe_conviction_text(ln))
+        except Exception:
+            parts = [ln]
+        for part in parts:
+            part = str(part or "").strip()
+            if not part or "|" in part:
+                # إن بقي | حاول قسماً خاماً
+                if "|" in part:
+                    for sub in [p.strip() for p in part.split("|") if p.strip()]:
+                        if "والتي تنص على:" in ln and "والتي تنص على:" not in sub:
+                            # احتفظ بالإسناد إن أمكن
+                            cite = ln.split("، والتي تنص على:")[0].strip()
+                            sub = f"{cite}، والتي تنص على: ( {sub} )."
+                        _append_sanitized_line(out, seen, sub)
+                continue
+            _append_sanitized_line(out, seen, part)
     return out
+
+
+def _append_sanitized_line(out: list, seen: set, ln: str) -> None:
+    ln = re.sub(r"\s+", " ", str(ln or "")).strip()
+    if not ln:
+        return
+    if "والتي تنص على:" in ln:
+        if not ln.endswith(").") and not ln.endswith(")"):
+            ln = ln.rstrip(".") + "."
+        if ln.endswith(")") and not ln.endswith(")."):
+            ln = ln + "."
+    elif not ln.endswith((".", "»", ")")):
+        ln = ln + "."
+    key = re.sub(r"\s+", " ", ln)
+    if key in seen:
+        return
+    seen.add(key)
+    out.append(ln)
 
 
 def _reason_lines_from_text(reasons_text: str) -> list[str]:
@@ -9146,6 +9222,9 @@ from traffic_law_db import (
     law_ui_section_label,
     article_ui_section_ids,
     format_official_conviction_line,
+    expand_article_ids,
+    split_pipe_conviction_text,
+    LEGACY_COMBINED_ARTICLE_EXPAND,
     _TRAFFIC_ARTICLE_ID_ALIASES,
     _TRAFFIC_SYSTEM_ARTICLE_KEYS,
     _TRAFFIC_REGULATION_PARAGRAPH_KEYS,
@@ -9366,14 +9445,27 @@ _ARTICLE_NARRATIVE_ACTIONS = {
     "art_33_carry": "عدم حمله رخصة القيادة ورخصة السير أثناء القيادة",
     "art_14_reg_expired": "قيادته المركبة برخصة سير منتهية الصلاحية",
     "art_50_control_speed": "عدم سيطرته على مركبته وعدم مواءمة سرعته مع ظروف ومنعطفات الطريق بما يحقق السلامة العامة لمستخدمي الطريق",
+    "art_50_2_4_vehicle_control": "عدم سيطرته على مركبته وفق السرعة النظامية وظروف الطريق بما يحقق السلامة العامة لمستخدمي الطريق",
+    "art_50_9_3_adapt_speed": "عدم تخفيفه السرعة في المنعطفات والمنحدرات والازدحام وعند ضعف الرؤية",
     "art_50_sudden_brake": "استعماله المكابح فجأة دون ضرورة سلامة",
     "art_50_lanes": "عدم التزامه بحدود المسارات المحددة على الطريق وتخطيه الخطوط الطولية المتصلة",
     "art_50_right_side": "عدم التزامه الجانب الأيمن من الطريق وعدم ترك مسافة جانبية كافية عند التلاقي",
+    "art_53_right_side_rule": "عدم التزامه جهة السير اليمنى المقررة نظاماً",
+    "art_50_2_12_multi_lane": "عدم التزامه بمسارات نهر الطريق وفق الفقرة (50/2/12)",
+    "art_50_2_20_meeting_clearance": "عند التلاقي لم يقترب من حافة المسار ولم يترك مسافة جانبية كافية",
+    "art_50_2_23_keep_right_cases": "عدم التزامه أقصى الجانب الأيمن في الحالات التي توجب ذلك نظاماً",
     "art_50_lane_change": "انحرافه عن مساره وتغيير اتجاهه دون التأكد من خلو الاتجاه ودون إعطاء الإشارة ومنح الأفضلية",
     "art_50_u_turn": "دورانه للخلف دون مراعاة أفضلية المركبات القادمة",
     "art_50_following": "سيره خلف المركبة الأمامية دون ترك مسافة كافية تتناسب مع السرعة",
     "art_50_overtake": "تجاوزه في موضع يُمنع فيه التجاوز",
     "art_50_priority": "دخوله التقاطع والطريق الرئيسي دون منح أولوية المرور لمن له الأفضلية نظاماً",
+    "art_50_2_14_intersection_caution": "اقترابه من التقاطع دون تهدئة كافية ودون تمكين نفسه من إيقاف المركبة لمن لهم الأولوية",
+    "art_50_6_1_1_priority_rules": "عدم مراعاته قواعد الأفضلية في التقاطع أو الدوار أو التقاء الطريق الرئيسي بالفرعي",
+    "art_50_left_turn_oncoming": "التفافه إلى اليسار دون الالتزام بالمسار النظامي ودون إعطاء الإشارة والتأكد من خلو الاتجاه",
+    "art_50_2_24_deviation_signal": "شروعه في الانحراف أو الالتفاف دون التأكد من إمكان إجرائه بأمان ودون إعطاء الإشارة الكافية",
+    "art_50_7_6_left_turn_lane": "التفافه إلى اليسار من غير الالتزام بالمسار النظامي للالتفاف يساراً",
+    "art_50_right_turn_wide_swing": "التفافه إلى اليمين دون التزام الطرف الأيمن أو الأسهم المحددة",
+    "art_50_7_3_right_turn_edge": "التفافه إلى اليمين دون التزام الطرف الأيمن للطريق",
     "art_50_uphill": "عدم منحه الأفضلية للمركبة الصاعدة عند التلاقي في طريق يتعذر فيه السير المتزامن",
     "art_50_red_light": "تجاوزه الإشارة الحمراء وخط الوقوف أثناء النور الملزم بالتوقف",
     "art_53_wrong_way": "قيادته المركبة باتجاه معاكس لحركة السير المقررة",
@@ -9383,9 +9475,16 @@ _ARTICLE_NARRATIVE_ACTIONS = {
     "art_55_driver": "تعريضه المشاة للخطر وعدم منحهم أفضلية المرور",
     "art_55_pedestrian": "عبور عابر الطريق من غير الأماكن المخصصة دون التأكد من خلو الطريق",
     "art_60_animals": "ترك حيوان سائب في حرم الطريق",
+    "art_60_5_animal_liability": "ثبوت مسؤولية مالك الحيوان أو المسؤول عنه في الحادث",
+    "art_50_1_9_animals_away": "ترك الحيوانات قرب حرم الطريق بدون حراسة أو تقييد محكم",
+    "art_62_2_3_animals_road": "تفريطه بعدم إبعاد الحيوانات عن حرم الطريق أو السماح بعبورها من غير الأماكن المخصصة",
     "art_63_flee": "مغادرته موقع الحادث دون إبلاغ الإدارة المختصة ودون تقديم المساعدة الممكنة",
     "art_63_hit_and_run": "عدم توقفه في مكان الحادث وعدم إبلاغ الإدارة المختصة",
+    "art_63_1_stop_and_report": "عدم إيقافه المركبة في مكان الحادث أو عدم إبلاغ الإدارة المختصة أو عدم تقديم المساعدة للمصابين",
+    "art_63_2_leave_or_swap": "مغادرته موقع الحادث أو استبدال السائق أو طمس المعالم أو الفرار دون إبلاغ الإدارة المختصة",
     "art_62_serious": "تسببه في حادث مروري مقترن بالتعدي والتفريط نتج عنه وفاة وإصابة جسيمة",
+    "art_62_1_death_or_loss": "ارتكابه حادثاً مرورياً متعدياً أو مفرطاً نتج عنه وفاة أو زوال عضو أو تعطيل منفعته",
+    "art_62_2_injury_over_15": "ارتكابه حادثاً مرورياً متعدياً أو مفرطاً نتج عنه إصابة تزيد مدة شفائها على خمسة عشر يوماً",
     "art_62_2_grave": "ارتكابه حادثاً مرورياً متعدياً ومفرطاً نتج عنه وفاة وإصابة جسيمة",
     "art_50_60_1_pedestrian_caution": "عدم أخذه الحيطة والحذر اللازمين أثناء السير",
     "art_50_54_pedestrian_priority": "عدم إعطائه أفضلية المرور للمشاة أثناء عبورهم في المسارات المخصصة لهم",
