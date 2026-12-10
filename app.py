@@ -2462,6 +2462,30 @@ def inject_rtl_tab_for_data_editors():
                     console.warn("RTL Tab override warning:", err);
                 }
             }
+            if (parentWin.__bayyinahCommitCellHandler) {
+                parentWin.removeEventListener("pointerdown", parentWin.__bayyinahCommitCellHandler, true);
+            }
+            function commitOpenCellBeforeSubmit(e) {
+                try {
+                    const t = e.target;
+                    if (!t || typeof t.closest !== "function") return;
+                    if (isInsideDataEditor(t)) return;
+                    const isActionBtn = Boolean(
+                        t.closest('[data-testid="stFormSubmitButton"]') ||
+                        t.closest('button') ||
+                        t.closest('[role="radiogroup"]')
+                    );
+                    if (!isActionBtn) return;
+                    const activeEl = parentWin.document.activeElement;
+                    if (activeEl && (activeEl.tagName === "TEXTAREA" || activeEl.tagName === "INPUT") && isInsideDataEditor(activeEl)) {
+                        activeEl.dispatchEvent(new parentWin.KeyboardEvent("keydown", {
+                            key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true
+                        }));
+                    }
+                } catch (err) {}
+            }
+            parentWin.__bayyinahCommitCellHandler = commitOpenCellBeforeSubmit;
+            parentWin.addEventListener("pointerdown", commitOpenCellBeforeSubmit, true);
             parentWin.__bayyinahRtlTabHandler = rtlTabHandler;
             parentWin.addEventListener("keydown", rtlTabHandler, true);
         })();
@@ -3827,23 +3851,49 @@ def init_and_load_state():
     st.session_state.law_selection_sig = tuple(st.session_state.get("selected_articles") or [])
     st.session_state["state_initialized"] = True
 
+def _extract_rows_from_editor_state(ed_val, base_rows):
+    if isinstance(ed_val, pd.DataFrame):
+        return _frame_records(ed_val)
+    if isinstance(ed_val, dict) and any(k in ed_val for k in ("edited_rows", "added_rows", "deleted_rows")):
+        ed, ad, dl = ed_val.get("edited_rows") or {}, ed_val.get("added_rows") or [], ed_val.get("deleted_rows") or []
+        if not ed and not ad and not dl:
+            return None
+        rows = [dict(r) for r in (base_rows or []) if isinstance(r, dict)]
+        for ik, patch in ed.items():
+            if str(ik).isdigit() and int(ik) < len(rows) and isinstance(patch, dict):
+                rows[int(ik)].update(patch)
+        for di in sorted({int(i) for i in dl if str(i).isdigit()}, reverse=True):
+            if di < len(rows):
+                rows.pop(di)
+        for ar in ad:
+            if isinstance(ar, dict) and any(str(v or "").strip() for v in ar.values()):
+                rows.append(dict(ar))
+        return rows
+    return None
+
+
 def _flush_page1_editors_to_session() -> None:
-    """اسحب آخر قيم محرري الأطراف/المركبات إلى الجلسة قبل الحفظ اليدوي."""
-    ed_p = st.session_state.get("p1_parties_editor")
-    if isinstance(ed_p, pd.DataFrame):
-        rows, _ = _normalize_party_qualification_rows(_frame_records(ed_p))
+    """اسحب آخر قيم محرري الأطراف/المركبات (DataFrame أو دلتا Streamlit) إلى الجلسة قبل الحفظ اليدوي."""
+    ep = _extract_rows_from_editor_state(st.session_state.get("p1_parties_editor"), st.session_state.get("parties") or [])
+    if ep is not None:
+        rows, _ = _normalize_party_qualification_rows(_normalize_party_labels_list(ep))
+        rows = _normalize_party_labels_list(rows)
         st.session_state.parties = rows
         st.session_state.p1_parties_records = _clone_page1_value(rows)
-    ed_v = st.session_state.get("p1_vehicles_editor")
-    if isinstance(ed_v, pd.DataFrame):
-        rows = _frame_records(ed_v)
-        parties_now = st.session_state.get("parties") or []
-        _mark_missing_driver_vehicles_as_deleted(parties_now, rows)
-        aligned = _align_vehicles_to_non_pedestrian_parties(
-            parties_now,
-            rows,
-            respect_deletions=True,
-        )
+    ev = _extract_rows_from_editor_state(st.session_state.get("p1_vehicles_editor"), st.session_state.get("vehicles") or [])
+    if ev is not None:
+        p_now = _normalize_party_labels_list(st.session_state.get("parties") or [])
+        _mark_missing_driver_vehicles_as_deleted(p_now, ev, rendered_labels=st.session_state.get("_rendered_vehicle_labels"))
+        aligned = _align_vehicles_to_non_pedestrian_parties(p_now, ev, respect_deletions=True)
+        ex_lbls = {_canonical_party_label(p.get("الطرف")) for p in p_now if isinstance(p, dict)}
+        for _v in aligned:
+            if isinstance(_v, dict) and not _is_blank_vehicle_row(_v):
+                _vl = _canonical_party_label(_v.get("الطرف"))
+                if _vl and _vl not in ex_lbls:
+                    p_now.append(_sanitize_party_row({"الطرف": _vl, "الاسم": "", "الهوية": "", "المشاركة": "سائق", "الحالة": "سليم", "التأهيل": "مؤهل للقيادة"}))
+                    ex_lbls.add(_vl)
+        st.session_state.parties = p_now
+        st.session_state.p1_parties_records = _clone_page1_value(p_now)
         st.session_state.vehicles = aligned
         st.session_state.p1_vehicles_records = _clone_page1_value(aligned)
 
@@ -8178,10 +8228,14 @@ st.markdown(
     unsafe_allow_html=True,
 )
 def _on_active_tab_change():
+    # _flush_on_tab_change_ok
+    try:
+        _flush_page1_editors_to_session()
+    except Exception:
+        pass
     try:
         ensure_core_accident_fields_from_vault()
         sync_page1_to_vault(
-            extra_keys=list(PAGE1_EXTRA_SYNC_KEYS),
             write_disk=True,
             allow_blank_overwrite=False,
         )
@@ -8330,7 +8384,8 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
         _ed_rows, _ = _normalize_party_qualification_rows(_frame_records(_ed) if not _ed.empty else [])
         st.session_state.p1_parties_editor = pd.DataFrame(_ed_rows) if _ed_rows else _ed
     # صفوف المركبات للسائقين فقط (استبعاد مشاة/راكب/مرافق + احترام الحذف اليدوي)
-    _party_rows_for_veh = st.session_state.get("parties") or []
+    _party_rows_for_veh = _normalize_party_labels_list(st.session_state.get("parties") or [])
+    st.session_state.parties = _party_rows_for_veh
     _prune_deleted_vehicle_labels(_party_rows_for_veh)
     _aligned_vehicles = _align_vehicles_to_non_pedestrian_parties(
         _party_rows_for_veh,
@@ -8338,22 +8393,36 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
         respect_deletions=True,
     )
     st.session_state.vehicles = _aligned_vehicles
+    st.session_state["_rendered_vehicle_labels"] = [
+        _canonical_party_label(v.get("الطرف"))
+        for v in _aligned_vehicles
+        if isinstance(v, dict) and _clean_party_text(v.get("الطرف"))
+    ]
     vehicles_source = fill_smart_table_defaults(pd.DataFrame(_aligned_vehicles), VEHICLE_SMART_DEFAULTS)
-    # عند تغيّر مجموعة الأطراف المؤهلين لصف مركبة أعد بناء المحرر من المصدر (لا تُعد إدراج المحذوف)
     _veh_eligible_sig = tuple(
         sorted(
-            _clean_party_text(p.get("الطرف"))
+            _canonical_party_label(p.get("الطرف"))
             for p in _party_rows_for_veh
             if isinstance(p, dict)
             and _clean_party_text(p.get("الطرف"))
             and not _is_non_driver_role(p.get("المشاركة"))
-            and _clean_party_text(p.get("الطرف")) not in _get_deleted_vehicle_labels()
+            and _canonical_party_label(p.get("الطرف")) not in _get_deleted_vehicle_labels()
         )
+    )
+    _raw_veh_ed = st.session_state.get("p1_vehicles_editor")
+    _incoming_veh_edits = isinstance(_raw_veh_ed, dict) and any(
+        _raw_veh_ed.get(k) for k in ("edited_rows", "added_rows", "deleted_rows")
     )
     if st.session_state.get("_vehicles_eligible_sig") != _veh_eligible_sig:
         st.session_state["_vehicles_eligible_sig"] = _veh_eligible_sig
-        st.session_state.pop("p1_vehicles_editor", None)
+        if not _incoming_veh_edits:
+            st.session_state.pop("p1_vehicles_editor", None)
 
+    if st.session_state.pop("_p1_submit_saved_ok", False):
+        st.toast("تم اعتماد وحفظ بيانات الحادث والأطراف والمركبات بنجاح", icon="✅")
+    _queued_unqual_warn = st.session_state.pop("_p1_submit_unqual_warn", "")
+    if _queued_unqual_warn:
+        st.warning(_queued_unqual_warn)
     # زر سريع: طرف أول هارب / مركبة مجهولة (خارج النموذج لإعادة الرسم فوراً)
     if st.button(
         "🚨 تسجيل طرف أول هارب (مركبة مجهولة البيانات)",
@@ -8417,45 +8486,66 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
         page1_submitted = st.form_submit_button("💾 اعتماد بيانات الحادث والأطراف", use_container_width=True)
 
     inject_rtl_tab_for_data_editors()
+    _do_p1_submit_rerun = False
     if page1_submitted:
-        raw_parties = _frame_records(parties_df)
+        raw_parties = _normalize_party_labels_list(_frame_records(parties_df))
         cleaned_parties, _ = _normalize_party_qualification_rows(raw_parties)
-        st.session_state.parties = cleaned_parties
+        cleaned_parties = _normalize_party_labels_list(cleaned_parties)
         _submitted_vehicles = _frame_records(vehicles_df)
-        # ثبّت الحذف اليدوي لصفوف السائقين الغائبة حتى لا تُعاد توليدها بعد الاعتماد/إعادة التشغيل
-        _mark_missing_driver_vehicles_as_deleted(cleaned_parties, _submitted_vehicles)
-        st.session_state.vehicles = _align_vehicles_to_non_pedestrian_parties(
+        _delta_vehs = _extract_rows_from_editor_state(
+            st.session_state.get("p1_vehicles_editor"),
+            st.session_state.get("vehicles") or [],
+        )
+        if _delta_vehs is not None:
+            _sub_cnt = sum(1 for r in _submitted_vehicles if isinstance(r, dict) and not _is_blank_vehicle_row(r))
+            _del_cnt = sum(1 for r in _delta_vehs if isinstance(r, dict) and not _is_blank_vehicle_row(r))
+            if _del_cnt > _sub_cnt:
+                _submitted_vehicles = _delta_vehs
+        _mark_missing_driver_vehicles_as_deleted(
+            cleaned_parties,
+            _submitted_vehicles,
+            rendered_labels=list(st.session_state.get("_rendered_vehicle_labels") or []),
+        )
+        aligned_vehicles = _align_vehicles_to_non_pedestrian_parties(
             cleaned_parties,
             _submitted_vehicles,
             respect_deletions=True,
         )
-        st.session_state.p1_parties_records = _clone_page1_value(st.session_state.parties)
-        st.session_state.p1_vehicles_records = _clone_page1_value(st.session_state.vehicles)
-        st.session_state.pop("p1_vehicles_editor", None)
-        st.session_state.pop("_vehicles_eligible_sig", None)
-        # لا تنبيه رخصة للراكب/المشاة؛ تنبيه السائق غير المؤهل فقط
-        _unqual_drivers = _unqualified_driver_parties(cleaned_parties)
-        for _p in cleaned_parties:
-            if _is_non_driver_role(_p.get("المشاركة")):
-                continue
-        if _unqual_drivers:
-            _names = "، ".join(
-                (_p.get("الطرف") or _p.get("الاسم") or "سائق") for _p in _unqual_drivers
+        _ex_lbls = {_canonical_party_label(p.get("الطرف")) for p in cleaned_parties if isinstance(p, dict)}
+        for _v in aligned_vehicles:
+            if isinstance(_v, dict) and not _is_blank_vehicle_row(_v):
+                _vl = _canonical_party_label(_v.get("الطرف"))
+                if _vl and _vl not in _ex_lbls:
+                    cleaned_parties.append(_sanitize_party_row({
+                        "الطرف": _vl, "الاسم": "", "الهوية": "",
+                        "المشاركة": "سائق", "الحالة": "سليم", "التأهيل": "مؤهل للقيادة",
+                    }))
+                    _ex_lbls.add(_vl)
+        st.session_state.parties = cleaned_parties
+        st.session_state.vehicles = aligned_vehicles
+        st.session_state.p1_parties_records = _clone_page1_value(cleaned_parties)
+        st.session_state.p1_vehicles_records = _clone_page1_value(aligned_vehicles)
+        st.session_state["_vehicles_eligible_sig"] = tuple(
+            sorted(
+                _canonical_party_label(p.get("الطرف"))
+                for p in cleaned_parties
+                if isinstance(p, dict)
+                and _clean_party_text(p.get("الطرف"))
+                and not _is_non_driver_role(p.get("المشاركة"))
+                and _canonical_party_label(p.get("الطرف")) not in _get_deleted_vehicle_labels()
             )
-            st.warning(f"تنبيه رخصة قيادة: {_names} غير مؤهل للقيادة (السائقون فقط).")
-        refresh_party_role_titles(
-            parties=cleaned_parties,
-            vehicles=st.session_state.vehicles,
-            force=True,
         )
+        st.session_state.pop("p1_parties_editor", None)
+        st.session_state.pop("p1_vehicles_editor", None)
+        _unqual_drivers = _unqualified_driver_parties(cleaned_parties)
+        if _unqual_drivers:
+            _names = "، ".join((_p.get("الطرف") or _p.get("الاسم") or "سائق") for _p in _unqual_drivers)
+            st.session_state["_p1_submit_unqual_warn"] = f"تنبيه رخصة قيادة: {_names} غير مؤهل للقيادة (السائقون فقط)."
+        refresh_party_role_titles(parties=cleaned_parties, vehicles=st.session_state.vehicles, force=True)
         _mirror_page1_fields()
-        # اعتماد النموذج = مزامنة الجلسة + حفظ يدوي على القرص (بدون كسر نموذج الحفظ اليدوي)
-        if perform_manual_save(show_toast=False):
-            st.toast("تم اعتماد وحفظ بيانات الحادث والأطراف بنجاح", icon="✅")
-        else:
-            sync_page1_to_vault(extra_keys=list(PAGE1_EXTRA_SYNC_KEYS), write_disk=True)
-            st.toast("تم اعتماد بيانات الحادث في الجلسة (تحقق من صلاحية الحفظ على القرص)", icon="⚠️")
         parties_df = pd.DataFrame(cleaned_parties)
+        vehicles_df = pd.DataFrame(aligned_vehicles)
+        _do_p1_submit_rerun = True
     else:
         # الإبقاء على آخر اعتماد في الجلسة دون إعادة كتابة مع كل حرف
         parties_df = pd.DataFrame(st.session_state.get("parties") or [])
@@ -8487,6 +8577,12 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
         sketch_leg1_key="legend_key_1",
         sketch_leg2_key="legend_key_2",
     )
+    if _do_p1_submit_rerun:
+        if perform_manual_save(show_toast=False):
+            st.session_state["_p1_submit_saved_ok"] = True
+        else:
+            sync_page1_to_vault(extra_keys=list(PAGE1_EXTRA_SYNC_KEYS), write_disk=True)
+        st.rerun()
 TRAFFIC_LAW_ARTICLES = [
     {
         "id": "art_8_c",
