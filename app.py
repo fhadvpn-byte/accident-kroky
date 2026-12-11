@@ -515,6 +515,7 @@ PARTY_SMART_DEFAULTS = {
 VEHICLE_SMART_DEFAULTS = {
     "نوع الترخيص": "خصوصي",
     "التأمين": "ساري",
+    "ملكية المركبة": "السائق هو المالك",
 }
 
 def load_permanent_dept_staff() -> dict:
@@ -831,7 +832,9 @@ def fill_smart_table_defaults(df, defaults_map: dict):
         return df
     df_clean = df.copy()
     for col_name, default_val in defaults_map.items():
-        if col_name in df_clean.columns:
+        if col_name not in df_clean.columns:
+            df_clean[col_name] = default_val
+        else:
             df_clean[col_name] = df_clean[col_name].apply(
                 lambda v: default_val if (v is None or str(v).strip() == "" or str(v).strip().lower() in ("none", "nan")) else v
             )
@@ -1879,8 +1882,24 @@ def _blank_parties():
 
 def _blank_vehicles():
     return [
-        {"الطرف": "الطرف الأول", "نوع المركبة": "", "رقم اللوحة": "", "الرقم التسلسلي": "", "نوع الترخيص": "", "التأمين": ""},
-        {"الطرف": "الطرف الثاني", "نوع المركبة": "", "رقم اللوحة": "", "الرقم التسلسلي": "", "نوع الترخيص": "", "التأمين": ""},
+        {
+            "الطرف": "الطرف الأول",
+            "نوع المركبة": "",
+            "رقم اللوحة": "",
+            "الرقم التسلسلي": "",
+            "نوع الترخيص": "",
+            "التأمين": "",
+            "ملكية المركبة": "السائق هو المالك",
+        },
+        {
+            "الطرف": "الطرف الثاني",
+            "نوع المركبة": "",
+            "رقم اللوحة": "",
+            "الرقم التسلسلي": "",
+            "نوع الترخيص": "",
+            "التأمين": "",
+            "ملكية المركبة": "السائق هو المالك",
+        },
     ]
 
 def get_browser_cid() -> str:
@@ -1975,6 +1994,7 @@ def get_dynamic_party_keys(max_parties: int = 10) -> dict:
         dyn_keys[f"p1_veh_serial_{i}"] = ""
         dyn_keys[f"p1_veh_reg_{i}"] = "خصوصي"
         dyn_keys[f"p1_veh_ins_{i}"] = "ساري"
+        dyn_keys[f"p1_veh_own_{i}"] = "السائق هو المالك"
     return dyn_keys
 
 ALL_PAGE1_DEFAULTS = {**PAGE1_STATIC_KEYS, **get_dynamic_party_keys(10)}
@@ -1993,6 +2013,7 @@ _VEHICLE_TABLE_COLUMNS = [
     ("الرقم التسلسلي", "الرقم التسلسلي"),
     ("نوع الترخيص", "نوع الترخيص"),
     ("التأمين", "التأمين"),
+    ("ملكية المركبة", "ملكية المركبة"),
 ]
 MAIN_TAB_OPTIONS = [
     "1️⃣ البيانات والأطراف",
@@ -2019,6 +2040,18 @@ EXPIRED_LICENSE_OFFICIAL_LINE = (
 EXPIRED_LICENSE_DECEASED_LINE = (
     "علماً بأن المخالفات المرورية الإدارية تسقط عن المتوفى بموجب المادة (79/2) من نظام المرور، "
     "دون إخلال بما يتقرر للحقوق الخاصة شرعاً ونظاماً."
+)
+OWNERSHIP_DRIVER_IS_OWNER = "السائق هو المالك"
+OWNERSHIP_DRIVER_NOT_OWNER = "السائق غير المالك"
+OWNERSHIP_OPTIONS = [OWNERSHIP_DRIVER_IS_OWNER, OWNERSHIP_DRIVER_NOT_OWNER]
+OWNER_AUTH_NONE = "بدون تفويض نظامي"
+OWNER_AUTH_YES = "بتفويض"
+OWNER_AUTH_OPTIONS = [OWNER_AUTH_NONE, OWNER_AUTH_YES]
+PERSISTED_VEHICLE_OWNERSHIP = "_persisted_vehicle_ownership"
+INSURANCE_OWNER_DRIVER_LINE = (
+    "المادة (8/ج) من نظام المرور والفقرة (3) من جدول المخالفات رقم (1) الملحق بالنظام، "
+    "والتي تنص على: ( يلزم كل مالك مركبة بالتأمين على مركبته، وتحدد اللائحة الأحكام المنظمة لذلك )، "
+    "وذلك بصفته مالكاً للمركبة لعدم وجود تأمين سارٍ لها."
 )
 QUALIFICATION_OPTIONS = [
     "مؤهل للقيادة",
@@ -2574,7 +2607,142 @@ def _blank_vehicle_row_for_label(label: str) -> dict:
         "الرقم التسلسلي": "",
         "نوع الترخيص": "",
         "التأمين": "",
+        "ملكية المركبة": OWNERSHIP_DRIVER_IS_OWNER,
     }
+
+
+def _normalize_vehicle_ownership(value) -> str:
+    text = str(value or "").strip()
+    if text == OWNERSHIP_DRIVER_NOT_OWNER or "غير المالك" in text:
+        return OWNERSHIP_DRIVER_NOT_OWNER
+    return OWNERSHIP_DRIVER_IS_OWNER
+
+
+def _vehicle_is_uninsured(veh) -> bool:
+    if not isinstance(veh, dict):
+        return False
+    ins = str(veh.get("التأمين") or "").strip()
+    return any(token in ins for token in ("غير مؤمن", "غير مؤمنة", "منته"))
+
+
+def _vehicle_driver_is_owner(veh) -> bool:
+    if not isinstance(veh, dict):
+        return True
+    return _normalize_vehicle_ownership(veh.get("ملكية المركبة")) == OWNERSHIP_DRIVER_IS_OWNER
+
+
+def _vehicle_for_liability_slot(party_index: int):
+    try:
+        idx = int(party_index or 0)
+    except (TypeError, ValueError):
+        idx = 0
+    vehicles = [v for v in (st.session_state.get("vehicles") or []) if isinstance(v, dict)]
+    if idx <= 0:
+        return {}
+    want = _PARTY_LABELS.get(idx, f"الطرف {idx}")
+    for veh in vehicles:
+        label = _canonical_party_label(veh.get("الطرف")) or str(veh.get("الطرف") or "").strip()
+        if label == want:
+            return veh
+    if idx - 1 < len(vehicles):
+        return vehicles[idx - 1]
+    return {}
+
+
+def _ownership_entry_for_vehicle(veh, party_index: int = 0) -> dict:
+    saved = st.session_state.get(PERSISTED_VEHICLE_OWNERSHIP)
+    if not isinstance(saved, dict):
+        saved = {}
+    label = ""
+    if isinstance(veh, dict):
+        label = _canonical_party_label(veh.get("الطرف")) or str(veh.get("الطرف") or "").strip()
+    if not label and party_index:
+        label = _PARTY_LABELS.get(int(party_index), f"الطرف {int(party_index)}")
+    entry = dict(saved.get(label) or {}) if label else {}
+    ownership = _normalize_vehicle_ownership(
+        (veh or {}).get("ملكية المركبة") if isinstance(veh, dict) else entry.get("ownership")
+    )
+    auth = str(entry.get("authorization") or OWNER_AUTH_NONE).strip()
+    if auth not in OWNER_AUTH_OPTIONS:
+        auth = OWNER_AUTH_NONE
+    return {
+        "ownership": ownership,
+        "owner_name": str(entry.get("owner_name") or "").strip(),
+        "owner_id": str(entry.get("owner_id") or "").strip(),
+        "authorization": auth,
+        "label": label,
+    }
+
+
+def _remember_vehicle_ownership_rows(vehicles) -> None:
+    saved = dict(st.session_state.get(PERSISTED_VEHICLE_OWNERSHIP) or {})
+    if not isinstance(saved, dict):
+        saved = {}
+    for index, veh in enumerate(vehicles or [], start=1):
+        if not isinstance(veh, dict):
+            continue
+        label = _canonical_party_label(veh.get("الطرف")) or _PARTY_LABELS.get(index, f"الطرف {index}")
+        if not label:
+            continue
+        prev = dict(saved.get(label) or {})
+        ownership = _normalize_vehicle_ownership(veh.get("ملكية المركبة") or prev.get("ownership"))
+        veh["ملكية المركبة"] = ownership
+        if ownership == OWNERSHIP_DRIVER_IS_OWNER:
+            saved[label] = {
+                "ownership": ownership,
+                "owner_name": "",
+                "owner_id": "",
+                "authorization": OWNER_AUTH_NONE,
+            }
+            continue
+        saved[label] = {
+            "ownership": ownership,
+            "owner_name": str(prev.get("owner_name") or "").strip(),
+            "owner_id": str(prev.get("owner_id") or "").strip(),
+            "authorization": (
+                prev.get("authorization")
+                if prev.get("authorization") in OWNER_AUTH_OPTIONS
+                else OWNER_AUTH_NONE
+            ),
+        }
+    st.session_state[PERSISTED_VEHICLE_OWNERSHIP] = saved
+
+
+def _reason_line_is_insurance_8c(raw: str) -> bool:
+    text = str(raw or "")
+    if "حكم ملكية وتأمين المركبة" in text:
+        return True
+    if "بصفته مالكاً للمركبة" in text:
+        return True
+    if "عدم وجود تأمين سارٍ" in text:
+        return True
+    # المادة (8/ج) مخصّصة للتأمين؛ أي إسناد لها يُعامل كبند تأمين
+    if re.search(r"المادة\s*\(\s*8\s*/\s*ج\s*\)|(?<!\d)8/ج(?!\d)", text):
+        return True
+    return False
+
+
+def _insurance_owner_solidarity_text(party_index: int, *, unqualified: bool = False) -> str:
+    veh = _vehicle_for_liability_slot(party_index)
+    if not _vehicle_is_uninsured(veh) or _vehicle_driver_is_owner(veh):
+        return ""
+    entry = _ownership_entry_for_vehicle(veh, party_index)
+    ordinal = _VEHICLE_ORDINALS_AR.get(int(party_index) or 1, str(party_index))
+    owner_name = str(entry.get("owner_name") or "").strip()
+    owner_bit = f" {owner_name}" if owner_name else ""
+    art77 = (
+        " ومع الإشارة للمادة (77) والفقرة (77/2) إذا كان السائق غير مؤهل للقيادة بدون رخصة"
+        if unqualified
+        else ""
+    )
+    return (
+        f"حكم ملكية وتأمين المركبة {ordinal}: حيث إن قائد المركبة ليس مالكاً لها والمركبة غير مؤمّنة وقت الحادث، "
+        f"فتثبت مخالفة عدم وجود تأمين سارٍ للمركبة على مالك المركبة{owner_bit} بموجب المادة (8/ج) من نظام المرور "
+        "التي تنص على: ( يلزم كل مالك مركبة بالتأمين على مركبته، وتحدد اللائحة الأحكام المنظمة لذلك ) "
+        "والفقرة (3) من جدول المخالفات رقم (1) الملحق بالنظام، مع قيام مسؤولية وتضامن مالك المركبة مع سائقها "
+        "فيما يترتب على الحادث من التزامات وحقوق استناداً للمادة (17) والفقرة (1/17) من اللائحة التنفيذية لنظام المرور"
+        f"{art77}، وفق ما تقرره المحكمة المختصة."
+    )
 
 
 def _vehicles_excluding_pedestrians(parties, vehicles) -> list:
@@ -2724,6 +2892,7 @@ def _apply_fleeing_unknown_fill(party_index: int = 1) -> None:
             veh["الرقم التسلسلي"] = "غير معروف"
             veh["نوع الترخيص"] = "غير معروف"
             veh["التأمين"] = "غير معروف"
+            veh["ملكية المركبة"] = OWNERSHIP_DRIVER_IS_OWNER
             found = True
             break
     if not found:
@@ -2734,9 +2903,14 @@ def _apply_fleeing_unknown_fill(party_index: int = 1) -> None:
             "الرقم التسلسلي": "غير معروف",
             "نوع الترخيص": "غير معروف",
             "التأمين": "غير معروف",
+            "ملكية المركبة": OWNERSHIP_DRIVER_IS_OWNER,
         })
     st.session_state.vehicles = vehicles
     st.session_state.p1_vehicles_records = _clone_page1_value(vehicles)
+    try:
+        _remember_vehicle_ownership_rows(vehicles)
+    except Exception:
+        pass
     # أعد تركيب محرري الجداول
     st.session_state.pop("p1_parties_editor", None)
     st.session_state.pop("p1_vehicles_editor", None)
@@ -2970,12 +3144,14 @@ def _records_from_dynamic_vehicles(vault):
         serial = str(vault.get(f"p1_veh_serial_{i}") or "")
         reg = str(vault.get(f"p1_veh_reg_{i}") or "")
         ins = str(vault.get(f"p1_veh_ins_{i}") or "")
+        ownership = _normalize_vehicle_ownership(vault.get(f"p1_veh_own_{i}") or OWNERSHIP_DRIVER_IS_OWNER)
         meaningful = any((
             veh_type.strip(),
             plate.strip(),
             serial.strip(),
             reg.strip() and reg != "خصوصي",
             ins.strip() and ins != "ساري",
+            ownership != OWNERSHIP_DRIVER_IS_OWNER,
         ))
         if meaningful:
             rows.append({
@@ -2985,6 +3161,7 @@ def _records_from_dynamic_vehicles(vault):
                 "الرقم التسلسلي": serial,
                 "نوع الترخيص": reg,
                 "التأمين": ins,
+                "ملكية المركبة": ownership,
             })
     return rows
 
@@ -3402,6 +3579,7 @@ def _mirror_page1_fields():
             ("p1_veh_serial_", "الرقم التسلسلي"),
             ("p1_veh_reg_", "نوع الترخيص"),
             ("p1_veh_ins_", "التأمين"),
+            ("p1_veh_own_", "ملكية المركبة"),
         )
         for prefix, column in party_map:
             key_name = f"{prefix}{i}"
@@ -3746,6 +3924,7 @@ TAB3_PERMANENT_KEYS = (
     "_persisted_video_doc",
     "_persisted_gallery_photos",
     "_persisted_sketch_state",
+    PERSISTED_VEHICLE_OWNERSHIP,
 )
 def get_permanent_form_disk(dept_id: str | None = None) -> Path:
     dept = str(dept_id or st.session_state.get("active_dept_id") or "ardah").strip() or "ardah"
@@ -4111,6 +4290,54 @@ def _sync_expired_license_reasons(p1_ratio=None, p2_ratio=None) -> None:
         except Exception:
             pass
 
+
+def _sync_insurance_8c_reasons(p1_ratio=None, p2_ratio=None) -> None:
+    """أدرج 8/ج بصفته مالكاً فقط عند السائق المالك، واحذفها من مخالفات السائق غير المالك."""
+    if p1_ratio is None:
+        try:
+            p1_ratio = int(st.session_state.get("p1_ratio") or 0)
+        except (TypeError, ValueError):
+            p1_ratio = 0
+    if p2_ratio is None:
+        try:
+            p2_ratio = int(st.session_state.get("p2_ratio") or 0)
+        except (TypeError, ValueError):
+            p2_ratio = 0
+    for idx, ratio, field in ((1, int(p1_ratio or 0), "p1_reasons"), (2, int(p2_ratio or 0), "p2_reasons")):
+        veh = _vehicle_for_liability_slot(idx)
+        try:
+            current = _read_tab3_saved_text(field)
+        except Exception:
+            current = str(st.session_state.get(field) or "")
+        kept = [
+            ln for ln in str(current or "").splitlines()
+            if not _reason_line_is_insurance_8c(ln)
+        ]
+        if _vehicle_is_uninsured(veh) and _vehicle_driver_is_owner(veh) and ratio > 0:
+            kept.append(INSURANCE_OWNER_DRIVER_LINE)
+        new_text = "\n".join(ln for ln in kept if str(ln).strip()).strip()
+        widget_key = ""
+        try:
+            widget_key = _tab3_text_widget_key(field)
+        except Exception:
+            widget_key = ""
+        widget_now = str(st.session_state.get(widget_key) or "") if widget_key else ""
+        if new_text == str(current or "").strip() and (not widget_key or widget_now.strip() == new_text):
+            continue
+        try:
+            _write_tab3_saved_text(field, new_text, mark_manual=None)
+        except Exception:
+            st.session_state[field] = new_text
+        if widget_key:
+            try:
+                st.session_state[widget_key] = new_text
+            except Exception:
+                pass
+        st.session_state.pop("liability_html", None)
+        try:
+            st.session_state.pop(SAVED_OPINION_TEXT, None)
+        except Exception:
+            pass
 
 
 def _speed_int(value) -> int:
@@ -4625,6 +4852,8 @@ def compute_results_data_fingerprint() -> tuple:
             str(v.get("نوع المركبة") or ""),
             str(v.get("رقم اللوحة") or ""),
             str(v.get("الرقم التسلسلي") or ""),
+            str(v.get("التأمين") or ""),
+            _normalize_vehicle_ownership(v.get("ملكية المركبة")),
         )
         for v in vehicles
         if isinstance(v, dict)
@@ -4778,6 +5007,78 @@ def _render_companion_vehicle_pickers(rows) -> None:
             key=widget_key,
         )
         _remember_companion_vehicle(row, by_label.get(selected, 1), rows)
+
+
+def _render_vehicle_owner_fields(vehicles) -> None:
+    """حقول اختيارية لمالك المركبة عندما يكون السائق غير المالك — تُحفظ في مفتاح ظل دائم."""
+    rows = [v for v in (vehicles or []) if isinstance(v, dict)]
+    non_owners = []
+    for index, veh in enumerate(rows, start=1):
+        ownership = _normalize_vehicle_ownership(veh.get("ملكية المركبة"))
+        if ownership == OWNERSHIP_DRIVER_NOT_OWNER:
+            non_owners.append((index, veh))
+    if not non_owners:
+        _remember_vehicle_ownership_rows(rows)
+        return
+    st.markdown("##### بيانات مالك المركبة (اختياري — عندما يكون السائق غير المالك)")
+    saved = dict(st.session_state.get(PERSISTED_VEHICLE_OWNERSHIP) or {})
+    if not isinstance(saved, dict):
+        saved = {}
+    for index, veh in non_owners:
+        label = _canonical_party_label(veh.get("الطرف")) or _PARTY_LABELS.get(index, f"الطرف {index}")
+        entry = dict(saved.get(label) or {})
+        safe = re.sub(r"\s+", "_", label) or str(index)
+        name_key = f"veh_owner_name_{safe}"
+        id_key = f"veh_owner_id_{safe}"
+        auth_key = f"veh_owner_auth_{safe}"
+        if name_key not in st.session_state:
+            st.session_state[name_key] = str(entry.get("owner_name") or "")
+        if id_key not in st.session_state:
+            st.session_state[id_key] = str(entry.get("owner_id") or "")
+        if auth_key not in st.session_state or st.session_state.get(auth_key) not in OWNER_AUTH_OPTIONS:
+            auth_val = str(entry.get("authorization") or OWNER_AUTH_NONE)
+            st.session_state[auth_key] = auth_val if auth_val in OWNER_AUTH_OPTIONS else OWNER_AUTH_NONE
+        st.caption(f"{label} — السائق غير المالك")
+        c1, c2, c3 = st.columns([1.4, 1.2, 1.2])
+        with c1:
+            owner_name = st.text_input(
+                "اسم مالك المركبة (اختياري)",
+                key=name_key,
+            )
+        with c2:
+            owner_id = st.text_input(
+                "هوية مالك المركبة (اختياري)",
+                key=id_key,
+            )
+        with c3:
+            authorization = st.selectbox(
+                "حالة التفويض",
+                options=OWNER_AUTH_OPTIONS,
+                key=auth_key,
+            )
+        saved[label] = {
+            "ownership": OWNERSHIP_DRIVER_NOT_OWNER,
+            "owner_name": str(owner_name or "").strip(),
+            "owner_id": str(owner_id or "").strip(),
+            "authorization": authorization if authorization in OWNER_AUTH_OPTIONS else OWNER_AUTH_NONE,
+        }
+        veh["ملكية المركبة"] = OWNERSHIP_DRIVER_NOT_OWNER
+    for index, veh in enumerate(rows, start=1):
+        label = _canonical_party_label(veh.get("الطرف")) or _PARTY_LABELS.get(index, f"الطرف {index}")
+        ownership = _normalize_vehicle_ownership(veh.get("ملكية المركبة"))
+        veh["ملكية المركبة"] = ownership
+        if ownership == OWNERSHIP_DRIVER_IS_OWNER:
+            saved[label] = {
+                "ownership": ownership,
+                "owner_name": "",
+                "owner_id": "",
+                "authorization": OWNER_AUTH_NONE,
+            }
+    st.session_state[PERSISTED_VEHICLE_OWNERSHIP] = saved
+    if isinstance(st.session_state.get("vehicles"), list):
+        for src, dst in zip(rows, st.session_state.vehicles):
+            if isinstance(src, dict) and isinstance(dst, dict) and "ملكية المركبة" in src:
+                dst["ملكية المركبة"] = src.get("ملكية المركبة")
 
 
 def _strip_results_lead_in(text: str) -> str:
@@ -5280,6 +5581,7 @@ EXPLICIT_DATA_KEYS = frozenset(
         "p1_ratio",
         "p2_ratio",
         COMPANION_VEHICLE_MAP_KEY,
+        PERSISTED_VEHICLE_OWNERSHIP,
         DELETED_VEHICLE_LABELS_KEY,
         "_p1_vault",
         "page1_data",
@@ -7338,11 +7640,10 @@ def _seed_araq_accident_memory() -> None:
     p1_reasons = "\n".join((
         "المادة (50) من نظام المرور.",
         "المادة (50) والفقرة (50/4/10) والفقرة (16) جدول (4).",
-        "المادة (8/ج) والفقرة (8/1/4) والفقرة (3) جدول (1).",
+        INSURANCE_OWNER_DRIVER_LINE,
     ))
     p2_reasons = "\n".join((
         "المادة (50) والفقرة (50/2/4) من اللائحة.",
-        "المادة (8/ج) والفقرة (8/1/4) والفقرة (3) جدول (1).",
     ))
     actions = (
         "1- تم إسعاف المصابين عبر الهلال الأحمر إلى المستشفى، ومخاطبة المستشفى لتزويدنا بالتقرير الطبي الأولي والنهائي موضحاً به مدة الشفاء.\n"
@@ -7360,9 +7661,39 @@ def _seed_araq_accident_memory() -> None:
         "معاذ محمد علي خبراني": 1,
     }
     vehicles = [
-        {"الطرف": "الطرف الأول", "نوع المركبة": "بكب غمارتين (هايلوكس) موديل 2008", "رقم اللوحة": "أ ب أ 7894", "الرقم التسلسلي": "", "نوع الترخيص": "خصوصي", "التأمين": "غير مؤمنة"},
-        {"الطرف": "الطرف الثاني", "نوع المركبة": "بكب غمارتين (هايلوكس) موديل 2014", "رقم اللوحة": "أ ن و 7074", "الرقم التسلسلي": "", "نوع الترخيص": "خصوصي", "التأمين": "غير مؤمنة"},
+        {
+            "الطرف": "الطرف الأول",
+            "نوع المركبة": "بكب غمارتين (هايلوكس) موديل 2008",
+            "رقم اللوحة": "أ ب أ 7894",
+            "الرقم التسلسلي": "",
+            "نوع الترخيص": "خصوصي",
+            "التأمين": "غير مؤمنة",
+            "ملكية المركبة": OWNERSHIP_DRIVER_IS_OWNER,
+        },
+        {
+            "الطرف": "الطرف الثاني",
+            "نوع المركبة": "بكب غمارتين (هايلوكس) موديل 2014",
+            "رقم اللوحة": "أ ن و 7074",
+            "الرقم التسلسلي": "",
+            "نوع الترخيص": "خصوصي",
+            "التأمين": "غير مؤمنة",
+            "ملكية المركبة": OWNERSHIP_DRIVER_NOT_OWNER,
+        },
     ]
+    st.session_state[PERSISTED_VEHICLE_OWNERSHIP] = {
+        "الطرف الأول": {
+            "ownership": OWNERSHIP_DRIVER_IS_OWNER,
+            "owner_name": "",
+            "owner_id": "",
+            "authorization": OWNER_AUTH_NONE,
+        },
+        "الطرف الثاني": {
+            "ownership": OWNERSHIP_DRIVER_NOT_OWNER,
+            "owner_name": "",
+            "owner_id": "",
+            "authorization": OWNER_AUTH_NONE,
+        },
+    }
     article_ids = ["art_50_sub_to_main", "art_50_2_4_vehicle_control", "art_8_c"]
     ratio = "75% الطرف الأول | 25% الطرف الثاني"
     st.session_state.update({
@@ -7428,6 +7759,7 @@ def _seed_araq_accident_memory() -> None:
         st.session_state[f"p1_veh_plate_{index}"] = vehicle["رقم اللوحة"]
         st.session_state[f"p1_veh_reg_{index}"] = vehicle["نوع الترخيص"]
         st.session_state[f"p1_veh_ins_{index}"] = vehicle["التأمين"]
+        st.session_state[f"p1_veh_own_{index}"] = vehicle.get("ملكية المركبة", OWNERSHIP_DRIVER_IS_OWNER)
     vault = st.session_state.get("_p1_vault")
     if not isinstance(vault, dict):
         vault = dict(ALL_PAGE1_DEFAULTS)
@@ -7445,6 +7777,12 @@ def _seed_araq_accident_memory() -> None:
     st.session_state["_araq_speed_rule_once"] = True
     try:
         _sync_speed_violation_reasons(75, 25)
+        p2_reasons = _read_tab3_saved_text("p2_reasons") or p2_reasons
+    except Exception:
+        pass
+    try:
+        _sync_insurance_8c_reasons(75, 25)
+        p1_reasons = _read_tab3_saved_text("p1_reasons") or p1_reasons
         p2_reasons = _read_tab3_saved_text("p2_reasons") or p2_reasons
     except Exception:
         pass
@@ -7656,24 +7994,29 @@ def _admin_violation_lines_for_zero_ratio(
     is_unqualified_driver = _is_unqualified_driver_party(party)
     is_qualified_driver = _is_qualified_driver_party(party)
 
-    veh_ins = ""
     try:
-        plabel = str((party or {}).get("الطرف") or "").strip()
-        for veh in list(st.session_state.get("vehicles") or []):
-            if not isinstance(veh, dict):
-                continue
-            vparty = str(veh.get("الطرف") or "").strip()
-            if plabel and vparty == plabel:
-                veh_ins = str(veh.get("التأمين") or "").strip()
-                break
-            if party_index:
-                want = "الطرف الأول" if int(party_index) == 1 else "الطرف الثاني"
-                if vparty == want or vparty == f"الطرف {int(party_index)}":
-                    veh_ins = str(veh.get("التأمين") or "").strip()
-                    break
+        slot_veh = _vehicle_for_liability_slot(int(party_index or 0))
     except Exception:
-        veh_ins = ""
-    ins_uninsured = any(x in veh_ins for x in ("غير مؤمن", "غير مؤمنة", "منته"))
+        slot_veh = {}
+    if not slot_veh:
+        try:
+            plabel = str((party or {}).get("الطرف") or "").strip()
+            for veh in list(st.session_state.get("vehicles") or []):
+                if not isinstance(veh, dict):
+                    continue
+                vparty = str(veh.get("الطرف") or "").strip()
+                if plabel and vparty == plabel:
+                    slot_veh = veh
+                    break
+                if party_index:
+                    want = "الطرف الأول" if int(party_index) == 1 else "الطرف الثاني"
+                    if vparty == want or vparty == f"الطرف {int(party_index)}":
+                        slot_veh = veh
+                        break
+        except Exception:
+            slot_veh = {}
+    ins_uninsured = _vehicle_is_uninsured(slot_veh)
+    driver_is_owner = _vehicle_driver_is_owner(slot_veh)
 
     lines = []
     is_expired = bool(party) and _is_expired_license_driver(party) and not is_non_driver
@@ -7714,7 +8057,7 @@ def _admin_violation_lines_for_zero_ratio(
             )
 
     if not is_non_driver and party:
-        has_8c = (
+        has_8c = driver_is_owner and (
             "art_8_c" in ids
             or re.search(r"المادة\s*\(\s*8\s*/\s*ج\s*\)|8/ج", blob) is not None
             or ins_uninsured
@@ -7732,7 +8075,7 @@ def _admin_violation_lines_for_zero_ratio(
                 and "صلاحيتها منتهية" not in blob
             )
         )
-        if has_8c or ins_uninsured:
+        if has_8c and ins_uninsured and driver_is_owner:
             lines.append(
                 f"• ثبتت مخالفة إدارية مستقلة على ({title}) بعدم وجود تأمين سارٍ للمركبة "
                 f"وفق المادة (8/ج) من نظام المرور والفقرة (3) من جدول المخالفات رقم (1) الملحق به، "
@@ -8268,7 +8611,15 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         health = str((row or {}).get("الحالة") or "").strip().replace("ى", "ي")
         return ("متوف" in health) or health in ("وفاة", "متوفي")
 
-    def _conviction_lis(reasons_text: str, unlic: bool, *, field_id: str = "", allow_article_fallback: bool = True, expired: bool = False) -> str:
+    def _conviction_lis(
+        reasons_text: str,
+        unlic: bool,
+        *,
+        field_id: str = "",
+        allow_article_fallback: bool = True,
+        expired: bool = False,
+        include_owner_insurance: bool = False,
+    ) -> str:
         # المصدر: نص حقل الأسباب بعد التنظيف وإزالة التكرار (بدون ديباجة أو أسطر صمّاء)
         texts = _dedupe_liability_lines(sanitize_liability_reason_lines(reasons_text))
         if not texts:
@@ -8281,6 +8632,8 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
             ):
                 texts = list(_literal_conviction_texts(st.session_state.get("selected_articles") or []))
                 texts = _dedupe_liability_lines(sanitize_liability_reason_lines("\n".join(texts)))
+        # مخالفات السائق الشخصية لا تتضمن 8/ج إلا إذا كان السائق هو المالك
+        texts = [t for t in texts if not _reason_line_is_insurance_8c(t)]
         if unlic:
             art32 = (globals().get("TRAFFIC_LAW_BY_ID") or {}).get("art_32")
             lic_line = _literal_statute_line_for_article(art32) if isinstance(art32, dict) else (
@@ -8293,6 +8646,10 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         if expired:
             if not any(_reason_line_is_expired_license(t) for t in texts):
                 texts.append(EXPIRED_LICENSE_OFFICIAL_LINE)
+            texts = _dedupe_liability_lines(texts)
+        if include_owner_insurance:
+            if not any(_reason_line_is_insurance_8c(t) for t in texts):
+                texts.append(INSURANCE_OWNER_DRIVER_LINE)
             texts = _dedupe_liability_lines(texts)
         if field_id in ("p1_reasons", "p2_reasons"):
             speed_line = _speed_violation_line_for_slot(1 if field_id == "p1_reasons" else 2)
@@ -8308,6 +8665,16 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
             )
         return f"<ul class='liability-reasons'>{''.join(li)}</ul>" if li else ""
 
+    def _owner_solidarity_html(party_idx: int, unlic: bool) -> str:
+        text = _insurance_owner_solidarity_text(int(party_idx or 0), unqualified=bool(unlic))
+        if not text:
+            return ""
+        return (
+            "<div class='liability-owner-solidarity' style='margin-top:10px;font-size:13.5px;line-height:1.9;'>"
+            f"{html.escape(text)}"
+            "</div>"
+        )
+
     def _conv(ord_label, ts, ratio, unlic, reasons_text: str = "", party_idx: int = 1):
         """طرف مدان بنسبة >0: أولاً/ثانياً ثم بنود من حقل الأسباب."""
         field_id = "p1_reasons" if int(party_idx) == 1 else "p2_reasons"
@@ -8317,12 +8684,19 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         except Exception:
             _slot_party = None
         expired = _is_expired_license_driver(_slot_party)
+        slot_veh = _vehicle_for_liability_slot(party_idx)
+        include_owner_ins = (
+            int(ratio or 0) > 0
+            and _vehicle_is_uninsured(slot_veh)
+            and _vehicle_driver_is_owner(slot_veh)
+        )
         ul = _conviction_lis(
             reasons_text,
             unlic,
             field_id=field_id,
             allow_article_fallback=int(ratio or 0) > 0,
             expired=expired and int(ratio or 0) > 0,
+            include_owner_insurance=include_owner_ins,
         )
         deceased_note = ""
         if _party_is_deceased(ts, party_idx):
@@ -8331,11 +8705,12 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
                 f"{html.escape(EXPIRED_LICENSE_DECEASED_LINE)}"
                 "</div>"
             )
+        solidarity = _owner_solidarity_html(party_idx, unlic)
         return (
             "<div class='liability-block'>"
             f"<div class='liability-heading'><strong>{html.escape(ord_label)}:</strong> "
             f"تقع مسؤولية الحادث على {ts} بنسبة ({ratio}%)؛ لمخالفته الأحكام النظامية الآتية:</div>"
-            f"{ul}{deceased_note}</div>"
+            f"{ul}{deceased_note}{solidarity}</div>"
         )
 
     def _inn(ord_label, ts, unlic, reasons_text: str = "", party_idx: int = 1):
@@ -8370,12 +8745,13 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
                 f"<div class='liability-innocent liability-admin-note'>{html.escape(clean)}</div>"
             )
         adm = "".join(adm_bits)
+        solidarity = _owner_solidarity_html(party_idx, unlic)
         return (
             "<div class='liability-block liability-innocent-wrap'>"
             f"<div class='liability-heading liability-innocent'><strong>{html.escape(ord_label)}:</strong> "
             f"يُعفى {ts} من أي مسؤولية تجاه الحادث المروري "
             "استناداً إلى المادة (60) من نظام المرور والفقرة (60/2) من لائحته التنفيذية.</div>"
-            f"{adm}</div>"
+            f"{adm}{solidarity}</div>"
         )
 
     u1, u2 = _unlic(1, p1_title), _unlic(2, p2_title)
@@ -8543,6 +8919,10 @@ def build_liability_html_from_session(*, update_widget_state: bool = True) -> st
         pass
     try:
         _sync_speed_violation_reasons()
+    except Exception:
+        pass
+    try:
+        _sync_insurance_8c_reasons()
     except Exception:
         pass
     p1_title, p1_ratio, p1_reasons, p2_title, p2_ratio, p2_reasons = resolve_liability_ratios_from_session(
@@ -10737,7 +11117,12 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
         for v in _aligned_vehicles
         if isinstance(v, dict) and _clean_party_text(v.get("الطرف"))
     ]
+    for _veh_fix in _aligned_vehicles:
+        if isinstance(_veh_fix, dict):
+            _veh_fix["ملكية المركبة"] = _normalize_vehicle_ownership(_veh_fix.get("ملكية المركبة"))
     vehicles_source = fill_smart_table_defaults(pd.DataFrame(_aligned_vehicles), VEHICLE_SMART_DEFAULTS)
+    if isinstance(vehicles_source, pd.DataFrame) and "ملكية المركبة" not in vehicles_source.columns and not vehicles_source.empty:
+        vehicles_source["ملكية المركبة"] = OWNERSHIP_DRIVER_IS_OWNER
     _veh_eligible_sig = tuple(
         sorted(
             _canonical_party_label(p.get("الطرف"))
@@ -10820,6 +11205,12 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
                 "الرقم التسلسلي": st.column_config.TextColumn("الرقم التسلسلي"),
                 "نوع الترخيص": st.column_config.SelectboxColumn("نوع الترخيص", options=VEHICLE_REG_OPTIONS),
                 "التأمين": st.column_config.SelectboxColumn("التأمين", options=VEHICLE_INS_OPTIONS),
+                "ملكية المركبة": st.column_config.SelectboxColumn(
+                    "ملكية المركبة",
+                    options=OWNERSHIP_OPTIONS,
+                    default=OWNERSHIP_DRIVER_IS_OWNER,
+                    required=False,
+                ),
             }
         )
         page1_submitted = st.form_submit_button("💾 اعتماد بيانات الحادث والأطراف", use_container_width=True)
@@ -10861,9 +11252,20 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
                     }))
                     _ex_lbls.add(_vl)
         st.session_state.parties = cleaned_parties
+        for _veh in aligned_vehicles:
+            if isinstance(_veh, dict):
+                _veh["ملكية المركبة"] = _normalize_vehicle_ownership(_veh.get("ملكية المركبة"))
         st.session_state.vehicles = aligned_vehicles
         try:
+            _remember_vehicle_ownership_rows(aligned_vehicles)
+        except Exception:
+            pass
+        try:
             _sync_expired_license_reasons()
+        except Exception:
+            pass
+        try:
+            _sync_insurance_8c_reasons()
         except Exception:
             pass
         st.session_state.p1_parties_records = _clone_page1_value(cleaned_parties)
@@ -10908,6 +11310,13 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
     elif isinstance(parties_df, pd.DataFrame) and not parties_df.empty:
         _picker_rows = _frame_records(parties_df)
     _render_companion_vehicle_pickers(_picker_rows)
+    _owner_vehicle_rows = list(st.session_state.get("vehicles") or [])
+    _editor_vehicles_now = st.session_state.get("p1_vehicles_editor")
+    if isinstance(_editor_vehicles_now, pd.DataFrame) and not _editor_vehicles_now.empty:
+        _owner_vehicle_rows = _frame_records(_editor_vehicles_now)
+    elif isinstance(vehicles_df, pd.DataFrame) and not vehicles_df.empty:
+        _owner_vehicle_rows = _frame_records(vehicles_df)
+    _render_vehicle_owner_fields(_owner_vehicle_rows)
 
     if st.session_state.pop("_p1_save_requested", False):
         perform_manual_save(show_toast=True)
@@ -12270,6 +12679,10 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         pass
     try:
         _sync_speed_violation_reasons(p1_ratio, p2_ratio)
+    except Exception:
+        pass
+    try:
+        _sync_insurance_8c_reasons(p1_ratio, p2_ratio)
     except Exception:
         pass
     if p1_ratio > 0:

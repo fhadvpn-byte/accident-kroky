@@ -235,6 +235,8 @@ _DATA_WHITELIST_EXTRA = (
     "sketch_road_name",
     "_p1_vault",
     "page1_data",
+    "_persisted_companion_vehicles",
+    "_persisted_vehicle_ownership",
 )
 _WIDGET_ACCIDENT_KEYS = frozenset({
     "p1_acc_number",
