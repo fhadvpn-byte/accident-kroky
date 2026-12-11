@@ -1381,6 +1381,12 @@ def _write_saved_procedures(
     bump_rev: bool = False,
     sync_widget: bool = True,
 ) -> None:
+    if (
+        mark_manual is False
+        and st.session_state.get("_persisted_actions_locked")
+        and not st.session_state.get("_allow_actions_template_write")
+    ):
+        return
     cleaned = str(text or "")
     st.session_state[SAVED_PROCEDURES_TEXT] = cleaned
     st.session_state[ACTIONS_FINAL_TEXT] = cleaned
@@ -1401,6 +1407,11 @@ def _write_saved_procedures(
         st.session_state[ACTIONS_TEXTAREA_WIDGET] = cleaned
     if bump_rev:
         _bump_procedures_rev()
+    st.session_state["_persisted_actions_final_text"] = cleaned
+    if mark_manual is True:
+        st.session_state["_persisted_actions_locked"] = True
+    elif mark_manual is False:
+        st.session_state["_persisted_actions_locked"] = False
     try:
         deaths_count = int(st.session_state.get("p1_acc_deaths") or 0)
     except (TypeError, ValueError):
@@ -1481,8 +1492,11 @@ def _on_actions_save_click() -> None:
 
 def _on_actions_restore_click() -> None:
     """on_click لاستعادة القالب التلقائي من البنود المختارة مع تصفير القفل."""
+    st.session_state["_allow_actions_template_write"] = True
     restored = _build_procedures_text_from_selection()
     _write_saved_procedures(restored, mark_manual=False, bump_rev=False, sync_widget=True)
+    st.session_state["_allow_actions_template_write"] = False
+    st.session_state["_persisted_actions_locked"] = False
     sel = [
         key
         for key in (st.session_state.get("selected_actions_multi") or [])
@@ -1816,30 +1830,37 @@ def sync_cross_page_smart_links(
         deaths_n = curr_sig[1]
         injuries_n = curr_sig[0]
         # لا تُعد فرض «قيام الحقين…» إن اختار المستخدم انقضاء الحق العام لوفاة المتسبب أو حقوقاً مخصصة
-        cur_rights = str(st.session_state.get("rights_sel") or "")
+        cur_rights = str(st.session_state.get("rights_sel") or st.session_state.get("_persisted_rights_status") or "")
         rights_locked = cur_rights in RIGHTS_USER_LOCKED_OPTIONS
+        nature_held = bool(str(st.session_state.get("_persisted_accident_classification") or "").strip())
+        rights_held = bool(str(st.session_state.get("_persisted_rights_status") or "").strip())
+        actions_held = bool(st.session_state.get("_persisted_actions_locked")) or _procedures_is_manual()
         if deaths_n > 0:
-            st.session_state["acc_nature_sel"] = "حادث مروري جسيم (وفاة)"
-            if not rights_locked:
+            if not nature_held:
+                st.session_state["acc_nature_sel"] = "حادث مروري جسيم (وفاة)"
+            if not rights_locked and not rights_held:
                 st.session_state["rights_sel"] = RIGHTS_BOTH_PUBLIC_PRIVATE
                 st.session_state["rights_status"] = RIGHTS_BOTH_PUBLIC_PRIVATE
-            death_key = "5. حادث وفاة (إيداع الجثمان وتوقيف وإحالة للنيابة العامة)"
-            cur_acts = list(st.session_state.get("selected_actions_multi", []))
-            if death_key not in cur_acts:
-                cur_acts = [a for a in cur_acts if not str(a).startswith("1. صلح")] + [death_key]
-                st.session_state["selected_actions_multi"] = cur_acts
-            _write_actions_editor(cur_acts)
+            if not actions_held:
+                death_key = "5. حادث وفاة (إيداع الجثمان وتوقيف وإحالة للنيابة العامة)"
+                cur_acts = list(st.session_state.get("selected_actions_multi", []))
+                if death_key not in cur_acts:
+                    cur_acts = [a for a in cur_acts if not str(a).startswith("1. صلح")] + [death_key]
+                    st.session_state["selected_actions_multi"] = cur_acts
+                _write_actions_editor(cur_acts)
         elif injuries_n > 0:
-            st.session_state["acc_nature_sel"] = "حادث مروري جسيم (إصابات)"
-            if not rights_locked:
+            if not nature_held:
+                st.session_state["acc_nature_sel"] = "حادث مروري جسيم (إصابات)"
+            if not rights_locked and not rights_held:
                 st.session_state["rights_sel"] = RIGHTS_BOTH_PUBLIC_PRIVATE
                 st.session_state["rights_status"] = RIGHTS_BOTH_PUBLIC_PRIVATE
-            inj_key = "4. حادث إصابات (إسعاف وطلب تقارير طبية)"
-            cur_acts = list(st.session_state.get("selected_actions_multi", []))
-            if inj_key not in cur_acts:
-                cur_acts = [a for a in cur_acts if not str(a).startswith("1. صلح")] + [inj_key]
-                st.session_state["selected_actions_multi"] = cur_acts
-            _write_actions_editor(cur_acts)
+            if not actions_held:
+                inj_key = "4. حادث إصابات (إسعاف وطلب تقارير طبية)"
+                cur_acts = list(st.session_state.get("selected_actions_multi", []))
+                if inj_key not in cur_acts:
+                    cur_acts = [a for a in cur_acts if not str(a).startswith("1. صلح")] + [inj_key]
+                    st.session_state["selected_actions_multi"] = cur_acts
+                _write_actions_editor(cur_acts)
 
 def flush_pending_casualty_actions():
     if not st.session_state.pop("_pending_actions_text", False):
@@ -3460,6 +3481,20 @@ TAB3_PERMANENT_KEYS = (
     "law_selection_sig",
     "tab3_content_fingerprint",
     "_actions_plural_deaths_sig",
+    "_persisted_accident_classification",
+    "_persisted_rights_status",
+    "_persisted_selected_actions",
+    "_persisted_actions_final_text",
+    "_persisted_actions_locked",
+    "_persisted_accident_results",
+    "_persisted_technical_description",
+    "_persisted_liability_ratio",
+    "_persisted_selected_articles",
+    "_persisted_p1_reasons",
+    "_persisted_p2_reasons",
+    "_persisted_video_doc",
+    "_persisted_gallery_photos",
+    "_persisted_sketch_state",
 )
 def get_permanent_form_disk(dept_id: str | None = None) -> Path:
     dept = str(dept_id or st.session_state.get("active_dept_id") or "ardah").strip() or "ardah"
@@ -3545,6 +3580,15 @@ def _write_tab3_saved_text(field_id: str, text: str, *, mark_manual: bool | None
         st.session_state[spec["manual"]] = True
     elif mark_manual is False:
         st.session_state[spec["manual"]] = False
+    _persisted_by_field = {
+        "technical_description": "_persisted_technical_description",
+        "accident_results": "_persisted_accident_results",
+        "p1_reasons": "_persisted_p1_reasons",
+        "p2_reasons": "_persisted_p2_reasons",
+    }
+    shadow_key = _persisted_by_field.get(field_id)
+    if shadow_key:
+        st.session_state[shadow_key] = cleaned
 
 
 def _tab3_text_is_manual(field_id: str) -> bool:
@@ -4221,7 +4265,268 @@ def get_form_value(key: str, default=None):
         return shadow.get(key)
     if key in st.session_state:
         return st.session_state.get(key)
+    mapped = _PERSISTED_FIELD_SOURCES.get(key)
+    if mapped:
+        persisted = st.session_state.get(mapped)
+        if not _is_blank_form_value(persisted):
+            return persisted
     return default
+
+
+# مفاتيح ظل دائمة — ليست key لأي widget، لذلك لا يمسحها Streamlit عند مغادرة التبويب
+PERSISTED_ACCIDENT_CLASSIFICATION = "_persisted_accident_classification"
+PERSISTED_RIGHTS_STATUS = "_persisted_rights_status"
+PERSISTED_SELECTED_ACTIONS = "_persisted_selected_actions"
+PERSISTED_ACTIONS_FINAL_TEXT = "_persisted_actions_final_text"
+PERSISTED_ACTIONS_LOCKED = "_persisted_actions_locked"
+PERSISTED_ACCIDENT_RESULTS = "_persisted_accident_results"
+PERSISTED_TECHNICAL_DESCRIPTION = "_persisted_technical_description"
+PERSISTED_LIABILITY_RATIO = "_persisted_liability_ratio"
+PERSISTED_SELECTED_ARTICLES = "_persisted_selected_articles"
+PERSISTED_P1_REASONS = "_persisted_p1_reasons"
+PERSISTED_P2_REASONS = "_persisted_p2_reasons"
+PERSISTED_VIDEO_DOC = "_persisted_video_doc"
+PERSISTED_GALLERY_PHOTOS = "_persisted_gallery_photos"
+PERSISTED_SKETCH_STATE = "_persisted_sketch_state"
+_PERSISTED_SHADOW_KEYS = (
+    PERSISTED_ACCIDENT_CLASSIFICATION,
+    PERSISTED_RIGHTS_STATUS,
+    PERSISTED_SELECTED_ACTIONS,
+    PERSISTED_ACTIONS_FINAL_TEXT,
+    PERSISTED_ACTIONS_LOCKED,
+    PERSISTED_ACCIDENT_RESULTS,
+    PERSISTED_TECHNICAL_DESCRIPTION,
+    PERSISTED_LIABILITY_RATIO,
+    PERSISTED_SELECTED_ARTICLES,
+    PERSISTED_P1_REASONS,
+    PERSISTED_P2_REASONS,
+    PERSISTED_VIDEO_DOC,
+    PERSISTED_GALLERY_PHOTOS,
+    PERSISTED_SKETCH_STATE,
+)
+_PERSISTED_FIELD_SOURCES = {
+    "accident_nature": PERSISTED_ACCIDENT_CLASSIFICATION,
+    "acc_nature_sel": PERSISTED_ACCIDENT_CLASSIFICATION,
+    "rights_status": PERSISTED_RIGHTS_STATUS,
+    "rights_sel": PERSISTED_RIGHTS_STATUS,
+    "selected_actions_multi": PERSISTED_SELECTED_ACTIONS,
+    ACTIONS_FINAL_TEXT: PERSISTED_ACTIONS_FINAL_TEXT,
+    SAVED_PROCEDURES_TEXT: PERSISTED_ACTIONS_FINAL_TEXT,
+    "actions_taken_editor": PERSISTED_ACTIONS_FINAL_TEXT,
+    ACTIONS_TEXTAREA_WIDGET: PERSISTED_ACTIONS_FINAL_TEXT,
+    "accident_results": PERSISTED_ACCIDENT_RESULTS,
+    "technical_description": PERSISTED_TECHNICAL_DESCRIPTION,
+    "p1_reasons": PERSISTED_P1_REASONS,
+    "p2_reasons": PERSISTED_P2_REASONS,
+    "liability_ratio_select": PERSISTED_LIABILITY_RATIO,
+    SAVED_LIABILITY_RATIO_SELECT: PERSISTED_LIABILITY_RATIO,
+    "selected_articles": PERSISTED_SELECTED_ARTICLES,
+}
+_PIN_EXACT_KEYS = frozenset({
+    "acc_nature_sel", "acc_nature_custom", "accident_nature",
+    "rights_sel", "rights_custom", "rights_status",
+    "selected_actions_multi", "selected_articles", "selected_article_parties",
+    ACTIONS_TEXTAREA_WIDGET, ACTIONS_FINAL_TEXT, ACTIONS_MANUAL_LOCKED,
+    SAVED_PROCEDURES_TEXT, PROCEDURES_IS_MANUAL, "actions_taken_editor",
+    "liability_ratio_select", SAVED_LIABILITY_RATIO_SELECT,
+    "p1_title_input", "p2_role_select", "p2_custom_title", "p2_title",
+    "has_video", "video_clip_count", "video_clips", "video_source", "video_clarity",
+    "video_timestamp", "video_findings", "video_custom_notes", "video_injected_text",
+    "auto_analyze_video", "include_sketch", "include_aerial", "report_media_mode",
+    "aerial_place", "studio_layout_mode", "_studio_layout_mode",
+    "gallery_photos", "accident_photos_data",
+    "include_sketch_choice_tab4", "include_sketch_choice_tab5",
+    "criminal_participating_agency", "criminal_escaped_vehicles",
+    "criminal_shots_fired", "criminal_contraband_found",
+    "technical_description", "accident_results", "p1_reasons", "p2_reasons",
+    "parties", "vehicles", "active_tab", "liability_html",
+})
+_PIN_KEY_PREFIXES = (
+    "p1_", "saved_", "hijri_", "video_", "legend_", "acc_",
+    "results_", "criminal_", "party_role_",
+)
+_PIN_SKIP_PREFIXES = (
+    "mobile_gallery_uploader",
+    "video_bulk_files",
+    "clip_file_",
+    "camera_input_",
+    "FormSubmitter",
+)
+_SKETCH_SHADOW_FIELDS = (
+    "include_sketch", "include_aerial", "report_media_mode",
+    "_studio_layout_mode", "studio_layout_mode", "aerial_place",
+    "saved_satellite_state", "_saved_satellite_state", "_omit_sketch_page",
+    "include_sketch_choice_tab4", "include_sketch_choice_tab5",
+)
+_VIDEO_SHADOW_FIELDS = (
+    "has_video", "video_clip_count", "video_clips", "video_source", "video_clarity",
+    "video_timestamp", "video_findings", "video_custom_notes", "video_injected_text",
+    "auto_analyze_video",
+)
+
+
+def _actions_text_is_locked() -> bool:
+    return bool(st.session_state.get(PERSISTED_ACTIONS_LOCKED)) or _procedures_is_manual()
+
+
+def _should_pin_tab_key(key: str) -> bool:
+    name = str(key)
+    if name.startswith("_") and name not in ("_studio_layout_mode",):
+        return False
+    for skip in _PIN_SKIP_PREFIXES:
+        if name.startswith(skip):
+            return False
+    if name in _PIN_EXACT_KEYS:
+        return True
+    return name.startswith(_PIN_KEY_PREFIXES)
+
+
+def _pin_tab_widget_keys() -> None:
+    """إعادة إسناد مفاتيح الحقول قبل رسم التبويب حتى لا يُسقطها Streamlit بعد مغادرة الصفحة."""
+    for key in list(st.session_state.keys()):
+        if not _should_pin_tab_key(key):
+            continue
+        try:
+            st.session_state[key] = st.session_state[key]
+        except Exception:
+            continue
+
+
+def _capture_persisted_tab_fields() -> None:
+    """انسخ آخر قيم ظاهرة إلى مفاتيح الظل. لا تستبدل نصاً مقفلاً إن كان ودجت الإجراءات غير معروض."""
+    ss = st.session_state
+    if "acc_nature_sel" in ss or "accident_nature" in ss:
+        nature = str(ss.get("accident_nature") or ss.get("acc_nature_sel") or "").strip()
+        if nature and nature != "تحديد تصنيف مخصص":
+            ss[PERSISTED_ACCIDENT_CLASSIFICATION] = nature
+        elif nature == "تحديد تصنيف مخصص":
+            custom = str(ss.get("acc_nature_custom") or "").strip()
+            ss[PERSISTED_ACCIDENT_CLASSIFICATION] = custom or nature
+    if "rights_sel" in ss or "rights_status" in ss:
+        rights = str(ss.get("rights_status") or ss.get("rights_sel") or "").strip()
+        if rights == RIGHTS_CUSTOM_OPTION:
+            rights = str(ss.get("rights_custom") or "").strip() or rights
+        if rights:
+            ss[PERSISTED_RIGHTS_STATUS] = rights
+    if isinstance(ss.get("selected_actions_multi"), list) and "selected_actions_multi" in ss:
+        ss[PERSISTED_SELECTED_ACTIONS] = list(ss.get("selected_actions_multi") or [])
+    widget_open = ACTIONS_TEXTAREA_WIDGET in ss
+    if widget_open or not ss.get(PERSISTED_ACTIONS_LOCKED):
+        if ACTIONS_FINAL_TEXT in ss or SAVED_PROCEDURES_TEXT in ss:
+            ss[PERSISTED_ACTIONS_FINAL_TEXT] = str(
+                ss.get(ACTIONS_FINAL_TEXT) if ACTIONS_FINAL_TEXT in ss else ss.get(SAVED_PROCEDURES_TEXT) or ""
+            )
+    if ACTIONS_MANUAL_LOCKED in ss or PROCEDURES_IS_MANUAL in ss:
+        ss[PERSISTED_ACTIONS_LOCKED] = bool(ss.get(ACTIONS_MANUAL_LOCKED) or ss.get(PROCEDURES_IS_MANUAL))
+    if "saved_accident_results_text" in ss or "accident_results" in ss:
+        ss[PERSISTED_ACCIDENT_RESULTS] = str(
+            ss.get("saved_accident_results_text") if "saved_accident_results_text" in ss else ss.get("accident_results") or ""
+        )
+    if "saved_technical_description_text" in ss or "technical_description" in ss:
+        ss[PERSISTED_TECHNICAL_DESCRIPTION] = str(
+            ss.get("saved_technical_description_text")
+            if "saved_technical_description_text" in ss
+            else ss.get("technical_description") or ""
+        )
+    if "saved_p1_reasons_text" in ss or "p1_reasons" in ss:
+        ss[PERSISTED_P1_REASONS] = str(
+            ss.get("saved_p1_reasons_text") if "saved_p1_reasons_text" in ss else ss.get("p1_reasons") or ""
+        )
+    if "saved_p2_reasons_text" in ss or "p2_reasons" in ss:
+        ss[PERSISTED_P2_REASONS] = str(
+            ss.get("saved_p2_reasons_text") if "saved_p2_reasons_text" in ss else ss.get("p2_reasons") or ""
+        )
+    ratio = str(ss.get(SAVED_LIABILITY_RATIO_SELECT) or ss.get("liability_ratio_select") or "").strip()
+    if ratio:
+        ss[PERSISTED_LIABILITY_RATIO] = ratio
+    if isinstance(ss.get("selected_articles"), list) and "selected_articles" in ss:
+        ss[PERSISTED_SELECTED_ARTICLES] = list(ss.get("selected_articles") or [])
+    video = dict(ss.get(PERSISTED_VIDEO_DOC) or {})
+    for field in _VIDEO_SHADOW_FIELDS:
+        if field in ss:
+            value = ss.get(field)
+            video[field] = list(value) if isinstance(value, list) else value
+    if video:
+        ss[PERSISTED_VIDEO_DOC] = video
+    if isinstance(ss.get("gallery_photos"), list) and "gallery_photos" in ss:
+        ss[PERSISTED_GALLERY_PHOTOS] = list(ss.get("gallery_photos") or [])
+    sketch = dict(ss.get(PERSISTED_SKETCH_STATE) or {})
+    for field in _SKETCH_SHADOW_FIELDS:
+        if field in ss:
+            sketch[field] = ss.get(field)
+    if sketch:
+        ss[PERSISTED_SKETCH_STATE] = sketch
+
+
+def _restore_persisted_tab_fields() -> None:
+    """أعد مفاتيح الودجات الغائبة من الظل قبل أن تُستبدل بقالب الصلح الافتراضي."""
+    ss = st.session_state
+    nature = str(ss.get(PERSISTED_ACCIDENT_CLASSIFICATION) or "").strip()
+    if nature and "acc_nature_sel" not in ss:
+        ss["acc_nature_sel"] = nature
+    if nature and _is_blank_form_value(ss.get("accident_nature")):
+        ss["accident_nature"] = nature
+    rights = str(ss.get(PERSISTED_RIGHTS_STATUS) or "").strip()
+    if rights and "rights_sel" not in ss:
+        ss["rights_sel"] = rights
+    if rights and _is_blank_form_value(ss.get("rights_status")):
+        ss["rights_status"] = rights
+    if "selected_actions_multi" not in ss and isinstance(ss.get(PERSISTED_SELECTED_ACTIONS), list):
+        ss["selected_actions_multi"] = list(ss.get(PERSISTED_SELECTED_ACTIONS) or [])
+    locked = bool(ss.get(PERSISTED_ACTIONS_LOCKED))
+    persisted_text = ss.get(PERSISTED_ACTIONS_FINAL_TEXT)
+    if locked:
+        ss[ACTIONS_MANUAL_LOCKED] = True
+        ss[PROCEDURES_IS_MANUAL] = True
+        if persisted_text is not None and ACTIONS_TEXTAREA_WIDGET not in ss:
+            text = str(persisted_text)
+            ss[ACTIONS_FINAL_TEXT] = text
+            ss[SAVED_PROCEDURES_TEXT] = text
+            ss["actions_taken_editor"] = text
+            ss[ACTIONS_TEXTAREA_WIDGET] = text
+    elif persisted_text is not None and ACTIONS_TEXTAREA_WIDGET not in ss and _is_blank_form_value(ss.get(ACTIONS_FINAL_TEXT)):
+        text = str(persisted_text)
+        if text.strip():
+            ss[ACTIONS_FINAL_TEXT] = text
+            ss[SAVED_PROCEDURES_TEXT] = text
+            ss["actions_taken_editor"] = text
+            ss[ACTIONS_TEXTAREA_WIDGET] = text
+    ratio = str(ss.get(PERSISTED_LIABILITY_RATIO) or "").strip()
+    if ratio and "liability_ratio_select" not in ss:
+        ss["liability_ratio_select"] = ratio
+        ss[SAVED_LIABILITY_RATIO_SELECT] = ratio
+    if "selected_articles" not in ss and isinstance(ss.get(PERSISTED_SELECTED_ARTICLES), list):
+        ss["selected_articles"] = list(ss.get(PERSISTED_SELECTED_ARTICLES) or [])
+    if "saved_accident_results_text" not in ss and PERSISTED_ACCIDENT_RESULTS in ss:
+        ss["saved_accident_results_text"] = str(ss.get(PERSISTED_ACCIDENT_RESULTS) or "")
+        ss["accident_results"] = ss["saved_accident_results_text"]
+    if "saved_technical_description_text" not in ss and PERSISTED_TECHNICAL_DESCRIPTION in ss:
+        ss["saved_technical_description_text"] = str(ss.get(PERSISTED_TECHNICAL_DESCRIPTION) or "")
+        ss["technical_description"] = ss["saved_technical_description_text"]
+    if "saved_p1_reasons_text" not in ss and PERSISTED_P1_REASONS in ss:
+        ss["saved_p1_reasons_text"] = str(ss.get(PERSISTED_P1_REASONS) or "")
+        ss["p1_reasons"] = ss["saved_p1_reasons_text"]
+    if "saved_p2_reasons_text" not in ss and PERSISTED_P2_REASONS in ss:
+        ss["saved_p2_reasons_text"] = str(ss.get(PERSISTED_P2_REASONS) or "")
+        ss["p2_reasons"] = ss["saved_p2_reasons_text"]
+    video = ss.get(PERSISTED_VIDEO_DOC)
+    if isinstance(video, dict):
+        for field, value in video.items():
+            if field not in ss and value is not None:
+                ss[field] = list(value) if isinstance(value, list) else value
+    if "gallery_photos" not in ss and isinstance(ss.get(PERSISTED_GALLERY_PHOTOS), list):
+        ss["gallery_photos"] = list(ss.get(PERSISTED_GALLERY_PHOTOS) or [])
+        ss["accident_photos_data"] = list(ss["gallery_photos"])
+    sketch = ss.get(PERSISTED_SKETCH_STATE)
+    if isinstance(sketch, dict):
+        for field, value in sketch.items():
+            if field not in ss and value is not None:
+                ss[field] = value
+
+
+def _hold_tab_fields_across_pages() -> None:
+    _restore_persisted_tab_fields()
+    _pin_tab_widget_keys()
 
 
 def clear_permanent_form_data() -> None:
@@ -4622,6 +4927,7 @@ def save_current_work():
 def perform_manual_save(show_toast: bool = True) -> bool:
     """مسار الحفظ اليدوي الموحّد: مزامنة المحررات → ظل التبويب3 كاملاً → مسودة + خزنة محلية."""
     try:
+        _capture_persisted_tab_fields()
         _flush_page1_editors_to_session()
         ensure_core_accident_fields_from_vault()
         _mirror_page1_fields()
@@ -6097,7 +6403,12 @@ def _seed_araq_accident_memory() -> None:
         "accident_nature": "حادث مروري جسيم (وفاة)",
         "rights_sel": RIGHTS_BOTH_PUBLIC_PRIVATE,
         "rights_status": RIGHTS_BOTH_PUBLIC_PRIVATE,
-        "selected_actions_multi": [],
+        "selected_actions_multi": [
+            "5. حادث وفاة (إيداع الجثمان وتوقيف وإحالة للنيابة العامة)",
+            "21. عمل خطاب كشف طبي على الجثمان للمتوفين",
+            "23. إشعار ذوي المتوفى وطلب صك حصر الورثة والوكالة الشرعية",
+            "27. تسليم المركبة لمالكها أو من ينوب عنه نظاماً",
+        ],
         "_last_casualty_sig": (2, 1),
         "_liability_selected_articles_sig": tuple(article_ids),
     })
@@ -6125,8 +6436,15 @@ def _seed_araq_accident_memory() -> None:
     _write_tab3_saved_text("p1_reasons", p1_reasons, mark_manual=True)
     _write_tab3_saved_text("p2_reasons", p2_reasons, mark_manual=True)
     _write_saved_procedures(actions, mark_manual=True, bump_rev=False, sync_widget=True)
-    st.session_state[PREV_SELECTED_PROCS] = []
-    st.session_state[PREV_ACTIONS_SELECTION] = []
+    _araq_actions = list(st.session_state.get("selected_actions_multi") or [])
+    st.session_state[PREV_SELECTED_PROCS] = list(_araq_actions)
+    st.session_state[PREV_ACTIONS_SELECTION] = list(_araq_actions)
+    st.session_state["_procedures_once_append_done"] = True
+    st.session_state[PERSISTED_ACCIDENT_CLASSIFICATION] = "حادث مروري جسيم (وفاة)"
+    st.session_state[PERSISTED_RIGHTS_STATUS] = RIGHTS_BOTH_PUBLIC_PRIVATE
+    st.session_state[PERSISTED_SELECTED_ACTIONS] = list(_araq_actions)
+    st.session_state[PERSISTED_ACTIONS_FINAL_TEXT] = actions
+    st.session_state[PERSISTED_ACTIONS_LOCKED] = True
     try:
         generated_results = _strip_results_lead_in(build_accident_results_text())
         if generated_results:
@@ -6144,6 +6462,10 @@ def _seed_araq_accident_memory() -> None:
         st.session_state["tab3_content_fingerprint"] = compute_tab3_content_fingerprint()
         st.session_state["results_data_fingerprint"] = compute_results_data_fingerprint()
         st.session_state["law_selection_sig"] = tuple(article_ids)
+    except Exception:
+        pass
+    try:
+        _capture_persisted_tab_fields()
     except Exception:
         pass
 
@@ -7074,6 +7396,7 @@ def _persist_liability_ratio_selection(selected: str, *, mark_manual: bool | Non
         st.session_state[LIABILITY_RATIO_IS_MANUAL] = True
     elif mark_manual is False:
         st.session_state[LIABILITY_RATIO_IS_MANUAL] = False
+    st.session_state["_persisted_liability_ratio"] = value
     try:
         sync_permanent_form_data(reason="liability_ratio")
     except Exception:
@@ -7179,33 +7502,43 @@ def load_a4_report_fields_from_session(*, update_widget_state: bool = False) -> 
     لا يُعاد حقن مفاتيح الودجات هنا — get_form_value يقرأ من الظل مباشرة.
     """
     # لا تستدعِ reinject_permanent_form_data هنا: قد يكتب مفاتيح ودجات بعد إنشائها.
+    # التصنيف والحقوق ونص الإجراءات تُقرأ من مفاتيح الظل الدائمة أولاً.
     accident_nature = str(
-        get_form_value("accident_nature")
+        st.session_state.get(PERSISTED_ACCIDENT_CLASSIFICATION)
+        or get_form_value("accident_nature")
         or get_form_value("acc_nature_sel")
         or get_form_value("acc_nature_custom")
         or ""
     )
     if accident_nature == "تحديد تصنيف مخصص":
-        accident_nature = str(get_form_value("acc_nature_custom") or "")
+        accident_nature = str(get_form_value("acc_nature_custom") or st.session_state.get(PERSISTED_ACCIDENT_CLASSIFICATION) or "")
     rights_status = str(
-        get_form_value("rights_status")
+        st.session_state.get(PERSISTED_RIGHTS_STATUS)
+        or get_form_value("rights_status")
         or get_form_value("rights_sel")
         or get_form_value("rights_custom")
         or ""
     )
     if rights_status == RIGHTS_CUSTOM_OPTION:
-        rights_status = str(get_form_value("rights_custom") or "")
-    try:
-        _sync_actions_widget_into_final(lock_if_changed=True)
-    except Exception:
-        pass
-    actions_raw = str(
-        get_form_value(ACTIONS_FINAL_TEXT)
-        or get_form_value(SAVED_PROCEDURES_TEXT)
-        or get_form_value(ACTIONS_TEXTAREA_WIDGET)
-        or get_form_value("actions_taken_editor")
-        or ""
-    )
+        rights_status = str(get_form_value("rights_custom") or st.session_state.get(PERSISTED_RIGHTS_STATUS) or "")
+    persisted_actions = st.session_state.get(PERSISTED_ACTIONS_FINAL_TEXT)
+    if st.session_state.get(PERSISTED_ACTIONS_LOCKED) and persisted_actions is not None:
+        actions_raw = str(persisted_actions)
+        st.session_state[ACTIONS_FINAL_TEXT] = actions_raw
+        st.session_state[SAVED_PROCEDURES_TEXT] = actions_raw
+    else:
+        try:
+            _sync_actions_widget_into_final(lock_if_changed=True)
+        except Exception:
+            pass
+        actions_raw = str(
+            persisted_actions
+            or get_form_value(ACTIONS_FINAL_TEXT)
+            or get_form_value(SAVED_PROCEDURES_TEXT)
+            or get_form_value(ACTIONS_TEXTAREA_WIDGET)
+            or get_form_value("actions_taken_editor")
+            or ""
+        )
     final_actions_html = build_final_actions_html(actions_raw)
     fields = {
         "acc_num": _read_core_accident_value("p1_acc_number"),
@@ -7217,8 +7550,8 @@ def load_a4_report_fields_from_session(*, update_widget_state: bool = False) -> 
         "acc_deaths": st.session_state.get("p1_acc_deaths", 0),
         "acc_weather": st.session_state.get("p1_acc_weather_choice") or st.session_state.get("p1_acc_weather", ""),
         "acc_cause": _read_core_accident_value("p1_acc_cause"),
-        "acc_results": get_form_value("accident_results", ""),
-        "acc_how": get_form_value("technical_description", ""),
+        "acc_results": st.session_state.get(PERSISTED_ACCIDENT_RESULTS) if PERSISTED_ACCIDENT_RESULTS in st.session_state else get_form_value("accident_results", ""),
+        "acc_how": st.session_state.get(PERSISTED_TECHNICAL_DESCRIPTION) if PERSISTED_TECHNICAL_DESCRIPTION in st.session_state else get_form_value("technical_description", ""),
         "accident_nature": accident_nature,
         "accident_nature_val": accident_nature,
         "rights_status": rights_status,
@@ -9022,6 +9355,7 @@ st.markdown("""
 init_and_load_state()
 init_and_restore_page1_state()
 _maybe_seed_araq_accident_once()
+_hold_tab_fields_across_pages()
 inject_bayyinah_blue_styles()
 if 'parties' not in st.session_state:
     st.session_state.parties = _clone_page1_value(st.session_state.get("p1_parties_records") or _blank_parties())
@@ -10388,6 +10722,9 @@ def _smart_merge_procedures_text(prev_keys, new_keys, current_text: str) -> str:
 
 def _append_missing_selected_procedures_once() -> bool:
     """إلحاق مرة عند التحميل إن كان الإجراء محدداً ونصّه غير موجود (حتى مع is_manual)."""
+    if st.session_state.get("_persisted_actions_locked") or _procedures_is_manual():
+        st.session_state["_procedures_once_append_done"] = True
+        return False
     if st.session_state.get("_procedures_once_append_done"):
         return False
     st.session_state["_procedures_once_append_done"] = True
@@ -10429,6 +10766,8 @@ def _append_missing_selected_procedures_once() -> bool:
 def sync_selected_actions():
     """on_change للقائمة: أعد التوليد فقط عند تغيّر الاختيار الفعلي؛ مع القفل ادمج البنود الجديدة فقط."""
     _ensure_procedures_defaults()
+    if isinstance(st.session_state.get("selected_actions_multi"), list):
+        st.session_state["_persisted_selected_actions"] = list(st.session_state.get("selected_actions_multi") or [])
     allowed = set(_filter_actions_options_for_case(list(ACTIONS_SCENARIOS.keys()))) if "ACTIONS_SCENARIOS" in globals() else set()
     new_keys = [
         key
@@ -10830,16 +11169,26 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         "تحديد تصنيف مخصص",
     ]
     rights_options = list(RIGHTS_STATUS_OPTIONS)
+    _restore_persisted_tab_fields()
+    _held_nature = str(st.session_state.get(PERSISTED_ACCIDENT_CLASSIFICATION) or "")
     if st.session_state.get("acc_nature_sel") not in accident_nature_options:
-        st.session_state.acc_nature_sel = accident_nature_options[0]
+        st.session_state.acc_nature_sel = _held_nature if _held_nature in accident_nature_options else accident_nature_options[0]
     if "acc_nature_custom" not in st.session_state:
         st.session_state.acc_nature_custom = "حادث مروري اعتيادي"
+    _held_rights = str(st.session_state.get(PERSISTED_RIGHTS_STATUS) or "")
     if st.session_state.get("rights_sel") not in rights_options:
-        st.session_state.rights_sel = rights_options[0]
+        st.session_state.rights_sel = _held_rights if _held_rights in rights_options else rights_options[0]
     if "rights_custom" not in st.session_state:
         st.session_state.rights_custom = ""
+    _actions_locked = _actions_text_is_locked()
     if not isinstance(st.session_state.get("selected_actions_multi"), list):
-        st.session_state.selected_actions_multi = ["1. صلح وتنازل ميداني نهائي"]
+        _held_actions = st.session_state.get(PERSISTED_SELECTED_ACTIONS)
+        if isinstance(_held_actions, list):
+            st.session_state.selected_actions_multi = list(_held_actions)
+        elif _actions_locked:
+            st.session_state.selected_actions_multi = []
+        else:
+            st.session_state.selected_actions_multi = ["1. صلح وتنازل ميداني نهائي"]
     _actions_options_for_case = _filter_actions_options_for_case(list(ACTIONS_SCENARIOS.keys()))
     _actions_options_set = set(_actions_options_for_case)
     _prev_selected_actions = list(st.session_state.selected_actions_multi)
@@ -10851,7 +11200,7 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
     # إن حُذفت 27/28 لعدم وجود مركبة قابلة للتسليم — أعد توليد النص غير اليدوي فقط عند تغيّر الاختيار
     if (
         _prev_selected_actions != st.session_state.selected_actions_multi
-        and not _procedures_is_manual()
+        and not _actions_locked
     ):
         _write_saved_procedures(
             _build_procedures_text_from_selection(st.session_state.selected_actions_multi),
@@ -10862,7 +11211,13 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         st.session_state[PREV_SELECTED_PROCS] = list(st.session_state.selected_actions_multi)
         st.session_state[PREV_ACTIONS_SELECTION] = list(st.session_state.selected_actions_multi)
     _ensure_procedures_defaults()
-    if _is_blank_form_value(st.session_state.get(ACTIONS_FINAL_TEXT)) and _is_blank_form_value(
+    if _actions_locked:
+        _held_actions_text = st.session_state.get(PERSISTED_ACTIONS_FINAL_TEXT)
+        if _held_actions_text is not None and ACTIONS_TEXTAREA_WIDGET not in st.session_state:
+            st.session_state[ACTIONS_FINAL_TEXT] = str(_held_actions_text)
+            st.session_state[SAVED_PROCEDURES_TEXT] = str(_held_actions_text)
+            st.session_state[ACTIONS_TEXTAREA_WIDGET] = str(_held_actions_text)
+    elif _is_blank_form_value(st.session_state.get(ACTIONS_FINAL_TEXT)) and _is_blank_form_value(
         st.session_state.get(SAVED_PROCEDURES_TEXT)
     ):
         seed = _build_procedures_text_from_selection()
@@ -10887,6 +11242,19 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         st.session_state[PREV_SELECTED_PROCS] = list(_sel)
         st.session_state[PREV_ACTIONS_SELECTION] = list(_sel)
 
+    def _on_acc_nature_sel_change() -> None:
+        selected = str(st.session_state.get("acc_nature_sel") or "")
+        if selected == "تحديد تصنيف مخصص":
+            custom = str(st.session_state.get("acc_nature_custom") or "").strip()
+            st.session_state["accident_nature"] = custom or selected
+        else:
+            st.session_state["accident_nature"] = selected
+        st.session_state[PERSISTED_ACCIDENT_CLASSIFICATION] = str(st.session_state.get("accident_nature") or selected)
+        try:
+            sync_permanent_form_data(reason="acc_nature_sel")
+        except Exception:
+            pass
+
     def _on_rights_sel_change() -> None:
         selected = str(st.session_state.get("rights_sel") or "")
         if selected == RIGHTS_CUSTOM_OPTION:
@@ -10894,6 +11262,7 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
             st.session_state["rights_status"] = custom
         else:
             st.session_state["rights_status"] = selected
+        st.session_state[PERSISTED_RIGHTS_STATUS] = str(st.session_state.get("rights_status") or selected)
         try:
             sync_permanent_form_data(reason="rights_sel")
         except Exception:
@@ -10904,6 +11273,7 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
             st.session_state["rights_status"] = str(
                 st.session_state.get("rights_custom") or ""
             ).strip()
+            st.session_state[PERSISTED_RIGHTS_STATUS] = st.session_state["rights_status"]
             try:
                 sync_permanent_form_data(reason="rights_custom")
             except Exception:
@@ -10914,7 +11284,8 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         selected_nature = st.selectbox(
             "طبيعة وتصنيف الحادث:",
             options=accident_nature_options,
-            key="acc_nature_sel"
+            key="acc_nature_sel",
+            on_change=_on_acc_nature_sel_change,
         )
         if selected_nature == "تحديد تصنيف مخصص":
             accident_nature_val = st.text_input(
@@ -10941,6 +11312,10 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
     st.session_state["accident_nature"] = str(accident_nature_val or "")
     # اطبع حرفياً الخيار المختار (بما فيه انقضاء الحق العام لوفاة المتسبب)
     st.session_state["rights_status"] = str(rights_status_val or "")
+    st.session_state[PERSISTED_ACCIDENT_CLASSIFICATION] = st.session_state["accident_nature"]
+    st.session_state[PERSISTED_RIGHTS_STATUS] = st.session_state["rights_status"]
+    if isinstance(st.session_state.get("selected_actions_multi"), list):
+        st.session_state[PERSISTED_SELECTED_ACTIONS] = list(st.session_state.get("selected_actions_multi") or [])
     try:
         sync_permanent_form_data(reason="tab3_rights")
     except Exception:
@@ -13600,6 +13975,10 @@ try:
         write_disk=False,
         allow_blank_overwrite=False,
     )
+except Exception:
+    pass
+try:
+    _capture_persisted_tab_fields()
 except Exception:
     pass
 # لا finalize_run / autosave — الحفظ فقط بزر 💾
