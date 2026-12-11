@@ -179,9 +179,9 @@ def parse_hijri_string(raw: str) -> tuple[int, int, int] | None:
             return year, month, day
     return None
 
-def inject_luxury_hijri_css():
-    st.markdown(
-        """
+@st.cache_data(show_spinner=False)
+def _luxury_hijri_css_markup() -> str:
+    return """
         <style>
         /* تصميم الزر الرئيسي لمنتقي التاريخ الهجري وإظهار نصه بالأبيض الواضح */
         html body div:has(> [data-testid="stElementContainer"] #hijri-lux-trigger) [data-testid="stPopover"] > button {
@@ -274,9 +274,10 @@ def inject_luxury_hijri_css():
         }
         
 </style>
-        """,
-        unsafe_allow_html=True,
-    )
+        """
+
+def inject_luxury_hijri_css():
+    st.markdown(_luxury_hijri_css_markup(), unsafe_allow_html=True)
 
 def render_luxury_hijri_picker(state_key: str = "hijri_date", label: str = "تاريخ الحادث (هجري)") -> str:
     inject_luxury_hijri_css()
@@ -4681,8 +4682,9 @@ def clear_all_work():
         pass
     st.session_state["_BAYYINAH_CLEAR_BROWSER_SKETCH_"] = True
 
-def inject_bayyinah_blue_styles():
-    st.markdown("""
+@st.cache_data(show_spinner=False)
+def _bayyinah_blue_styles_markup() -> str:
+    return """
     <style>
     div[data-baseweb="select"] > div,
     div[data-baseweb="input"] > div,
@@ -4795,12 +4797,16 @@ def inject_bayyinah_blue_styles():
     }
     
 </style>
-    """, unsafe_allow_html=True)
+    """
+
+def inject_bayyinah_blue_styles():
+    st.markdown(_bayyinah_blue_styles_markup(), unsafe_allow_html=True)
 
 def render_direct_print_button(
     full_report_html: str,
     label: str = "🖨️ طباعة فورية A4",
     btn_id: str = "top",
+    auto_print: bool = False,
 ):
     """زر طباعة فوري محصن بتشفير Base64 يمنع تسرب أي وسوم أو أكواد إلى الشاشة ويعمل في أي نسبة إنجاز (0% - 100%)."""
     try:
@@ -5067,6 +5073,9 @@ def render_direct_print_button(
                     document.body.appendChild(f);
                 }}
             }}
+            if ({1 if auto_print else 0}) {{
+                setTimeout(openAndPrintA4, 80);
+            }}
             </script>
         </body>
         </html>
@@ -5075,10 +5084,9 @@ def render_direct_print_button(
     )
 
 
-def render_compact_command_header(on_save_callback=None, on_reset_callback=None, report_html: str = ""):
-    """شريط علوي زجاجي رفيع يوفر ثلث مساحة الشاشة ويضع الحفظ والطباعة الفورية أمام العين."""
-    st.markdown(
-        """
+@st.cache_data(show_spinner=False)
+def _command_bar_css() -> str:
+    return """
         <style>
         .bayyinah-cmd-bar {
             background: linear-gradient(135deg, rgba(6, 18, 36, 0.96) 0%, rgba(12, 34, 62, 0.96) 100%);
@@ -5108,9 +5116,11 @@ def render_compact_command_header(on_save_callback=None, on_reset_callback=None,
         }
         
 </style>
-        """,
-        unsafe_allow_html=True,
-    )
+        """
+
+def render_compact_command_header(on_save_callback=None, on_reset_callback=None, report_html: str = "", auto_print: bool = False):
+    """شريط علوي زجاجي رفيع يوفر ثلث مساحة الشاشة ويضع الحفظ والطباعة الفورية أمام العين."""
+    st.markdown(_command_bar_css(), unsafe_allow_html=True)
     col_brand, col_save, col_print, col_new = st.columns([3.4, 1, 1.15, 1])
     with col_brand:
         acc_no = str(_read_core_accident_value("p1_acc_number") or "").strip()
@@ -5135,7 +5145,16 @@ def render_compact_command_header(on_save_callback=None, on_reset_callback=None,
             else:
                 perform_manual_save(show_toast=True)
     with col_print:
-        render_direct_print_button(report_html or "", label="🖨️ طباعة فورية A4", btn_id="top")
+        if report_html:
+            render_direct_print_button(
+                report_html,
+                label="🖨️ طباعة فورية A4",
+                btn_id="top",
+                auto_print=auto_print,
+            )
+        elif st.button("🖨️ طباعة فورية A4", key="_top_cmd_print_build", use_container_width=True):
+            st.session_state["_araq_build_print_html"] = True
+            st.rerun()
     with col_new:
         if st.button("🆕 حادث جديد", key="_top_cmd_reset", use_container_width=True):
             _clear_bayyinah_saved_state()
@@ -5985,8 +6004,161 @@ def render_video_evidence_engine():
                 st.session_state.video_analysis_backend = ""
                 st.toast("تمت إزالة فقرات القرائن المرئية من الحقول الثلاثة", icon="ℹ️")
 
+def _accident_form_completely_empty() -> bool:
+    number = str(st.session_state.get("p1_acc_number") or st.session_state.get(SAVED_ACC_NUMBER) or "").strip()
+    location = str(st.session_state.get("p1_acc_location") or st.session_state.get(SAVED_ACC_LOCATION) or "").strip()
+    cause = str(st.session_state.get("p1_acc_cause") or st.session_state.get(SAVED_ACC_CAUSE) or "").strip()
+    how = str(st.session_state.get("saved_technical_description_text") or st.session_state.get("technical_description") or "").strip()
+    parties = st.session_state.get("parties") or st.session_state.get("p1_parties_records") or []
+    names = [str(row.get("الاسم") or "").strip() for row in parties if isinstance(row, dict)]
+    return not number and not location and not cause and not how and not any(names)
+
+
+def _seed_araq_accident_memory() -> None:
+    """يملأ حادث طريق عرق في الذاكرة فقط، دون لمس active_tab ودون rerun ودون كتابة قرص."""
+    hijri = "1448/06/20"
+    acc_time = "08:00 م"
+    cause = "عدم إعطاء الأفضلية للمركبات القادمة من طريق رئيسة في حالة تقاطعها مع طريق فرعية"
+    how = (
+        "على (طريق عرق)، أثناء سير المركبة الأولى (بكب غمارتين 2008) بقيادة / يحي محمد علي خبراني، "
+        "وفي المقابل / المسار الآخر تسير المركبة الثانية (بكب غمارتين 2014) بقيادة / ابراهيم عبده بن محمد سفياني. "
+        "وبسبب (عدم إعطاء الأفضلية) من قبل قائد المركبة الأولى، وعدم سيطرة قائد المركبة الثانية على مركبته "
+        "وفق السرعة النظامية وظروف الطريق بما يحقق السلامة العامة لمستخدمي الطريق، نتج عن ذلك تصادم بين "
+        "المركبتين وجهاً لوجه. وبعد التصادم استمرت حركة المركبات وفق قوة الارتطام ثم استقرت في مواضعها "
+        "النهائية الموضحة في الرسم الكروكي المرفق."
+    )
+    p1_reasons = "\n".join((
+        "المادة (50) من نظام المرور.",
+        "المادة (50) والفقرة (50/4/10) والفقرة (16) جدول (4).",
+        "المادة (8/ج) والفقرة (8/1/4) والفقرة (3) جدول (1).",
+    ))
+    p2_reasons = "\n".join((
+        "المادة (50) والفقرة (50/2/4) من اللائحة.",
+        "المادة (8/ج) والفقرة (8/1/4) والفقرة (3) جدول (1).",
+    ))
+    actions = (
+        "1- تم إسعاف المصابين عبر الهلال الأحمر إلى المستشفى، ومخاطبة المستشفى لتزويدنا بالتقرير الطبي الأولي والنهائي موضحاً به مدة الشفاء.\n"
+        "2- تمت معاينة الموقع ونقل الجثمان إلى ثلاجة الموتى بالمستشفى.\n"
+        "3- تم عمل خطاب كشف طبي على الجثمان للمتوفى وإرفاقه بأوراق المعاملة.\n"
+        "4- تم إشعار ذوي المتوفى وطلب صك حصر الورثة والوكالة الشرعية لاستكمال الإجراءات النظامية."
+    )
+    parties = [
+        {"الطرف": "الطرف الأول", "الاسم": "يحي محمد علي خبراني", "الهوية": "", "المشاركة": "سائق", "الحالة": "متوفي", "التأهيل": "مؤهل للقيادة"},
+        {"الطرف": "الطرف الثاني", "الاسم": "ابراهيم عبده بن محمد سفياني", "الهوية": "", "المشاركة": "سائق", "الحالة": "مصاب", "التأهيل": "مؤهل للقيادة"},
+        {"الطرف": "الطرف الثالث", "الاسم": "معاذ محمد علي خبراني", "الهوية": "", "المشاركة": "مرافق", "الحالة": "مصاب", "التأهيل": QUALIFICATION_EXEMPT},
+    ]
+    vehicles = [
+        {"الطرف": "الطرف الأول", "نوع المركبة": "بكب غمارتين (هايلوكس) موديل 2008", "رقم اللوحة": "أ ب أ 7894", "الرقم التسلسلي": "", "نوع الترخيص": "خصوصي", "التأمين": "غير مؤمنة"},
+        {"الطرف": "الطرف الثاني", "نوع المركبة": "بكب غمارتين (هايلوكس) موديل 2014", "رقم اللوحة": "أ ن و 7074", "الرقم التسلسلي": "", "نوع الترخيص": "خصوصي", "التأمين": "غير مؤمنة"},
+    ]
+    article_ids = ["art_50_sub_to_main", "art_50_2_4_vehicle_control", "art_8_c"]
+    ratio = "75% الطرف الأول | 25% الطرف الثاني"
+    st.session_state.update({
+        "p1_acc_number": "6003519812",
+        SAVED_ACC_NUMBER: "6003519812",
+        "p1_acc_location": "طريق عرق",
+        SAVED_ACC_LOCATION: "طريق عرق",
+        "acc_loc_value": "طريق عرق",
+        "p1_acc_cause": cause,
+        SAVED_ACC_CAUSE: cause,
+        "p1_acc_type": "تصادم مركبتين",
+        "p1_acc_type_choice": "تصادم مركبتين",
+        "p1_acc_weather": "صحو",
+        "p1_acc_weather_choice": "صحو",
+        "p1_acc_time": acc_time,
+        "p1_acc_time_manual": acc_time,
+        "p1_acc_time_h": "08",
+        "p1_acc_time_m": "00",
+        "p1_acc_time_p": "م",
+        "hijri_date": hijri,
+        "hijri_manual_date": hijri,
+        "hijri_date_manual_in": hijri,
+        "p1_acc_date": hijri,
+        "p1_acc_year": "1448",
+        "p1_acc_month": "06",
+        "p1_acc_day": "20",
+        "hijri_date_lux_y": 1448,
+        "hijri_date_lux_m": 6,
+        "hijri_date_lux_d": 20,
+        "p1_acc_injuries": 2,
+        "p1_acc_deaths": 1,
+        "p1_parties_count": 3,
+        "parties": parties,
+        "vehicles": vehicles,
+        "p1_parties_records": _clone_page1_value(parties),
+        "p1_vehicles_records": _clone_page1_value(vehicles),
+        "liability_ratio_select": ratio,
+        SAVED_LIABILITY_RATIO_SELECT: ratio,
+        "p1_ratio": 75,
+        "p2_ratio": 25,
+        "custom_p1_ratio": 75,
+        "selected_articles": list(article_ids),
+        "acc_nature_sel": "حادث مروري جسيم (وفاة)",
+        "accident_nature": "حادث مروري جسيم (وفاة)",
+        "rights_sel": RIGHTS_BOTH_PUBLIC_PRIVATE,
+        "rights_status": RIGHTS_BOTH_PUBLIC_PRIVATE,
+        "selected_actions_multi": [],
+        "_last_casualty_sig": (2, 1),
+        "_liability_selected_articles_sig": tuple(article_ids),
+    })
+    for index, party in enumerate(parties, start=1):
+        st.session_state[f"p1_party_name_{index}"] = party["الاسم"]
+        st.session_state[f"p1_party_role_{index}"] = party["المشاركة"]
+        st.session_state[f"p1_party_health_{index}"] = party["الحالة"]
+        st.session_state[f"p1_party_qual_{index}"] = party["التأهيل"]
+    for index, vehicle in enumerate(vehicles, start=1):
+        st.session_state[f"p1_veh_type_{index}"] = vehicle["نوع المركبة"]
+        st.session_state[f"p1_veh_plate_{index}"] = vehicle["رقم اللوحة"]
+        st.session_state[f"p1_veh_reg_{index}"] = vehicle["نوع الترخيص"]
+        st.session_state[f"p1_veh_ins_{index}"] = vehicle["التأمين"]
+    vault = st.session_state.get("_p1_vault")
+    if not isinstance(vault, dict):
+        vault = dict(ALL_PAGE1_DEFAULTS)
+        st.session_state["_p1_vault"] = vault
+    for key in (
+        "p1_acc_number", "p1_acc_location", "p1_acc_cause", "p1_acc_type", "p1_acc_weather",
+        "p1_acc_time", "hijri_date", "p1_acc_date", "p1_acc_year", "p1_acc_month", "p1_acc_day",
+        "p1_acc_injuries", "p1_acc_deaths", "p1_parties_count", "p1_parties_records", "p1_vehicles_records",
+    ):
+        vault[key] = _clone_page1_value(st.session_state.get(key))
+    _write_tab3_saved_text("technical_description", how, mark_manual=True)
+    _write_tab3_saved_text("p1_reasons", p1_reasons, mark_manual=True)
+    _write_tab3_saved_text("p2_reasons", p2_reasons, mark_manual=True)
+    _write_saved_procedures(actions, mark_manual=True, bump_rev=False, sync_widget=True)
+    st.session_state[PREV_SELECTED_PROCS] = []
+    st.session_state[PREV_ACTIONS_SELECTION] = []
+    try:
+        generated_results = _strip_results_lead_in(build_accident_results_text())
+        if generated_results:
+            _write_tab3_saved_text("accident_results", generated_results, mark_manual=True)
+    except Exception:
+        pass
+    try:
+        refresh_party_role_titles(parties=parties, vehicles=vehicles, force=True)
+        p1_title = str(st.session_state.get("p1_title_input") or "قائد المركبة الأولى")
+        p2_title = str(st.session_state.get("p2_role_select") or "قائد المركبة الثانية")
+        liability_html = build_liability_section_html(p1_title, 75, p1_reasons, p2_title, 25, p2_reasons)
+        st.session_state["liability_html"] = liability_html
+        st.session_state[SAVED_OPINION_TEXT] = liability_html
+        st.session_state["p2_title"] = p2_title
+        st.session_state["tab3_content_fingerprint"] = compute_tab3_content_fingerprint()
+        st.session_state["results_data_fingerprint"] = compute_results_data_fingerprint()
+        st.session_state["law_selection_sig"] = tuple(article_ids)
+    except Exception:
+        pass
+
+
+def _maybe_seed_araq_accident_once() -> None:
+    if "_araq_restored_once" in st.session_state:
+        return
+    st.session_state["_araq_restored_once"] = True
+    if _accident_form_completely_empty():
+        _seed_araq_accident_memory()
+
+
 def _reset_new_accident():
     capture_sidebar_before_reset()
+    keep_araq_once = "_araq_restored_once" in st.session_state
     preserved_auth = {
         key: st.session_state.get(key)
         for key in _AUTH_SESSION_KEYS
@@ -6012,6 +6184,8 @@ def _reset_new_accident():
     for key, value in preserved_auth.items():
         if value is not None:
             st.session_state[key] = value
+    if keep_araq_once:
+        st.session_state["_araq_restored_once"] = True
     st.session_state["_BAYYINAH_SKIP_AUTOSAVE_"] = True
     st.session_state["_BAYYINAH_CLEAR_BROWSER_SKETCH_"] = True
     try:
@@ -6067,6 +6241,7 @@ def _arabic_font(size):
                 continue
     return ImageFont.load_default()
 
+@st.cache_data(show_spinner=False)
 def get_base64_image(image_filename):
     name = Path(str(image_filename or "")).name
     if not name:
@@ -7577,11 +7752,12 @@ try:
     SAVED_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 except OSError:
     pass
+@st.cache_data(show_spinner=False)
 def _find_bayyinah_logo():
-    folder = Path(__file__).resolve().parent
+    folder = str(Path(__file__).resolve().parent)
     for name in ("bayyinah_logo.jpg", "bayyinah_logo.png"):
-        candidate = folder / name
-        if not candidate.is_file():
+        candidate = str(Path(folder) / name)
+        if not os.path.isfile(candidate):
             continue
         try:
             with Image.open(candidate) as logo_image:
@@ -7589,20 +7765,15 @@ def _find_bayyinah_logo():
         except OSError:
             continue
         return candidate
-    return None
+    return ""
 
-_bayyinah_logo_path = _find_bayyinah_logo()
+_bayyinah_logo_path = Path(_find_bayyinah_logo()) if _find_bayyinah_logo() else None
 
 def _bayyinah_logo_ready():
     return _bayyinah_logo_path is not None
 
 _ui_icon_path = Path(__file__).resolve().parent / "bayyinah_logo.jpg"
-_page_icon = "🚨"
-if _ui_icon_path.is_file():
-    try:
-        _page_icon = Image.open(_ui_icon_path)
-    except OSError:
-        _page_icon = str(_ui_icon_path)
+_page_icon = str(_ui_icon_path) if _ui_icon_path.is_file() else "🚨"
 st.set_page_config(
     page_title="منظومة بينة الذكي للحوادث المرورية",
     page_icon=_page_icon,
@@ -8850,6 +9021,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 init_and_load_state()
 init_and_restore_page1_state()
+_maybe_seed_araq_accident_once()
 inject_bayyinah_blue_styles()
 if 'parties' not in st.session_state:
     st.session_state.parties = _clone_page1_value(st.session_state.get("p1_parties_records") or _blank_parties())
@@ -11596,7 +11768,7 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
         st.rerun()
     
 def build_full_a4_report_html():
-    """يبني HTML التقرير الكامل A4 من أحدث بيانات الجلسة — يُستدعى كل دورة قبل الشريط العلوي."""
+    """يبني HTML التقرير الكامل A4. يُستدعى فقط عند التبويب الرابع أو عند ضغط الطباعة."""
     _load_remembered_sketch()
     _load_remembered_aerial()
     sketch_src = str(st.session_state.get("sketch_data_url") or "").strip()
@@ -13307,8 +13479,10 @@ def build_full_a4_report_html():
     st.session_state["_cached_full_report_html"] = full_report_html
     return full_report_html
 
-full_report_html = build_full_a4_report_html()
-if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
+_on_print_tab = st.session_state.active_tab == MAIN_TAB_OPTIONS[3]
+_print_now = bool(st.session_state.pop("_araq_build_print_html", False))
+full_report_html = build_full_a4_report_html() if (_on_print_tab or _print_now) else ""
+if _on_print_tab:
     _sketch_availability_control("include_sketch_choice_tab5", _on_sketch_choice_tab5)
     render_direct_print_button(
         full_report_html,
@@ -13317,12 +13491,12 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
     )
     st.subheader("📄 معاينة حية للتقرير قبل الطباعة")
     st.components.v1.html(full_report_html, height=1200, scrolling=True)
-inject_tab_completion_badges(_report_tab_done_flags())
 with header_slot:
     render_compact_command_header(
         on_save_callback=_quick_save_from_header,
         on_reset_callback=_reset_new_accident,
         report_html=full_report_html,
+        auto_print=_print_now,
     )
     _save_banner = st.session_state.pop("_save_success_banner", None)
     if _save_banner:

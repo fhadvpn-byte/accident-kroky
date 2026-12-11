@@ -16,6 +16,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+import streamlit as st
+
 
 # =============================================================================
 # أولاً — قواعد السير والحوادث (المواد 50–63 + 69 + 79/2)
@@ -2060,7 +2062,7 @@ def _apply_split_articles() -> None:
 
 _apply_split_articles()
 
-def articles_for_ui_section(section_id: str, query: str = "") -> list[dict]:
+def _articles_for_ui_section_build(section_id: str, query: str = "") -> list[dict]:
     """قائمة بنود القسم مرتبة رقمياً، مع بحث اختياري."""
     section_id = str(section_id or "search").strip() or "search"
     q = str(query or "").strip()
@@ -2115,6 +2117,21 @@ def articles_for_ui_section(section_id: str, query: str = "") -> list[dict]:
     else:
         items.sort(key=_numeric_article_sort_key)
     return items
+
+
+@st.cache_data(show_spinner=False)
+def _cached_ui_section_ids(section_id: str, query: str) -> tuple:
+    """فهرس بحث المواد: يُبنى مرة لكل قسم/عبارة ولا يُعاد مع كل ضغطة."""
+    return tuple(
+        str(art.get("id") or "")
+        for art in _articles_for_ui_section_build(section_id, query)
+        if str(art.get("id") or "")
+    )
+
+
+def articles_for_ui_section(section_id: str, query: str = "") -> list[dict]:
+    ids = _cached_ui_section_ids(str(section_id or "search"), str(query or ""))
+    return [TRAFFIC_LAW_BY_ID[item] for item in ids if item in TRAFFIC_LAW_BY_ID]
 
 
 def law_ui_section_label(section_id: str) -> str:
