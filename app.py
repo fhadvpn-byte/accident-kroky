@@ -3571,6 +3571,416 @@ def ensure_active_draft_aridah_seed_file() -> Path:
     return get_active_draft_aridah_path()
 
 
+# === وسائط المسودة: تطبيع مفاتيح قديمة + Base64 مضغوط ===
+LEGACY_PHOTO_LIST_KEYS = (
+    "gallery_photos",
+    "accident_photos_data",
+    "photos",
+    "images",
+    "uploaded_photos",
+    "accident_photos",
+    "photo_gallery",
+    "photos_data",
+    "annex_photos",
+)
+LEGACY_PHOTO_B64_KEYS = (
+    "b64",
+    "base64",
+    "image",
+    "data",
+    "src",
+    "data_url",
+    "url",
+    "photo",
+    "img",
+    "bytes_b64",
+)
+LEGACY_SKETCH_KEYS = (
+    "sketch_data_url",
+    "kroky_image",
+    "kroky",
+    "sketch_image",
+    "sketch_b64",
+    "sketch",
+    "adopted_sketch",
+)
+LEGACY_AERIAL_KEYS = (
+    "aerial_sketch_data_url",
+    "aerial_data_url",
+    "aerial_image",
+    "aerial_b64",
+    "satellite_img_b64",
+)
+
+
+def _bytes_to_data_uri(raw: bytes, mime: str = "image/jpeg") -> str:
+    encoded = base64.b64encode(raw).decode("ascii")
+    return f"data:{mime};base64,{encoded}"
+
+
+def _coerce_photo_data_uri(raw) -> str:
+    """حوّل بايتات/Base64/مسار مفاتيح قديمة إلى data URI للصورة."""
+    if raw is None:
+        return ""
+    if isinstance(raw, (bytes, bytearray)):
+        try:
+            with Image.open(io.BytesIO(bytes(raw))) as img:
+                fmt = (img.format or "JPEG").upper()
+            mime = "image/png" if fmt == "PNG" else "image/jpeg"
+            return _bytes_to_data_uri(bytes(raw), mime)
+        except Exception:
+            return _bytes_to_data_uri(bytes(raw), "image/jpeg")
+    if isinstance(raw, dict):
+        if raw.get("__b_kind__") == "bytes" and isinstance(raw.get("data"), (bytes, bytearray)):
+            return _coerce_photo_data_uri(raw.get("data"))
+        if raw.get("__b_kind__") == "file" and isinstance(raw.get("data"), (bytes, bytearray)):
+            return _coerce_photo_data_uri(raw.get("data"))
+        for key in LEGACY_PHOTO_B64_KEYS:
+            if key in raw and raw.get(key) not in (None, ""):
+                return _coerce_photo_data_uri(raw.get(key))
+        return ""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    if text.startswith("data:image/"):
+        return text
+    # Base64 خام
+    try:
+        padded = text + ("=" * ((4 - len(text) % 4) % 4))
+        decoded = base64.b64decode(padded, validate=False)
+        if decoded[:8].startswith(b"\x89PNG") or decoded[:3] == b"\xff\xd8\xff" or decoded[:4] == b"RIFF":
+            return _coerce_photo_data_uri(decoded)
+    except Exception:
+        pass
+    return ""
+
+
+def compress_data_uri_image(data_uri: str, *, max_edge: int = 1400, quality: int = 78, prefer_jpeg: bool = True) -> str:
+    """اضغط data URI للصورة قبل الحفظ في المسودة (مع الإبقاء على صلاحية العرض)."""
+    uri = str(data_uri or "").strip()
+    if not uri.startswith("data:image/"):
+        return uri
+    try:
+        header, b64 = uri.split(",", 1)
+        raw = base64.b64decode(b64)
+        with Image.open(io.BytesIO(raw)) as source:
+            image = ImageOps.exif_transpose(source)
+            if prefer_jpeg:
+                image = image.convert("RGB")
+                fmt = "JPEG"
+                mime = "image/jpeg"
+            else:
+                if image.mode not in ("RGB", "RGBA"):
+                    image = image.convert("RGBA" if "A" in image.getbands() else "RGB")
+                fmt = "PNG"
+                mime = "image/png"
+            width, height = image.size
+            edge = max(1, int(max_edge))
+            if width > edge or height > edge:
+                image.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+            buffer = io.BytesIO()
+            save_kwargs = {"format": fmt, "optimize": True}
+            if fmt == "JPEG":
+                save_kwargs["quality"] = int(quality)
+            image.save(buffer, **save_kwargs)
+        return _bytes_to_data_uri(buffer.getvalue(), mime)
+    except Exception:
+        return uri
+
+
+def _normalize_gallery_photo_entry(entry, index: int = 0) -> dict | None:
+    """وحّد عنصر صورة قديم/جديد إلى {id, b64, caption}."""
+    if isinstance(entry, (bytes, bytearray, str)):
+        b64 = _coerce_photo_data_uri(entry)
+        if not b64:
+            return None
+        digest = hashlib.md5(b64[-240:].encode("utf-8", "ignore")).hexdigest()[:12]
+        return {"id": f"restored_{index}_{digest}", "b64": b64, "caption": ""}
+    if not isinstance(entry, dict):
+        return None
+    b64 = ""
+    for key in LEGACY_PHOTO_B64_KEYS:
+        if entry.get(key) not in (None, ""):
+            b64 = _coerce_photo_data_uri(entry.get(key))
+            if b64:
+                break
+    if not b64 or not b64.startswith("data:image/"):
+        return None
+    caption = str(
+        entry.get("caption")
+        or entry.get("comment")
+        or entry.get("note")
+        or entry.get("title")
+        or entry.get("وصف")
+        or entry.get("تعليق")
+        or ""
+    ).strip()
+    eid = str(entry.get("id") or entry.get("uid") or entry.get("key") or entry.get("name") or "").strip()
+    if not eid:
+        digest = hashlib.md5(b64[-240:].encode("utf-8", "ignore")).hexdigest()[:12]
+        eid = f"restored_{index}_{digest}"
+    # اضغط إن كان الحجم كبيراً جداً (مرفوعات خام)
+    if len(b64) > 350_000:
+        b64 = compress_data_uri_image(b64, max_edge=1400, quality=78, prefer_jpeg=True)
+    return {"id": eid, "b64": b64, "caption": caption}
+
+
+def collect_gallery_photos_from_mapping(data: dict | None) -> list:
+    """اجمع الصور من كل المفاتيح القديمة/الجديدة داخل حمولة واحدة."""
+    if not isinstance(data, dict):
+        return []
+    collected = []
+    seen_ids = set()
+    for key in LEGACY_PHOTO_LIST_KEYS:
+        raw_list = data.get(key)
+        if isinstance(raw_list, dict):
+            raw_list = list(raw_list.values())
+        if not isinstance(raw_list, list):
+            continue
+        for idx, item in enumerate(raw_list):
+            norm = _normalize_gallery_photo_entry(item, index=len(collected) + idx)
+            if not norm:
+                continue
+            if norm["id"] in seen_ids:
+                # حدّث التعليق/الصورة الأغنى
+                for existing in collected:
+                    if existing["id"] != norm["id"]:
+                        continue
+                    if len(norm.get("b64") or "") > len(existing.get("b64") or ""):
+                        existing["b64"] = norm["b64"]
+                    if norm.get("caption") and not existing.get("caption"):
+                        existing["caption"] = norm["caption"]
+                    break
+                continue
+            seen_ids.add(norm["id"])
+            collected.append(norm)
+    return collected[:MAX_ACCIDENT_PHOTOS] if "MAX_ACCIDENT_PHOTOS" in globals() else collected[:50]
+
+
+def merge_gallery_photo_lists(*lists, deleted_ids=None) -> list:
+    """ادمج قوائم صور دون مسح — الأغنى حجماً يفوز، احترم الحذف الصريح فقط."""
+    deleted = {str(x) for x in (deleted_ids or set())}
+    merged = []
+    by_id = {}
+    for lst in lists:
+        if not isinstance(lst, list):
+            continue
+        for idx, item in enumerate(lst):
+            norm = _normalize_gallery_photo_entry(item, index=idx)
+            if not norm or norm["id"] in deleted:
+                continue
+            prev = by_id.get(norm["id"])
+            if prev is None:
+                by_id[norm["id"]] = norm
+                merged.append(norm)
+                continue
+            if len(norm.get("b64") or "") > len(prev.get("b64") or ""):
+                prev["b64"] = norm["b64"]
+            if norm.get("caption") and (
+                not prev.get("caption") or len(str(norm.get("caption"))) > len(str(prev.get("caption")))
+            ):
+                prev["caption"] = norm["caption"]
+    limit = 50
+    try:
+        limit = int(MAX_ACCIDENT_PHOTOS)
+    except Exception:
+        pass
+    return merged[:limit]
+
+
+def extract_sketch_data_uri(data: dict | None) -> str:
+    if not isinstance(data, dict):
+        return ""
+    for key in LEGACY_SKETCH_KEYS:
+        uri = _coerce_photo_data_uri(data.get(key))
+        if uri.startswith("data:image/"):
+            return uri
+    asphalt = data.get("_saved_asphalt_state") or data.get("saved_asphalt_state")
+    if isinstance(asphalt, dict):
+        uri = _coerce_photo_data_uri(asphalt.get("image") or asphalt.get("b64") or asphalt.get("data_url"))
+        if uri.startswith("data:image/"):
+            return uri
+    return ""
+
+
+def extract_aerial_data_uri(data: dict | None) -> str:
+    if not isinstance(data, dict):
+        return ""
+    for key in LEGACY_AERIAL_KEYS:
+        val = data.get(key)
+        # satellite_img_b64 قد يكون True كعلامة فقط
+        if val is True:
+            continue
+        uri = _coerce_photo_data_uri(val)
+        if uri.startswith("data:image/"):
+            return uri
+    return ""
+
+
+def sync_gallery_captions_from_widgets(photos: list) -> list:
+    """انسخ تعليقات annex_cap_* إلى عناصر المعرض قبل الحفظ."""
+    out = []
+    for entry in photos or []:
+        if not isinstance(entry, dict):
+            continue
+        item = dict(entry)
+        eid = str(item.get("id") or "")
+        if eid:
+            cap_key = f"annex_cap_{eid}"
+            if cap_key in st.session_state:
+                item["caption"] = str(st.session_state.get(cap_key) or item.get("caption") or "")
+        out.append(item)
+    return out
+
+
+def apply_gallery_photos_to_session(photos: list, *, merge: bool = True, clear_deleted_for_restored: bool = True) -> list:
+    """حقن الصور في session_state مع مزامنة المفاتيح المزدوجة."""
+    incoming = merge_gallery_photo_lists(photos)
+    current = list(st.session_state.get("gallery_photos") or st.session_state.get("accident_photos_data") or [])
+    deleted = set(st.session_state.get("deleted_photo_ids") or st.session_state.get("deleted_photo_fingerprints") or set())
+    if merge:
+        final = merge_gallery_photo_lists(current, incoming, deleted_ids=deleted)
+    else:
+        final = merge_gallery_photo_lists(incoming, deleted_ids=deleted)
+    if clear_deleted_for_restored and incoming:
+        restored_ids = {str(p.get("id")) for p in incoming if isinstance(p, dict)}
+        deleted = {d for d in deleted if str(d) not in restored_ids}
+    st.session_state["gallery_photos"] = final
+    st.session_state["accident_photos_data"] = list(final)
+    st.session_state["deleted_photo_ids"] = set(deleted)
+    st.session_state["deleted_photo_fingerprints"] = set(deleted)
+    uploaded = set(st.session_state.get("uploaded_ids") or st.session_state.get("processed_file_keys") or set())
+    for entry in final:
+        if entry.get("id"):
+            uploaded.add(entry["id"])
+            cap_key = f"annex_cap_{entry['id']}"
+            if cap_key not in st.session_state:
+                st.session_state[cap_key] = entry.get("caption") or ""
+            elif not str(st.session_state.get(cap_key) or "").strip() and entry.get("caption"):
+                st.session_state[cap_key] = entry.get("caption")
+    st.session_state["uploaded_ids"] = uploaded
+    st.session_state["processed_file_keys"] = set(uploaded)
+    return final
+
+
+def apply_media_payload_to_session(data: dict, *, merge: bool = True) -> None:
+    """استرجع الصور/الكروكي/الجوي من حمولة مع تطبيع المفاتيح القديمة."""
+    if not isinstance(data, dict):
+        return
+    photos = collect_gallery_photos_from_mapping(data)
+    if photos:
+        apply_gallery_photos_to_session(photos, merge=merge, clear_deleted_for_restored=True)
+    sketch = extract_sketch_data_uri(data)
+    if sketch.startswith("data:image/"):
+        current = str(st.session_state.get("sketch_data_url") or "")
+        if (not current.startswith("data:image/")) or (merge and len(sketch) > len(current)):
+            try:
+                _remember_sketch_data_url(sketch, "sketch_data_url")
+            except Exception:
+                st.session_state["sketch_data_url"] = sketch
+    aerial = extract_aerial_data_uri(data)
+    if aerial.startswith("data:image/"):
+        current_a = str(
+            st.session_state.get("aerial_sketch_data_url") or st.session_state.get("aerial_data_url") or ""
+        )
+        if (not current_a.startswith("data:image/")) or (merge and len(aerial) > len(current_a)):
+            sat = data.get("saved_satellite_state") or data.get("_saved_satellite_state") or {}
+            try:
+                _remember_aerial_data_url(aerial, sat if isinstance(sat, dict) else {})
+            except Exception:
+                st.session_state["aerial_sketch_data_url"] = aerial
+                st.session_state["aerial_data_url"] = aerial
+    for asphalt_key in ("_saved_asphalt_state", "saved_asphalt_state"):
+        asphalt = data.get(asphalt_key)
+        if isinstance(asphalt, dict) and asphalt:
+            current_asphalt = st.session_state.get("_saved_asphalt_state") or {}
+            if not current_asphalt:
+                st.session_state["_saved_asphalt_state"] = dict(asphalt)
+                st.session_state["saved_asphalt_state"] = dict(asphalt)
+
+
+def snapshot_media_for_draft() -> dict:
+    """لقطة وسائط جاهزة لـ JSON: صور Base64 + تعليقات + كروكي/جوي مضغوطين."""
+    photos = sync_gallery_captions_from_widgets(
+        list(st.session_state.get("gallery_photos") or st.session_state.get("accident_photos_data") or [])
+    )
+    photos = merge_gallery_photo_lists(photos)
+    # ضغط خفيف إضافي للمرفوعات الكبيرة فقط
+    compact_photos = []
+    for entry in photos:
+        item = dict(entry)
+        b64 = str(item.get("b64") or "")
+        if b64.startswith("data:image/") and len(b64) > 400_000:
+            item["b64"] = compress_data_uri_image(b64, max_edge=1400, quality=78, prefer_jpeg=True)
+        compact_photos.append(item)
+    sketch = str(st.session_state.get("sketch_data_url") or "").strip()
+    if sketch.startswith("data:image/") and len(sketch) > 500_000:
+        sketch = compress_data_uri_image(sketch, max_edge=1600, quality=85, prefer_jpeg=False)
+    aerial = str(
+        st.session_state.get("aerial_sketch_data_url") or st.session_state.get("aerial_data_url") or ""
+    ).strip()
+    if aerial.startswith("data:image/") and len(aerial) > 500_000:
+        aerial = compress_data_uri_image(aerial, max_edge=1600, quality=82, prefer_jpeg=True)
+    deleted = list(st.session_state.get("deleted_photo_ids") or st.session_state.get("deleted_photo_fingerprints") or [])
+    return {
+        "gallery_photos": compact_photos,
+        "accident_photos_data": list(compact_photos),
+        "deleted_photo_ids": deleted,
+        "deleted_photo_fingerprints": deleted,
+        "sketch_data_url": sketch if sketch.startswith("data:image/") else "",
+        "aerial_sketch_data_url": aerial if aerial.startswith("data:image/") else "",
+        "aerial_data_url": aerial if aerial.startswith("data:image/") else "",
+        "has_sketch_image": bool(sketch.startswith("data:image/")),
+        "has_aerial_image": bool(aerial.startswith("data:image/")),
+    }
+
+
+def _payload_matches_accident_number(data: dict, target: str) -> bool:
+    if not isinstance(data, dict) or not target:
+        return False
+    hay = " ".join(
+        str(data.get(k) or "")
+        for k in (
+            "saved_acc_number",
+            "p1_acc_number",
+            "accident_number",
+            "acc_number",
+        )
+    )
+    page1 = data.get("page1_data") if isinstance(data.get("page1_data"), dict) else {}
+    hay += " " + str(page1.get("p1_acc_number") or "")
+    vault = data.get("_p1_vault") if isinstance(data.get("_p1_vault"), dict) else {}
+    hay += " " + str(vault.get("p1_acc_number") or "")
+    return target in hay
+
+
+def _load_pickle_workspace_payload(path: Path) -> dict | None:
+    try:
+        import pickle
+        with open(path, "rb") as fh:
+            payload = pickle.load(fh)
+    except Exception:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    session = payload.get("session") if isinstance(payload.get("session"), dict) else {}
+    media = payload.get("media") if isinstance(payload.get("media"), dict) else {}
+    merged = dict(session)
+    merged.update(media)
+    # فك تغليف pickle البسيط للوسائط النصية/القوائم
+    try:
+        import bayyinah_persistence as _bp
+        unpacked = {}
+        for key, value in merged.items():
+            try:
+                unpacked[key] = _bp._unpack_obj(value)
+            except Exception:
+                unpacked[key] = value
+        return unpacked
+    except Exception:
+        return merged
+
+
 def find_saved_accident_records(accident_no: str) -> dict | None:
     """ابحث عن رقم الحادث في المسودات/الخزن المحلية المتاحة."""
     target = str(accident_no or "").strip()
@@ -3596,11 +4006,20 @@ def find_saved_accident_records(accident_no: str) -> dict | None:
     except Exception:
         pass
     try:
+        candidates.append(_APP_DIR / "bayyinah_saved_state.json")
+        candidates.append(_APP_DIR / ".bayyinah_saved_state.json")
+        candidates.append(_tenant_root("ardah") / "bayyinah_saved_state.json")
+    except Exception:
+        pass
+    try:
         candidates.extend(sorted(_APP_DIR.glob("draft_*.json")))
         candidates.extend(sorted(_APP_DIR.glob(".p1_autosave_draft*.json")))
         candidates.extend(sorted(_APP_DIR.glob("*autosave*draft*.json")))
+        candidates.extend(sorted(_APP_DIR.glob("bayyinah_saved_state*.json")))
     except Exception:
         pass
+    best = None
+    best_score = -1
     seen = set()
     for path in candidates:
         try:
@@ -3618,22 +4037,37 @@ def find_saved_accident_records(accident_no: str) -> dict | None:
             data = json.loads(p.read_text(encoding="utf-8"))
         except Exception:
             continue
-        if not isinstance(data, dict):
+        if not isinstance(data, dict) or not _payload_matches_accident_number(data, target):
             continue
-        hay = " ".join(
-            str(data.get(k) or "")
-            for k in (
-                "saved_acc_number",
-                "p1_acc_number",
-                "accident_number",
-                "acc_number",
-            )
-        )
-        page1 = data.get("page1_data") if isinstance(data.get("page1_data"), dict) else {}
-        hay += " " + str(page1.get("p1_acc_number") or "")
-        if target in hay:
-            return data
-    return None
+        photos = collect_gallery_photos_from_mapping(data)
+        sketch = extract_sketch_data_uri(data)
+        score = len(photos) * 10 + (5 if sketch.startswith("data:image/") else 0) + 1
+        if score > best_score:
+            best = data
+            best_score = score
+    # خزنة pickle المحلية (.bayyinah_persistence) — قد تحتوي Base64/بايتات
+    pickle_candidates = []
+    try:
+        import bayyinah_persistence as _bp
+        pickle_candidates.append(_bp.persistence_dir("ardah") / "active_workspace.pkl")
+        pickle_candidates.append(_APP_DIR / ".bayyinah_persistence" / "active_workspace.pkl")
+        for workspace in _APP_DIR.glob("workspace_*/.bayyinah_persistence/active_workspace.pkl"):
+            pickle_candidates.append(workspace)
+    except Exception:
+        pickle_candidates.append(_APP_DIR / ".bayyinah_persistence" / "active_workspace.pkl")
+    for pkl_path in pickle_candidates:
+        if not pkl_path.is_file():
+            continue
+        data = _load_pickle_workspace_payload(pkl_path)
+        if not data or not _payload_matches_accident_number(data, target):
+            continue
+        photos = collect_gallery_photos_from_mapping(data)
+        sketch = extract_sketch_data_uri(data)
+        score = len(photos) * 10 + (5 if sketch.startswith("data:image/") else 0) + 2
+        if score > best_score:
+            best = data
+            best_score = score
+    return best
 
 
 def apply_accident_payload_to_session(data: dict, *, mark_source: str = "restore") -> bool:
@@ -3716,6 +4150,11 @@ def apply_accident_payload_to_session(data: dict, *, mark_source: str = "restore
     st.session_state["last_saved_time"] = data.get("last_saved_time") or "تم الاستعادة"
     st.session_state["last_saved_at"] = st.session_state["last_saved_time"]
     st.session_state["_active_draft_restored_from"] = mark_source
+    # وسائط: صور + تعليقات + كروكي/جوي مع تطبيع المفاتيح القديمة ودمج بلا مسح
+    try:
+        apply_media_payload_to_session(data, merge=True)
+    except Exception:
+        pass
     st.session_state.pop("state_initialized", None)
     for key in list(st.session_state.keys()):
         ks = str(key)
@@ -3730,13 +4169,31 @@ def apply_accident_payload_to_session(data: dict, *, mark_source: str = "restore
 
 
 def restore_urq_accident_6003519812(*, force_seed: bool = False) -> bool:
-    """ابحث عن الحادث أو احقن البذرة الافتراضية."""
+    """ابحث عن الحادث أو احقن البذرة الافتراضية مع دمج أي وسائط محفوظة."""
     found = None if force_seed else find_saved_accident_records(URQ_ACCIDENT_NUMBER)
-    data = found if isinstance(found, dict) else _urq_seed_payload()
-    ok = apply_accident_payload_to_session(
-        data,
-        mark_source="urq_restore_btn" if force_seed or not found else "urq_found",
-    )
+    seed = _urq_seed_payload()
+    if isinstance(found, dict):
+        data = dict(seed)
+        data.update({k: v for k, v in found.items() if v not in (None, "", [], {})})
+        # ادمج الوسائط صراحة دون فقدان صور البذرة/الموجودة
+        data["gallery_photos"] = merge_gallery_photo_lists(
+            collect_gallery_photos_from_mapping(seed),
+            collect_gallery_photos_from_mapping(found),
+            collect_gallery_photos_from_mapping(data),
+        )
+        data["accident_photos_data"] = list(data["gallery_photos"])
+        sketch = extract_sketch_data_uri(found) or extract_sketch_data_uri(data)
+        if sketch:
+            data["sketch_data_url"] = sketch
+        aerial = extract_aerial_data_uri(found) or extract_aerial_data_uri(data)
+        if aerial:
+            data["aerial_sketch_data_url"] = aerial
+            data["aerial_data_url"] = aerial
+        mark = "urq_found"
+    else:
+        data = seed
+        mark = "urq_restore_btn" if force_seed else "urq_seed"
+    ok = apply_accident_payload_to_session(data, mark_source=mark)
     if ok:
         try:
             persist_active_draft_aridah(reason="urq_restore")
@@ -3751,7 +4208,7 @@ def restore_urq_accident_6003519812(*, force_seed: bool = False) -> bool:
 
 
 def persist_active_draft_aridah(reason: str = "autosave") -> bool:
-    """احفظ المسودة النشطة JSON للعارضة تلقائياً."""
+    """احفظ المسودة النشطة JSON للعارضة تلقائياً (نصوص + صور Base64 + كروكي)."""
     dept = str(st.session_state.get("active_dept_id") or "ardah").strip() or "ardah"
     if dept != "ardah":
         return False
@@ -3794,6 +4251,22 @@ def persist_active_draft_aridah(reason: str = "autosave") -> bool:
         data["page1_data"] = export_page1_payload()
     except Exception:
         data["page1_data"] = dict(st.session_state.get("_p1_vault") or {})
+    # وسائط Base64 مضغوطة داخل المسودة النشطة — تبقى بعد F5/بين الأجهزة عبر الملف
+    try:
+        data.update(snapshot_media_for_draft())
+    except Exception:
+        pass
+    # مرآة على القرص أيضاً إن توفرت دوال التذكّر
+    try:
+        sketch = str(data.get("sketch_data_url") or "")
+        if sketch.startswith("data:image/"):
+            _remember_sketch_data_url(sketch, "sketch_data_url")
+        aerial = str(data.get("aerial_sketch_data_url") or "")
+        if aerial.startswith("data:image/"):
+            sat = st.session_state.get("saved_satellite_state") or st.session_state.get("_saved_satellite_state") or {}
+            _remember_aerial_data_url(aerial, sat if isinstance(sat, dict) else {})
+    except Exception:
+        pass
     data["active_draft_kind"] = "aridah"
     data["active_draft_reason"] = reason
     data["last_saved_time"] = st.session_state.get("last_saved_time") or datetime.now(
@@ -3804,10 +4277,34 @@ def persist_active_draft_aridah(reason: str = "autosave") -> bool:
         "api_key_input", "api_key_widget", "analysis_api_key",
     ):
         data.pop(secret_key_name, None)
-    data.pop("aerial_sketch_data_url", None)
-    data.pop("sketch_data_url", None)
     try:
         path = get_active_draft_aridah_path()
+        # دمج وسائط الملف السابق لنفس رقم الحادث حتى لا تُمسح صورة عابرة أثناء autosave مبكر
+        try:
+            if path.is_file():
+                prev = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(prev, dict):
+                    same_acc = str(prev.get("saved_acc_number") or prev.get("p1_acc_number") or "") == str(
+                        data.get("saved_acc_number") or data.get("p1_acc_number") or ""
+                    )
+                    if same_acc:
+                        data["gallery_photos"] = merge_gallery_photo_lists(
+                            collect_gallery_photos_from_mapping(prev),
+                            collect_gallery_photos_from_mapping(data),
+                            deleted_ids=data.get("deleted_photo_ids") or [],
+                        )
+                        data["accident_photos_data"] = list(data["gallery_photos"])
+                        if not str(data.get("sketch_data_url") or "").startswith("data:image/"):
+                            prev_sketch = extract_sketch_data_uri(prev)
+                            if prev_sketch:
+                                data["sketch_data_url"] = prev_sketch
+                        if not str(data.get("aerial_sketch_data_url") or "").startswith("data:image/"):
+                            prev_aerial = extract_aerial_data_uri(prev)
+                            if prev_aerial:
+                                data["aerial_sketch_data_url"] = prev_aerial
+                                data["aerial_data_url"] = prev_aerial
+        except Exception:
+            pass
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
         return True
     except OSError:
@@ -4813,6 +5310,10 @@ def init_and_load_state():
             if saved_data.get("last_saved_time"):
                 st.session_state["last_saved_time"] = saved_data.get("last_saved_time")
                 st.session_state["last_saved_at"] = saved_data.get("last_saved_time")
+            try:
+                apply_media_payload_to_session(saved_data, merge=True)
+            except Exception:
+                pass
             st.session_state["_active_draft_loaded_ok"] = True
         except Exception:
             for key, default_val in DEFAULT_REPORT_STATE.items():
@@ -5105,9 +5606,6 @@ def save_current_work():
         "analysis_api_key",
     ):
         data_to_save.pop(secret_key_name, None)
-    # DataURL الضخم خارج JSON؛ الملفات الدائمة + الخزنة الكاملة تحتفظ به دون مسحه من الجلسة
-    data_to_save.pop("aerial_sketch_data_url", None)
-    data_to_save.pop("sketch_data_url", None)
     ensure_core_accident_fields_from_vault()
     page1_payload = export_page1_payload()
     data_to_save["page1_data"] = page1_payload
@@ -5125,7 +5623,13 @@ def save_current_work():
             val = page1_payload.get(key)
         if not _is_blank_p1_value(val):
             data_to_save[key] = val
-    aerial_img = str(st.session_state.get("aerial_sketch_data_url") or st.session_state.get("aerial_data_url") or "")
+    # صور + كروكي/جوي Base64 داخل المسودة (مع مرآة قرصية)
+    try:
+        media_snap = snapshot_media_for_draft()
+        data_to_save.update(media_snap)
+    except Exception:
+        media_snap = {}
+    aerial_img = str(media_snap.get("aerial_sketch_data_url") or st.session_state.get("aerial_sketch_data_url") or st.session_state.get("aerial_data_url") or "")
     sat_state = st.session_state.get("saved_satellite_state") or st.session_state.get("_saved_satellite_state") or {}
     if aerial_img.startswith("data:image/"):
         _remember_aerial_data_url(aerial_img, sat_state if isinstance(sat_state, dict) else {})
@@ -5134,7 +5638,7 @@ def save_current_work():
     else:
         data_to_save["has_aerial_image"] = False
         data_to_save["satellite_img_b64"] = False
-    sketch_img = str(st.session_state.get("sketch_data_url") or "")
+    sketch_img = str(media_snap.get("sketch_data_url") or st.session_state.get("sketch_data_url") or "")
     if sketch_img.startswith("data:image/"):
         _remember_sketch_data_url(sketch_img, "sketch_data_url")
         data_to_save["has_sketch_image"] = True
@@ -5144,9 +5648,13 @@ def save_current_work():
     if isinstance(asphalt_state, dict) and asphalt_state:
         st.session_state["_saved_asphalt_state"] = dict(asphalt_state)
         st.session_state["saved_asphalt_state"] = dict(asphalt_state)
-        data_to_save["saved_asphalt_state"] = {
-            k: v for k, v in asphalt_state.items() if k != "image"
-        }
+        # احتفظ بـ image داخل JSON إن وُجدت كـ Base64 مضغوط للمسودة
+        asphalt_dump = dict(asphalt_state)
+        img = asphalt_dump.get("image")
+        if isinstance(img, str) and img.startswith("data:image/") and len(img) > 500_000:
+            asphalt_dump["image"] = compress_data_uri_image(img, max_edge=1600, quality=85, prefer_jpeg=False)
+        data_to_save["saved_asphalt_state"] = asphalt_dump
+        data_to_save["_saved_asphalt_state"] = asphalt_dump
     data_to_save["report_media_mode"] = st.session_state.get("report_media_mode", "كلاهما")
     data_to_save["include_aerial"] = bool(st.session_state.get("include_aerial", True))
     data_to_save["include_sketch"] = bool(st.session_state.get("include_sketch", True))
@@ -8467,7 +8975,11 @@ _BAYYINAH_JSON_DATA_WHITELIST = frozenset({
     "selected_articles", "accident_results", "technical_description",
     "legal_opinion", "p1_reasons", "p2_reasons", "liability_html",
     SAVED_OPINION_TEXT,
-    "accident_nature", "rights_status", "gallery_photos", "accident_photos_data",
+    "accident_nature", "rights_status",
+    "gallery_photos", "accident_photos_data", "photos", "images", "uploaded_photos",
+    "deleted_photo_ids", "deleted_photo_fingerprints", "uploaded_ids", "processed_file_keys",
+    "sketch_data_url", "aerial_sketch_data_url", "aerial_data_url",
+    "kroky_image", "has_sketch_image", "has_aerial_image",
     "active_tab", "last_saved_time", "acc_loc_value",
     *TAB3_LOCKED_SAVED_KEYS,
     *TAB3_LOCKED_MANUAL_KEYS,
@@ -12006,15 +12518,29 @@ def generate_clean_print_html(how_text, results_text, show_numbers=False):
 if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
     st.subheader("📸 إرفاق صور موقع الحادث والمركبات للتقرير الرسمي")
     _max_accident_photos = MAX_ACCIDENT_PHOTOS
-    if "gallery_photos" not in st.session_state:
-        st.session_state.gallery_photos = list(st.session_state.get("accident_photos_data") or [])
-    # قصّ القائمة عند الاسترجاع إن تجاوزت الحد الجديد
-    if isinstance(st.session_state.gallery_photos, list) and len(st.session_state.gallery_photos) > _max_accident_photos:
-        st.session_state.gallery_photos = st.session_state.gallery_photos[:_max_accident_photos]
+    # تطبيع كل المفاتيح القديمة/الجديدة → gallery_photos الموحّدة (id/b64/caption)
+    try:
+        _normalized_gallery = merge_gallery_photo_lists(
+            st.session_state.get("gallery_photos"),
+            st.session_state.get("accident_photos_data"),
+            st.session_state.get("photos"),
+            st.session_state.get("images"),
+            st.session_state.get("uploaded_photos"),
+            deleted_ids=st.session_state.get("deleted_photo_ids")
+            or st.session_state.get("deleted_photo_fingerprints")
+            or set(),
+        )
+        st.session_state.gallery_photos = _normalized_gallery[:_max_accident_photos]
+        st.session_state["accident_photos_data"] = list(st.session_state.gallery_photos)
+    except Exception:
+        if "gallery_photos" not in st.session_state:
+            st.session_state.gallery_photos = list(st.session_state.get("accident_photos_data") or [])
+        if isinstance(st.session_state.gallery_photos, list) and len(st.session_state.gallery_photos) > _max_accident_photos:
+            st.session_state.gallery_photos = st.session_state.gallery_photos[:_max_accident_photos]
     if "uploaded_ids" not in st.session_state:
         st.session_state.uploaded_ids = set(st.session_state.get("processed_file_keys") or set())
         for entry in st.session_state.gallery_photos:
-            if entry.get("id"):
+            if isinstance(entry, dict) and entry.get("id"):
                 st.session_state.uploaded_ids.add(entry["id"])
     if "deleted_photo_ids" not in st.session_state:
         st.session_state.deleted_photo_ids = set(st.session_state.get("deleted_photo_fingerprints") or set())
@@ -12114,11 +12640,14 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
         """,
         height=0,
     )
-    gallery_photos = list(st.session_state.gallery_photos or [])
+    gallery_photos = merge_gallery_photo_lists(st.session_state.gallery_photos or [])
     uploaded_ids = set(st.session_state.uploaded_ids or set())
     deleted_ids = set(st.session_state.deleted_photo_ids or set())
-    # أزل فوراً أي صورة محذوفة أعادها الـ file_uploader أو الاسترجاع
-    gallery_photos = [e for e in gallery_photos if isinstance(e, dict) and e.get("id") not in deleted_ids]
+    # أزل فوراً أي صورة حُذفت صراحة فقط (لا تفلتر بسبب مفاتيح قديمة متباينة)
+    gallery_photos = [
+        e for e in gallery_photos
+        if isinstance(e, dict) and e.get("id") and e.get("id") not in deleted_ids and str(e.get("b64") or "").startswith("data:image/")
+    ]
     photo_limit_hit = False
     absorbed_uploads = False
     if gallery_uploads:
@@ -12151,9 +12680,15 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
     st.session_state["deleted_photo_fingerprints"] = set(deleted_ids)
     if photo_limit_hit:
         st.warning("تم الوصول للحد الأقصى (50 صورة).")
-    # مزامنة قائمة الحفظ/الاسترجاع بنفس الحد
+    # مزامنة قائمة الحفظ/الاسترجاع بنفس الحد + المفاتيح القديمة للتوافق
     st.session_state["accident_photos_data"] = list(gallery_photos[:_max_accident_photos])
+    st.session_state["photos"] = list(st.session_state["accident_photos_data"])
+    st.session_state["images"] = list(st.session_state["accident_photos_data"])
     if absorbed_uploads:
+        try:
+            persist_active_draft_aridah(reason="photos_upload")
+        except Exception:
+            pass
         st.session_state.uploader_reset_id = int(st.session_state.get("uploader_reset_id") or 0) + 1
         st.rerun()
     pending_remove = None
@@ -12165,11 +12700,17 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
             if cap_key not in st.session_state:
                 st.session_state[cap_key] = entry.get("caption") or ""
             with cols[offset]:
-                preview_b64 = entry["b64"].split(",", 1)[-1]
-                st.image(base64.b64decode(preview_b64), width=320)
+                preview_b64 = str(entry.get("b64") or "").split(",", 1)[-1]
+                try:
+                    st.image(base64.b64decode(preview_b64), width=320)
+                except Exception:
+                    st.warning(f"تعذر عرض الصورة {number}")
                 if st.button("🗑️ حذف هذه الصورة", key=f"del_photo_{entry['id']}"):
                     pending_remove = entry["id"]
                 entry["caption"] = st.text_input("تعليق الصورة", key=cap_key)
+    # احفظ التعليقات في عناصر المعرض باستمرار
+    st.session_state.gallery_photos = sync_gallery_captions_from_widgets(gallery_photos)
+    st.session_state["accident_photos_data"] = list(st.session_state.gallery_photos[:_max_accident_photos])
     if pending_remove:
         deleted_ids = set(st.session_state.get("deleted_photo_ids") or set())
         deleted_ids.add(pending_remove)
@@ -12183,6 +12724,12 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
             entry for entry in gallery_photos if entry.get("id") != pending_remove
         ]
         st.session_state["accident_photos_data"] = list(st.session_state.gallery_photos[:_max_accident_photos])
+        st.session_state["photos"] = list(st.session_state["accident_photos_data"])
+        st.session_state["images"] = list(st.session_state["accident_photos_data"])
+        try:
+            persist_active_draft_aridah(reason="photo_delete")
+        except Exception:
+            pass
         # حدّث عداد مفتاح الرفع لإفراغ ودجت file_uploader فوراً
         st.session_state.uploader_reset_id = int(st.session_state.get("uploader_reset_id") or 0) + 1
         st.rerun()
@@ -12458,7 +13005,17 @@ def build_full_a4_report_html():
         st.session_state.get("p1_dept_branch", dept_branch),
     )
     # صفحات ديناميكية بالكامل: 6 صور/صفحة حتى MAX_ACCIDENT_PHOTOS مع ترقيم متسلسل 1…N
-    photos_list = list(st.session_state.get("gallery_photos") or [])[:MAX_ACCIDENT_PHOTOS]
+    # تطبيع المفاتيح القديمة حتى لا تُفلتر الصور خطأً من A4
+    photos_list = merge_gallery_photo_lists(
+        st.session_state.get("gallery_photos"),
+        st.session_state.get("accident_photos_data"),
+        st.session_state.get("photos"),
+        st.session_state.get("images"),
+        st.session_state.get("uploaded_photos"),
+        deleted_ids=st.session_state.get("deleted_photo_ids")
+        or st.session_state.get("deleted_photo_fingerprints")
+        or set(),
+    )[:MAX_ACCIDENT_PHOTOS]
     # إذا اختار المستخدم حذف صفحة الكروكي (حادث قديم) تخطَّ الصفحة نهائياً حتى مع وجود كروكي/جوي
     _omit_sketch_page = st.session_state.get("include_sketch", True) is not True
     include_sketch = (not _omit_sketch_page) and bool(safe_sketch_src or safe_aerial_src)
@@ -12473,9 +13030,12 @@ def build_full_a4_report_html():
         for offset, entry in enumerate(page_photos):
             number = page_idx + offset + 1
             safe_caption = html.escape(entry.get("caption") or "")
+            img_src = str(entry.get("b64") or "")
+            if not img_src.startswith("data:image/"):
+                continue
             photo_cards += f"""
         <div class="photo-card">
-            <img src="{entry['b64']}" alt="صورة {number}">
+            <img src="{img_src}" alt="صورة {number}">
             <div class="photo-meta">{number}<br>{safe_caption}</div>
         </div>
         """

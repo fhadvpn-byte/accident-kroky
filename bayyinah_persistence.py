@@ -60,12 +60,23 @@ MEDIA_KEYS = (
     "aerial_sketch_data_url",
     "aerial_data_url",
     "satellite_img_b64",
+    "kroky_image",
+    "kroky",
+    "sketch_image",
+    "sketch_b64",
     "_saved_asphalt_state",
     "saved_asphalt_state",
     "_saved_satellite_state",
     "saved_satellite_state",
     "gallery_photos",
     "accident_photos_data",
+    "photos",
+    "images",
+    "uploaded_photos",
+    "deleted_photo_ids",
+    "deleted_photo_fingerprints",
+    "uploaded_ids",
+    "processed_file_keys",
     "include_sketch",
     "include_aerial",
     "aerial_place",
@@ -383,6 +394,8 @@ def _pack_obj(obj: Any, depth: int = 0) -> Any:
         return out
     if isinstance(obj, (list, tuple)):
         return [_pack_obj(x, depth + 1) for x in obj]
+    if isinstance(obj, set):
+        return [_pack_obj(x, depth + 1) for x in sorted((str(i) for i in obj), key=str)]
     if isinstance(obj, str) and obj.startswith("data:"):
         return obj
     try:
@@ -656,9 +669,102 @@ def _force_restore_keys(session: dict, extra: dict | None, keys) -> int:
     return restored
 
 
+def _normalize_gallery_entry_local(entry: Any, index: int = 0) -> dict | None:
+    """تطبيع عنصر صورة داخل الخزنة إلى {id,b64,caption}."""
+    if isinstance(entry, dict):
+        b64 = ""
+        for key in ("b64", "base64", "image", "data", "src", "data_url", "url", "photo", "img"):
+            val = entry.get(key)
+            if isinstance(val, str) and val.startswith("data:image/"):
+                b64 = val
+                break
+            if isinstance(val, (bytes, bytearray)) and val:
+                try:
+                    b64 = "data:image/jpeg;base64," + __import__("base64").b64encode(bytes(val)).decode("ascii")
+                    break
+                except Exception:
+                    continue
+        if not b64:
+            return None
+        eid = str(entry.get("id") or entry.get("uid") or entry.get("key") or f"restored_{index}").strip()
+        caption = str(entry.get("caption") or entry.get("comment") or entry.get("note") or "").strip()
+        return {"id": eid or f"restored_{index}", "b64": b64, "caption": caption}
+    if isinstance(entry, str) and entry.startswith("data:image/"):
+        return {"id": f"restored_{index}", "b64": entry, "caption": ""}
+    if isinstance(entry, (bytes, bytearray)) and entry:
+        try:
+            b64 = "data:image/jpeg;base64," + __import__("base64").b64encode(bytes(entry)).decode("ascii")
+            return {"id": f"restored_{index}", "b64": b64, "caption": ""}
+        except Exception:
+            return None
+    return None
+
+
+def _merge_gallery_from_sources(*sources) -> list:
+    merged = []
+    by_id = {}
+    for source in sources:
+        if not isinstance(source, list):
+            continue
+        for idx, item in enumerate(source):
+            norm = _normalize_gallery_entry_local(item, idx)
+            if not norm:
+                continue
+            prev = by_id.get(norm["id"])
+            if prev is None:
+                by_id[norm["id"]] = norm
+                merged.append(norm)
+                continue
+            if len(norm.get("b64") or "") > len(prev.get("b64") or ""):
+                prev["b64"] = norm["b64"]
+            if norm.get("caption") and not prev.get("caption"):
+                prev["caption"] = norm["caption"]
+    return merged
+
+
 def _force_restore_media(session: dict, media: dict | None = None) -> int:
     """استرجاع قسري لمفاتيح الوسائط حتى لو وُجدت قيم فارغة في الجلسة."""
     restored = _force_restore_keys(session, media, MEDIA_KEYS)
+    # دمج قوائم الصور من المفاتيح القديمة/الجديدة بدل استبدال خاطئ
+    merged_sources = []
+    for bag in (media, session):
+        if not isinstance(bag, dict):
+            continue
+        for key in ("gallery_photos", "accident_photos_data", "photos", "images", "uploaded_photos"):
+            raw = bag.get(key)
+            try:
+                unpacked = _unpack_obj(raw) if raw is not None else None
+            except Exception:
+                unpacked = raw
+            if isinstance(unpacked, list):
+                merged_sources.append(unpacked)
+    current = st.session_state.get("gallery_photos")
+    if isinstance(current, list):
+        merged_sources.append(current)
+    gallery = _merge_gallery_from_sources(*merged_sources)
+    if gallery:
+        st.session_state["gallery_photos"] = gallery
+        st.session_state["accident_photos_data"] = list(gallery)
+        st.session_state["photos"] = list(gallery)
+        st.session_state["images"] = list(gallery)
+        restored += 1
+    # ترحيل مفاتيح الكروكي القديمة
+    for legacy_key in ("kroky_image", "kroky", "sketch_image", "sketch_b64"):
+        val = None
+        if isinstance(media, dict) and legacy_key in media:
+            val = media.get(legacy_key)
+        elif isinstance(session, dict) and legacy_key in session:
+            val = session.get(legacy_key)
+        try:
+            val = _unpack_obj(val) if val is not None else None
+        except Exception:
+            pass
+        if isinstance(val, str) and val.startswith("data:image/"):
+            current_sketch = str(st.session_state.get("sketch_data_url") or "")
+            if (not current_sketch.startswith("data:image/")) or len(val) > len(current_sketch):
+                st.session_state["sketch_data_url"] = val
+                restored += 1
+            break
     if str(st.session_state.get("aerial_sketch_data_url") or "").startswith("data:"):
         st.session_state["aerial_data_url"] = st.session_state.get("aerial_sketch_data_url")
     asphalt = st.session_state.get("_saved_asphalt_state") or st.session_state.get("saved_asphalt_state")
@@ -821,6 +927,18 @@ def finalize_run() -> None:
     # مرآة JSON للمسودة النشطة (العارضة) بجانب خزنة pickle
     try:
         if get_active_dept_id() == "ardah":
+            # فضّل آلية persist_active_draft_aridah من وحدة التشغيل (تشمل Base64)
+            try:
+                import sys
+                _app_mod = sys.modules.get("__main__")
+                if _app_mod is None or not hasattr(_app_mod, "persist_active_draft_aridah"):
+                    _app_mod = sys.modules.get("app")
+                if _app_mod is not None and hasattr(_app_mod, "persist_active_draft_aridah"):
+                    _app_mod.persist_active_draft_aridah(reason="persistence_autosave")
+                    return
+            except Exception:
+                pass
+            gallery = st.session_state.get("gallery_photos") or st.session_state.get("accident_photos_data") or []
             mirror = {
                 "saved_acc_number": st.session_state.get("saved_acc_number") or st.session_state.get("p1_acc_number"),
                 "saved_acc_location": st.session_state.get("saved_acc_location") or st.session_state.get("p1_acc_location"),
@@ -834,10 +952,13 @@ def finalize_run() -> None:
                 "p1_reasons": st.session_state.get("p1_reasons"),
                 "p2_reasons": st.session_state.get("p2_reasons"),
                 "liability_ratio_select": st.session_state.get("liability_ratio_select"),
+                "gallery_photos": gallery,
+                "accident_photos_data": gallery,
+                "sketch_data_url": st.session_state.get("sketch_data_url") or "",
+                "aerial_sketch_data_url": st.session_state.get("aerial_sketch_data_url") or st.session_state.get("aerial_data_url") or "",
                 "active_draft_kind": "aridah",
                 "active_draft_reason": "persistence_autosave",
             }
-            # لا تستبدل ملف المسودة الكامل إن وُجدت آلية app.persist_active_draft_aridah
             active_path = _APP_ROOT / "active_draft_aridah.json"
             if not active_path.exists():
                 active_path.write_text(json.dumps(mirror, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
