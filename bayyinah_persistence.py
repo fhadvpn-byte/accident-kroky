@@ -286,7 +286,9 @@ def _is_ui_widget_key(key: str) -> bool:
     kl = key.lower()
     if "download" in kl or "form_submit" in kl:
         return True
-    if "_btn_" in kl or kl.endswith("_btn") or kl.startswith("btn_") or "button" in kl:
+    if "_btn" in kl or kl.endswith("_btn") or kl.startswith("btn_") or "btn" in kl or "button" in kl:
+        return True
+    if any(token in kl for token in ("uploader", "download", "formsubmitter", "camera", "data_editor")):
         return True
     if key.endswith("_editor") or "data_editor" in kl:
         return True

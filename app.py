@@ -2988,6 +2988,32 @@ def _records_from_dynamic_vehicles(vault):
             })
     return rows
 
+def _is_widget_control_key(key: str) -> bool:
+    """مفاتيح أزرار/رفع/جداول لا يجوز إسنادها في session_state."""
+    name = str(key or "")
+    if not name:
+        return False
+    low = name.lower()
+    if name.startswith("FormSubmitter"):
+        return True
+    if low.endswith("_editor") or "data_editor" in low:
+        return True
+    markers = ("_btn", "btn", "button", "uploader", "download", "formsubmitter", "camera", "data_editor")
+    return any(token in low for token in markers)
+
+
+def _assign_session_if_allowed(key: str, value) -> bool:
+    """إسناد محمي: يتجاهل مفاتيح الأدوات ويرفض أي خطأ دون إيقاف التطبيق."""
+    name = str(key or "")
+    if not name or _is_widget_control_key(name):
+        return False
+    try:
+        st.session_state[name] = value
+        return True
+    except Exception:
+        return False
+
+
 def init_and_restore_page1_state():
     if "_p1_vault" not in st.session_state:
         loaded_draft = {}
@@ -3006,29 +3032,32 @@ def init_and_restore_page1_state():
         if isinstance(pending, dict):
             st.session_state["_p1_loaded_keys"] = set(pending)
             for key, value in pending.items():
-                if key in SIDEBAR_SESSION_KEYS:
+                if key in SIDEBAR_SESSION_KEYS or _is_widget_control_key(key):
                     continue
-                cloned = _clone_page1_value(value)
+                try:
+                    cloned = _clone_page1_value(value)
+                except Exception:
+                    continue
                 if "_p1_vault" not in st.session_state:
                     st.session_state["_p1_vault"] = dict(ALL_PAGE1_DEFAULTS)
                 st.session_state["_p1_vault"][key] = cloned
                 # رقم/موقع/سبب → saved_acc_* فقط؛ لا تستبدل مفتاح ودجت موجود
                 if key in WIDGET_TO_SAVED_ACC:
-                    st.session_state[WIDGET_TO_SAVED_ACC[key]] = cloned
+                    _assign_session_if_allowed(WIDGET_TO_SAVED_ACC[key], cloned)
                     if key not in st.session_state:
-                        st.session_state[key] = _clone_page1_value(cloned)
+                        _assign_session_if_allowed(key, _clone_page1_value(cloned))
                     continue
                 if key not in st.session_state:
-                    st.session_state[key] = _clone_page1_value(cloned)
+                    _assign_session_if_allowed(key, _clone_page1_value(cloned))
     for key, default_val in ALL_PAGE1_DEFAULTS.items():
         if key in SIDEBAR_SESSION_KEYS and key in st.session_state:
             continue
-        if key not in st.session_state:
-            st.session_state[key] = _clone_page1_value(st.session_state["_p1_vault"].get(key, default_val))
+        if key not in st.session_state and not _is_widget_control_key(key):
+            _assign_session_if_allowed(key, _clone_page1_value(st.session_state["_p1_vault"].get(key, default_val)))
     vault = st.session_state["_p1_vault"]
     for key in PAGE1_EXTRA_SYNC_KEYS:
         if key not in st.session_state and key in vault and vault.get(key) not in ("", None):
-            st.session_state[key] = vault.get(key)
+            _assign_session_if_allowed(key, vault.get(key))
     for count_key in ("p1_acc_injuries", "p1_acc_deaths", "p1_parties_count"):
         try:
             st.session_state[count_key] = max(0, int(st.session_state.get(count_key) or 0))
@@ -4970,8 +4999,13 @@ def reinject_permanent_form_data() -> int:
                 continue
         current = st.session_state.get(key) if key in st.session_state else None
         if key not in st.session_state or _is_blank_form_value(current):
-            st.session_state[key] = _clone_form_value(stored)
-            injected += 1
+            if _is_widget_control_key(key):
+                continue
+            try:
+                if _assign_session_if_allowed(key, _clone_form_value(stored)):
+                    injected += 1
+            except Exception:
+                continue
     return injected
 
 
@@ -5129,7 +5163,12 @@ def _actions_text_is_locked() -> bool:
 
 
 def _should_pin_tab_key(key: str) -> bool:
+    """قائمة بيضاء لحقول الإدخال والظل فقط — بلا أزرار أو رفع أو جداول."""
     name = str(key)
+    if _is_widget_control_key(name):
+        return False
+    if name.startswith("_persisted_"):
+        return True
     if name.startswith("_") and name not in ("_studio_layout_mode",):
         return False
     for skip in _PIN_SKIP_PREFIXES:
@@ -5141,14 +5180,13 @@ def _should_pin_tab_key(key: str) -> bool:
 
 
 def _pin_tab_widget_keys() -> None:
-    """إعادة إسناد مفاتيح الحقول قبل رسم التبويب حتى لا يُسقطها Streamlit بعد مغادرة الصفحة."""
+    """ثبّت مفاتيح الظل وحقول الإدخال المسموحة فقط. لا تُعِد إسناد مفاتيح الأدوات."""
+    allowed = []
     for key in list(st.session_state.keys()):
-        if not _should_pin_tab_key(key):
-            continue
-        try:
-            st.session_state[key] = st.session_state[key]
-        except Exception:
-            continue
+        if _should_pin_tab_key(key):
+            allowed.append(key)
+    for key in allowed:
+        _assign_session_if_allowed(key, st.session_state.get(key))
 
 
 def _capture_persisted_tab_fields() -> None:
@@ -5324,31 +5362,43 @@ def init_and_load_state():
             with open(draft_path, "r", encoding="utf-8") as draft_file:
                 saved_data = json.load(draft_file)
             for key, default_val in DEFAULT_REPORT_STATE.items():
-                st.session_state[key] = saved_data.get(key, default_val)
+                if _is_widget_control_key(key):
+                    continue
+                _assign_session_if_allowed(key, saved_data.get(key, default_val))
             queue_load_page1_payload(saved_data)
             # استرجع الأطراف/المركبات المحفوظة يدوياً إن وُجدت
             if isinstance(saved_data.get("parties"), list):
-                st.session_state.parties = saved_data.get("parties") or _blank_parties()
+                _assign_session_if_allowed("parties", saved_data.get("parties") or _blank_parties())
             if isinstance(saved_data.get("vehicles"), list):
-                st.session_state.vehicles = saved_data.get("vehicles") or _blank_vehicles()
+                _assign_session_if_allowed("vehicles", saved_data.get("vehicles") or _blank_vehicles())
             # طبّق رقم/موقع/سبب على saved_acc_* فقط (لا تعيين قسري على ودجات text_input)
             for _widget_key, _saved_key in WIDGET_TO_SAVED_ACC.items():
                 _top = saved_data.get(_saved_key, saved_data.get(_widget_key))
                 if not _is_blank_p1_value(_top) and _is_blank_p1_value(st.session_state.get(_saved_key)):
-                    st.session_state[_saved_key] = _top
+                    _assign_session_if_allowed(_saved_key, _top)
             for _core_key in ("hijri_date", "p1_acc_date", "p1_acc_time"):
                 _top = saved_data.get(_core_key)
                 if not _is_blank_p1_value(_top) and _is_blank_p1_value(st.session_state.get(_core_key)):
-                    st.session_state[_core_key] = _top
+                    _assign_session_if_allowed(_core_key, _top)
             if saved_data.get("last_saved_time"):
-                st.session_state["last_saved_time"] = saved_data.get("last_saved_time")
-                st.session_state["last_saved_at"] = saved_data.get("last_saved_time")
-        except (OSError, json.JSONDecodeError, TypeError):
+                _assign_session_if_allowed("last_saved_time", saved_data.get("last_saved_time"))
+                _assign_session_if_allowed("last_saved_at", saved_data.get("last_saved_time"))
+        except Exception:
             for key, default_val in DEFAULT_REPORT_STATE.items():
-                st.session_state.setdefault(key, default_val)
+                if _is_widget_control_key(key):
+                    continue
+                try:
+                    st.session_state.setdefault(key, default_val)
+                except Exception:
+                    continue
     else:
         for key, default_val in DEFAULT_REPORT_STATE.items():
-            st.session_state.setdefault(key, default_val)
+            if _is_widget_control_key(key):
+                continue
+            try:
+                st.session_state.setdefault(key, default_val)
+            except Exception:
+                continue
     if not isinstance(st.session_state.get("selected_articles"), list):
         st.session_state.selected_articles = []
     if not isinstance(st.session_state.get("selected_actions_multi"), list):
@@ -5604,25 +5654,28 @@ def save_current_work():
     data_to_save = {}
     # مزامنة مفاتيح العرض/الجوي قبل الحفظ اليدوي فقط
     if st.session_state.get("_studio_layout_mode"):
-        st.session_state["studio_layout_mode"] = st.session_state.get("_studio_layout_mode")
+        _assign_session_if_allowed("studio_layout_mode", st.session_state.get("_studio_layout_mode"))
     if isinstance(st.session_state.get("_saved_satellite_state"), dict):
-        st.session_state["saved_satellite_state"] = dict(st.session_state.get("_saved_satellite_state") or {})
+        _assign_session_if_allowed("saved_satellite_state", dict(st.session_state.get("_saved_satellite_state") or {}))
     if st.session_state.get("aerial_place_choice"):
-        st.session_state["aerial_place"] = (
-            "beside" if str(st.session_state.get("aerial_place_choice")).startswith("بجانب") else "below"
+        _assign_session_if_allowed(
+            "aerial_place",
+            "beside" if str(st.session_state.get("aerial_place_choice")).startswith("بجانب") else "below",
         )
     media_mode = st.session_state.get("report_media_mode") or "كلاهما"
     if media_mode == "كروكي فقط":
-        st.session_state["include_sketch"] = True
-        st.session_state["include_aerial"] = False
+        _assign_session_if_allowed("include_sketch", True)
+        _assign_session_if_allowed("include_aerial", False)
     elif media_mode == "جوي فقط":
-        st.session_state["include_sketch"] = False
-        st.session_state["include_aerial"] = True
+        _assign_session_if_allowed("include_sketch", False)
+        _assign_session_if_allowed("include_aerial", True)
     else:
-        st.session_state["include_sketch"] = True
-        st.session_state["include_aerial"] = True
-        st.session_state["report_media_mode"] = "كلاهما"
+        _assign_session_if_allowed("include_sketch", True)
+        _assign_session_if_allowed("include_aerial", True)
+        _assign_session_if_allowed("report_media_mode", "كلاهما")
     for key in DEFAULT_REPORT_STATE:
+        if _is_widget_control_key(key):
+            continue
         if key in st.session_state and key != "confirm_clear":
             data_to_save[key] = st.session_state[key]
     for secret_key_name in (
@@ -5688,8 +5741,8 @@ def save_current_work():
     data_to_save[DELETED_VEHICLE_LABELS_KEY] = list(_get_deleted_vehicle_labels())
     now_str = datetime.now(ZoneInfo("Asia/Riyadh")).strftime("%Y-%m-%d | %I:%M:%S %p")
     data_to_save["last_saved_time"] = now_str
-    st.session_state["last_saved_time"] = now_str
-    st.session_state["last_saved_at"] = now_str
+    _assign_session_if_allowed("last_saved_time", now_str)
+    _assign_session_if_allowed("last_saved_at", now_str)
     try:
         draft_path = get_draft_file_path(for_write=True)
         Path(draft_path).parent.mkdir(parents=True, exist_ok=True)
@@ -9280,7 +9333,7 @@ _BAYYINAH_JSON_DATA_WHITELIST = frozenset({
 
 def _is_persist_ui_widget_key(key: str) -> bool:
     ks = str(key or "")
-    if _is_persist_file_camera_key(ks):
+    if _is_widget_control_key(ks) or _is_persist_file_camera_key(ks):
         return True
     if ks in WIDGET_TO_SAVED_ACC or ks in ("p1_acc_type_choice", "p1_acc_weather_choice"):
         return True
@@ -9366,11 +9419,11 @@ def _load_bayyinah_state_once():
                 continue
             if isinstance(v, dict) and "__df_records__" in v:
                 try:
-                    st.session_state[ks] = pd.DataFrame(v["__df_records__"])
+                    _assign_session_if_allowed(ks, pd.DataFrame(v["__df_records__"]))
                 except Exception:
-                    st.session_state[ks] = v["__df_records__"]
+                    _assign_session_if_allowed(ks, v["__df_records__"])
             else:
-                st.session_state[ks] = v
+                _assign_session_if_allowed(ks, v)
     except Exception:
         pass
 
