@@ -2443,6 +2443,11 @@ def _reason_line_is_expired_license(raw: str) -> bool:
         and re.search(r"\(\s*9\s*\)", text)
     )
 
+
+def _reason_line_is_speed_excess(raw: str) -> bool:
+    text = str(raw or "")
+    return "المادة (68)" in text and ("كلم/ساعة" in text or "8/1" in text or "8/2" in text)
+
 def _render_party_role_cards(rows):
     cards = []
     for item in rows or []:
@@ -3469,6 +3474,43 @@ SAVED_LIABILITY_RATIO_SELECT = "saved_liability_ratio_select"
 LIABILITY_RATIO_IS_MANUAL = "liability_ratio_is_manual"
 LIABILITY_RATIO_RESTORE_FLAG = "_restore_liability_ratio_auto"
 
+SPEED_SCOPE_NONE = "لا يوجد تجاوز سرعة مسجل"
+SPEED_SCOPE_P1 = "الطرف الأول"
+SPEED_SCOPE_P2 = "الطرف الثاني"
+SPEED_SCOPE_BOTH = "كلاهما"
+SPEED_SCOPE_OPTIONS = (SPEED_SCOPE_NONE, SPEED_SCOPE_P1, SPEED_SCOPE_P2, SPEED_SCOPE_BOTH)
+SPEED_PROOF_STATEMENT = "حسب إفادته وإقراره"
+SPEED_PROOF_INSPECTION = "حسب الرصد والمعاينة الفنية"
+SPEED_PROOF_OPTIONS = (SPEED_PROOF_STATEMENT, SPEED_PROOF_INSPECTION)
+TAADDI_ABSENT = "✅ انتفاء التعدي والتفريط (إثبات خلو القضية في خاتمة الرأي والمسؤولية)"
+TAADDI_ESTABLISHED = "⚠️ ثبوت حالة تعدٍّ أو تفريط بموجب المادة (62) واللائحة (62/1)"
+TAADDI_HIDDEN = "➖ عدم إظهار الخاتمة (للحوادث البسيطة العادية)"
+TAADDI_MODE_OPTIONS = (TAADDI_ABSENT, TAADDI_ESTABLISHED, TAADDI_HIDDEN)
+PERSISTED_SPEED_SCOPE = "_persisted_speed_party_scope"
+PERSISTED_SPEED_P1_LIMIT = "_persisted_speed_p1_limit"
+PERSISTED_SPEED_P1_ACTUAL = "_persisted_speed_p1_actual"
+PERSISTED_SPEED_P1_PROOF = "_persisted_speed_p1_proof"
+PERSISTED_SPEED_P2_LIMIT = "_persisted_speed_p2_limit"
+PERSISTED_SPEED_P2_ACTUAL = "_persisted_speed_p2_actual"
+PERSISTED_SPEED_P2_PROOF = "_persisted_speed_p2_proof"
+PERSISTED_TAADDI_MODE = "_persisted_taaddi_mode"
+PERSISTED_TAADDI_MODE_MANUAL = "_persisted_taaddi_mode_manual"
+PERSISTED_TAADDI_TEXT = "_persisted_taaddi_conclusion"
+PERSISTED_TAADDI_TEXT_MANUAL = "_persisted_taaddi_text_manual"
+_SPEED_BANDS_8_1 = (
+    (10, 20, 1, "تجاوز السرعة المحددة للطريق بأكثر من (10) كلم/ساعة إلى (20) كلم/ساعة"),
+    (20, 30, 2, "تجاوز السرعة المحددة للطريق بأكثر من (20) كلم/ساعة إلى (30) كلم/ساعة"),
+    (30, 40, 3, "تجاوز السرعة المحددة للطريق بأكثر من (30) كلم/ساعة إلى (40) كلم/ساعة"),
+    (40, 50, 4, "تجاوز السرعة المحددة للطريق بأكثر من (40) كلم/ساعة إلى (50) كلم/ساعة"),
+    (50, None, 5, "تجاوز السرعة المحددة للطريق بأكثر من (50) كلم/ساعة"),
+)
+_SPEED_BANDS_8_2 = (
+    (5, 10, 1, "تجاوز السرعة المحددة للطريق بأكثر من (5) كلم/ساعة إلى (10) كلم/ساعة"),
+    (10, 20, 2, "تجاوز السرعة المحددة للطريق بأكثر من (10) كلم/ساعة إلى (20) كلم/ساعة"),
+    (20, 30, 3, "تجاوز السرعة المحددة للطريق بأكثر من (20) كلم/ساعة إلى (30) كلم/ساعة"),
+    (30, None, 4, "تجاوز السرعة المحددة للطريق بأكثر من (30) كلم/ساعة"),
+)
+
 TAB3_PERMANENT_KEYS = (
     "selected_articles",
     "selected_article_parties",
@@ -3540,6 +3582,17 @@ TAB3_PERMANENT_KEYS = (
     "_persisted_selected_articles",
     "_persisted_p1_reasons",
     "_persisted_p2_reasons",
+    "_persisted_speed_party_scope",
+    "_persisted_speed_p1_limit",
+    "_persisted_speed_p1_actual",
+    "_persisted_speed_p1_proof",
+    "_persisted_speed_p2_limit",
+    "_persisted_speed_p2_actual",
+    "_persisted_speed_p2_proof",
+    "_persisted_taaddi_mode",
+    "_persisted_taaddi_mode_manual",
+    "_persisted_taaddi_conclusion",
+    "_persisted_taaddi_text_manual",
     "_persisted_video_doc",
     "_persisted_gallery_photos",
     "_persisted_sketch_state",
@@ -3908,6 +3961,458 @@ def _sync_expired_license_reasons(p1_ratio=None, p2_ratio=None) -> None:
         except Exception:
             pass
 
+
+
+def _speed_int(value) -> int:
+    try:
+        if value is None or value == "":
+            return 0
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _match_speed_band(limit, actual) -> dict | None:
+    """شريحة جدول (8/1) للطرق 120 فأقل، وجدول (8/2) لطريق 140. الفرق = الفعلية − النظامية."""
+    road = _speed_int(limit)
+    driven = _speed_int(actual)
+    if road <= 0 or driven <= 0:
+        return None
+    excess = driven - road
+    if excess <= 0:
+        return None
+    table = "8/2" if road >= 140 else "8/1"
+    bands = _SPEED_BANDS_8_2 if table == "8/2" else _SPEED_BANDS_8_1
+    ceiling = 30 if table == "8/2" else 50
+    found = None
+    for low, high, para, body in bands:
+        if excess > low and (high is None or excess <= high):
+            found = (para, body)
+            break
+    return {
+        "table": table,
+        "para": None if found is None else found[0],
+        "body": "" if found is None else found[1],
+        "excess": excess,
+        "limit": road,
+        "actual": driven,
+        "ceiling": ceiling,
+        "over_ceiling": bool(found and excess > ceiling),
+    }
+
+
+def _speed_scope_slots() -> list[int]:
+    scope = str(st.session_state.get(PERSISTED_SPEED_SCOPE) or SPEED_SCOPE_NONE)
+    slots = []
+    if scope in (SPEED_SCOPE_P1, SPEED_SCOPE_BOTH):
+        slots.append(1)
+    if scope in (SPEED_SCOPE_P2, SPEED_SCOPE_BOTH):
+        slots.append(2)
+    return slots
+
+
+def _speed_slot_values(idx: int) -> tuple[int, int, str]:
+    if int(idx) == 1:
+        limit = st.session_state.get(PERSISTED_SPEED_P1_LIMIT)
+        actual = st.session_state.get(PERSISTED_SPEED_P1_ACTUAL)
+        proof = st.session_state.get(PERSISTED_SPEED_P1_PROOF) or SPEED_PROOF_STATEMENT
+    else:
+        limit = st.session_state.get(PERSISTED_SPEED_P2_LIMIT)
+        actual = st.session_state.get(PERSISTED_SPEED_P2_ACTUAL)
+        proof = st.session_state.get(PERSISTED_SPEED_P2_PROOF) or SPEED_PROOF_STATEMENT
+    if proof not in SPEED_PROOF_OPTIONS:
+        proof = SPEED_PROOF_STATEMENT
+    return _speed_int(limit), _speed_int(actual), proof
+
+
+def _speed_proof_phrase(proof: str) -> str:
+    if proof == SPEED_PROOF_INSPECTION:
+        return "حسب الرصد والمعاينة الفنية"
+    return "حسب إفادته"
+
+
+def _speed_actor(idx: int) -> str:
+    return "قائد المركبة الأولى" if int(idx) == 1 else "قائد المركبة الثانية"
+
+
+def _speed_violation_line_for_slot(idx: int) -> str:
+    if int(idx) not in _speed_scope_slots():
+        return ""
+    limit, actual, proof = _speed_slot_values(idx)
+    band = _match_speed_band(limit, actual)
+    if not band or not band.get("para"):
+        return ""
+    return (
+        f"المادة (68) الفقرة (8) من نظام المرور والفقرة ({band['para']}) من جدول المخالفات رقم ({band['table']}) الملحق بالنظام، "
+        f"والتي تنص على: ( {band['body']} )؛ وذلك {_speed_proof_phrase(proof)} بقيادة مركبته بسرعة ({band['actual']}) كلم/ساعة "
+        f"على طريق محددة سرعته النظامية بـ ({band['limit']}) كلم/ساعة."
+    )
+
+
+def _speed_records() -> list[dict]:
+    rows = []
+    for idx in _speed_scope_slots():
+        limit, actual, proof = _speed_slot_values(idx)
+        band = _match_speed_band(limit, actual)
+        if not band:
+            continue
+        band = dict(band)
+        band["idx"] = idx
+        band["proof"] = proof
+        rows.append(band)
+    return rows
+
+
+def _taaddi_conduct_triggers() -> list[str]:
+    ids = {str(item) for item in (st.session_state.get("selected_articles") or [])}
+    labels = []
+    art_map = globals().get("TRAFFIC_LAW_BY_ID") or {}
+    if isinstance(art_map, dict):
+        for aid in ids:
+            art = art_map.get(aid)
+            if isinstance(art, dict):
+                labels.append(str(art.get("label") or ""))
+    blob = " ".join((
+        str(st.session_state.get("p1_acc_cause") or ""),
+        str(st.session_state.get(SAVED_ACC_CAUSE) or ""),
+        " ".join(labels),
+    ))
+    found = []
+    if "art_50_red_light" in ids or "ضوء أحمر" in blob or "إشارة حمراء" in blob:
+        found.append("تجاوز إشارة المرور الضوئية أثناء الضوء الأحمر")
+    if "art_53_wrong_way" in ids or "عكس السير" in blob or "الاتجاه المعاكس لحركة السير" in blob:
+        found.append("قيادة المركبة بالاتجاه المعاكس لحركة السير")
+    if "art_69_drifting" in ids or "تفحيط" in blob:
+        found.append("ممارسة التفحيط أو الاستعراض بالمركبة")
+    if any(token in blob for token in ("مسكر", "مخدر", "تحت تأثير")):
+        found.append("قيادة المركبة تحت تأثير مسكر أو مخدر")
+    return found
+
+
+def _accident_is_casualty() -> bool:
+    try:
+        deaths = int(st.session_state.get("p1_acc_deaths") or 0)
+    except (TypeError, ValueError):
+        deaths = 0
+    try:
+        injuries = int(st.session_state.get("p1_acc_injuries") or 0)
+    except (TypeError, ValueError):
+        injuries = 0
+    if deaths > 0 or injuries > 0:
+        return True
+    nature = str(
+        st.session_state.get(PERSISTED_ACCIDENT_CLASSIFICATION)
+        or st.session_state.get("accident_nature")
+        or st.session_state.get("acc_nature_sel")
+        or ""
+    )
+    return any(token in nature for token in ("وفاة", "إصاب", "دهس", "جسيم"))
+
+
+def _speed_over_ceiling() -> bool:
+    return any(bool(row.get("over_ceiling")) for row in _speed_records())
+
+
+def _suggest_taaddi_mode() -> str:
+    if _speed_over_ceiling() or _taaddi_conduct_triggers():
+        return TAADDI_ESTABLISHED
+    if _accident_is_casualty():
+        return TAADDI_ABSENT
+    return TAADDI_HIDDEN
+
+
+def _road_ceiling_phrase(table: str) -> tuple[str, int]:
+    if table == "8/2":
+        return "الطرق المحددة سرعتها بـ (140 كلم/ساعة)", 30
+    return "الطرق المحددة سرعتها بـ (120 كلم/ساعة فأقل)", 50
+
+
+def _build_taaddi_conclusion(mode: str | None = None) -> str:
+    mode = str(mode if mode is not None else st.session_state.get(PERSISTED_TAADDI_MODE) or "")
+    if mode == TAADDI_HIDDEN:
+        return ""
+    records = [row for row in _speed_records() if row.get("para")]
+    if mode == TAADDI_ESTABLISHED:
+        bits = []
+        for row in records:
+            if not row.get("over_ceiling"):
+                continue
+            road, ceiling = _road_ceiling_phrase(row["table"])
+            bits.append(
+                f"تجاوز السرعة من {_speed_actor(row['idx'])} بواقع ({row['excess']}) كلم/ساعة فوق سرعة الطريق المحددة بـ ({row['limit']}) كلم/ساعة، "
+                f"وهو ما زاد على ({ceiling}) كلم/ساعة في {road}"
+            )
+        bits.extend(_taaddi_conduct_triggers())
+        reason = "، و".join(bits) or "ثبوت إحدى حالات التعدي أو التفريط المنصوص عليها نظاماً"
+        return (
+            "التكييف النظامي للتعدي والتفريط (المادة 62): وبفحص وقائع الحادث استناداً إلى المادة (62) من نظام المرور والفقرة (62/1) من لائحته التنفيذية، "
+            f"تبيّن ثبوت حالة تعدٍّ أو تفريط موجبة للوصف الجنائي المشدد في هذه القضية؛ وذلك لـ{reason}."
+        )
+    under = [row for row in records if not row.get("over_ceiling")]
+    if under and len(under) == len(records):
+        clauses = []
+        for row in under:
+            road, ceiling = _road_ceiling_phrase(row["table"])
+            admitted = (
+                "الثابت بالرصد والمعاينة الفنية على"
+                if row.get("proof") == SPEED_PROOF_INSPECTION
+                else "المقرّ به من"
+            )
+            clauses.append(
+                f"مقدار تجاوز السرعة {admitted} {_speed_actor(row['idx'])} "
+                f"(بواقع {row['excess']} كلم/ساعة فوق سرعة الطريق المحددة بـ {row['limit']} كلم/ساعة) "
+                f"لم يتجاوز الحد النظامي الموجب للتعدي والتفريط في {road} وهو ما زاد على ({ceiling}) كلم/ساعة"
+            )
+        joined = "، و".join(clauses)
+        return (
+            "التكييف النظامي للتعدي والتفريط (المادة 62): وبفحص وقائع الحادث استناداً إلى المادة (62) من نظام المرور والفقرة (62/1) من لائحته التنفيذية، "
+            "تبيّن انتفاء حالات التعدي أو التفريط الموجبة للوصف الجنائي المشدد في هذه القضية؛ إذ إن "
+            f"{joined}، كما خلت الواقعة من سائر صور التعدي والتفريط المنصوص عليها نظاماً."
+        )
+    return (
+        "التكييف النظامي للتعدي والتفريط (المادة 62): وبفحص وقائع الحادث ومعاينته الفنية استناداً إلى المادة (62) من نظام المرور والفقرة (62/1) من لائحته التنفيذية، "
+        "تبيّن انتفاء حالات التعدي أو التفريط المنصوص عليها نظاماً في هذه القضية، وانحصار المسؤولية في نطاق الخطأ المروري وفق النسب الموضحة أعلاه."
+    )
+
+
+def _refresh_taaddi_autotext() -> None:
+    if st.session_state.get(PERSISTED_TAADDI_TEXT_MANUAL):
+        return
+    mode = str(st.session_state.get(PERSISTED_TAADDI_MODE) or "")
+    if mode == TAADDI_HIDDEN:
+        return
+    st.session_state[PERSISTED_TAADDI_TEXT] = _build_taaddi_conclusion(mode)
+
+
+def _sync_speed_violation_reasons(p1_ratio=None, p2_ratio=None) -> None:
+    """أدرج بند تجاوز السرعة في أسباب الطرف صاحب النسبة الأكبر من صفر، واحذفه عند إلغاء الرصد."""
+    if p1_ratio is None:
+        try:
+            p1_ratio = int(st.session_state.get("p1_ratio") or 0)
+        except (TypeError, ValueError):
+            p1_ratio = 0
+    if p2_ratio is None:
+        try:
+            p2_ratio = int(st.session_state.get("p2_ratio") or 0)
+        except (TypeError, ValueError):
+            p2_ratio = 0
+    for idx, ratio, field in ((1, int(p1_ratio or 0), "p1_reasons"), (2, int(p2_ratio or 0), "p2_reasons")):
+        try:
+            current = _read_tab3_saved_text(field)
+        except Exception:
+            current = str(st.session_state.get(field) or "")
+        kept = [ln for ln in str(current or "").splitlines() if not _reason_line_is_speed_excess(ln)]
+        if ratio > 0:
+            line = _speed_violation_line_for_slot(idx)
+            if line:
+                kept.append(line)
+        new_text = "\n".join(ln for ln in kept if str(ln).strip()).strip()
+        widget_key = ""
+        try:
+            widget_key = _tab3_text_widget_key(field)
+        except Exception:
+            widget_key = ""
+        widget_now = str(st.session_state.get(widget_key) or "") if widget_key else ""
+        if new_text == str(current or "").strip() and (not widget_key or widget_now.strip() == new_text):
+            continue
+        try:
+            _write_tab3_saved_text(field, new_text, mark_manual=None)
+        except Exception:
+            st.session_state[field] = new_text
+        if widget_key:
+            try:
+                st.session_state[widget_key] = new_text
+            except Exception:
+                pass
+        st.session_state.pop("liability_html", None)
+        try:
+            st.session_state.pop(SAVED_OPINION_TEXT, None)
+        except Exception:
+            pass
+
+
+def _persist_speed_inputs_from_widgets() -> None:
+    ss = st.session_state
+    mapping = (
+        ("speed_scope_sel", PERSISTED_SPEED_SCOPE),
+        ("speed_p1_limit", PERSISTED_SPEED_P1_LIMIT),
+        ("speed_p1_actual", PERSISTED_SPEED_P1_ACTUAL),
+        ("speed_p1_proof", PERSISTED_SPEED_P1_PROOF),
+        ("speed_p2_limit", PERSISTED_SPEED_P2_LIMIT),
+        ("speed_p2_actual", PERSISTED_SPEED_P2_ACTUAL),
+        ("speed_p2_proof", PERSISTED_SPEED_P2_PROOF),
+    )
+    for widget, shadow in mapping:
+        if widget in ss:
+            ss[shadow] = ss.get(widget)
+
+
+def _on_speed_inputs_change() -> None:
+    _persist_speed_inputs_from_widgets()
+
+
+def _on_taaddi_mode_change() -> None:
+    st.session_state[PERSISTED_TAADDI_MODE] = st.session_state.get("taaddi_mode_sel")
+    st.session_state[PERSISTED_TAADDI_MODE_MANUAL] = True
+
+
+def _on_taaddi_text_change() -> None:
+    st.session_state[PERSISTED_TAADDI_TEXT] = str(st.session_state.get("taaddi_conclusion_ta") or "")
+    st.session_state[PERSISTED_TAADDI_TEXT_MANUAL] = True
+
+
+def _prime_shadow_widget(widget: str, shadow: str, default):
+    if widget not in st.session_state:
+        stored = st.session_state.get(shadow, default)
+        st.session_state[widget] = default if stored is None else stored
+
+
+def _speed_slot_caption(idx: int) -> str:
+    limit, actual, _proof = _speed_slot_values(idx)
+    band = _match_speed_band(limit, actual)
+    who = "الطرف الأول" if idx == 1 else "الطرف الثاني"
+    if not band:
+        return f"{who}: أدخل السرعة النظامية وسرعة المركبة لاحتساب الفرق."
+    if not band.get("para"):
+        return (
+            f"{who}: الفرق {band['excess']} كم/س على طريق {band['limit']} كم/س — "
+            "لم يبلغ أول شريحة في الجدول، فلا يُدرج بند سرعة."
+        )
+    ceiling_note = "بلغ سقف التعدي والتفريط" if band.get("over_ceiling") else f"دون سقف التعدي ({band['ceiling']} كم/س)"
+    return (
+        f"{who}: الفرق {band['excess']} كم/س — جدول ({band['table']}) — الفقرة ({band['para']}) — {ceiling_note}."
+    )
+
+
+def _render_speed_taaddi_card() -> None:
+    """بطاقة ثابتة تحت أسباب الإدانة. القيم في مفاتيح الظل لا في مفاتيح الودجات."""
+    ss = st.session_state
+    ss.setdefault(PERSISTED_SPEED_SCOPE, SPEED_SCOPE_NONE)
+    ss.setdefault(PERSISTED_SPEED_P1_PROOF, SPEED_PROOF_STATEMENT)
+    ss.setdefault(PERSISTED_SPEED_P2_PROOF, SPEED_PROOF_STATEMENT)
+    if not ss.get(PERSISTED_TAADDI_MODE_MANUAL):
+        ss[PERSISTED_TAADDI_MODE] = _suggest_taaddi_mode()
+    elif ss.get(PERSISTED_TAADDI_MODE) not in TAADDI_MODE_OPTIONS:
+        ss[PERSISTED_TAADDI_MODE] = TAADDI_ABSENT if _accident_is_casualty() else TAADDI_HIDDEN
+    _refresh_taaddi_autotext()
+    _prime_shadow_widget("speed_scope_sel", PERSISTED_SPEED_SCOPE, SPEED_SCOPE_NONE)
+    if not ss.get(PERSISTED_TAADDI_MODE_MANUAL):
+        ss["taaddi_mode_sel"] = ss.get(PERSISTED_TAADDI_MODE) or TAADDI_HIDDEN
+    else:
+        _prime_shadow_widget("taaddi_mode_sel", PERSISTED_TAADDI_MODE, ss.get(PERSISTED_TAADDI_MODE) or TAADDI_HIDDEN)
+    with st.container(border=True):
+        st.markdown("##### ⚖️ قاعدة السرعة والتكييف النظامي للتعدي والتفريط (المادة 62)")
+        st.caption("جزء أ — إثبات السرعة المحددة والفعلية (اختياري لكل طرف)")
+        st.selectbox(
+            "الطرف الذي سُجّل عليه تجاوز سرعة",
+            options=list(SPEED_SCOPE_OPTIONS),
+            key="speed_scope_sel",
+            on_change=_on_speed_inputs_change,
+        )
+        scope = str(ss.get("speed_scope_sel") or SPEED_SCOPE_NONE)
+        if scope in (SPEED_SCOPE_P1, SPEED_SCOPE_BOTH):
+            _prime_shadow_widget("speed_p1_limit", PERSISTED_SPEED_P1_LIMIT, 0)
+            _prime_shadow_widget("speed_p1_actual", PERSISTED_SPEED_P1_ACTUAL, 0)
+            _prime_shadow_widget("speed_p1_proof", PERSISTED_SPEED_P1_PROOF, SPEED_PROOF_STATEMENT)
+            c1, c2, c3 = st.columns(3)
+            c1.number_input("سرعة طريق الطرف الأول (كم/س)", min_value=0, max_value=400, step=1, key="speed_p1_limit", on_change=_on_speed_inputs_change)
+            c2.number_input("سرعة مركبة الطرف الأول (كم/س)", min_value=0, max_value=400, step=1, key="speed_p1_actual", on_change=_on_speed_inputs_change)
+            c3.selectbox("مستند الإثبات — الطرف الأول", options=list(SPEED_PROOF_OPTIONS), key="speed_p1_proof", on_change=_on_speed_inputs_change)
+            st.caption(_speed_slot_caption(1))
+        if scope in (SPEED_SCOPE_P2, SPEED_SCOPE_BOTH):
+            _prime_shadow_widget("speed_p2_limit", PERSISTED_SPEED_P2_LIMIT, 0)
+            _prime_shadow_widget("speed_p2_actual", PERSISTED_SPEED_P2_ACTUAL, 0)
+            _prime_shadow_widget("speed_p2_proof", PERSISTED_SPEED_P2_PROOF, SPEED_PROOF_STATEMENT)
+            c1, c2, c3 = st.columns(3)
+            c1.number_input("سرعة طريق الطرف الثاني (كم/س)", min_value=0, max_value=400, step=1, key="speed_p2_limit", on_change=_on_speed_inputs_change)
+            c2.number_input("سرعة مركبة الطرف الثاني (كم/س)", min_value=0, max_value=400, step=1, key="speed_p2_actual", on_change=_on_speed_inputs_change)
+            c3.selectbox("مستند الإثبات — الطرف الثاني", options=list(SPEED_PROOF_OPTIONS), key="speed_p2_proof", on_change=_on_speed_inputs_change)
+            st.caption(_speed_slot_caption(2))
+        st.caption("جزء ب — قاعدة خاتمة التعدي والتفريط (المادة 62 واللائحة 62/1)")
+        mode_col, auto_col = st.columns([4, 1.2])
+        mode_col.selectbox(
+            "حالة التعدي والتفريط",
+            options=list(TAADDI_MODE_OPTIONS),
+            key="taaddi_mode_sel",
+            on_change=_on_taaddi_mode_change,
+        )
+        with auto_col:
+            st.caption(" ")
+            if st.button("اقتراح تلقائي", key="taaddi_mode_auto", use_container_width=True):
+                ss[PERSISTED_TAADDI_MODE_MANUAL] = False
+                ss[PERSISTED_TAADDI_TEXT_MANUAL] = False
+                ss.pop("taaddi_mode_sel", None)
+                ss.pop("taaddi_conclusion_ta", None)
+                st.rerun()
+        mode_now = str(ss.get("taaddi_mode_sel") or "")
+        if mode_now != TAADDI_HIDDEN:
+            if not ss.get(PERSISTED_TAADDI_TEXT_MANUAL):
+                ss["taaddi_conclusion_ta"] = str(ss.get(PERSISTED_TAADDI_TEXT) or "")
+            else:
+                _prime_shadow_widget("taaddi_conclusion_ta", PERSISTED_TAADDI_TEXT, ss.get(PERSISTED_TAADDI_TEXT) or "")
+            st.text_area(
+                "خاتمة التكييف النظامي (تُطبع أسفل صندوق الرأي والمسؤولية)",
+                key="taaddi_conclusion_ta",
+                height=150,
+                on_change=_on_taaddi_text_change,
+            )
+            if ss.get(PERSISTED_TAADDI_TEXT_MANUAL):
+                st.caption("🔒 الخاتمة معدّلة يدوياً ولن تُستبدل حتى تضغط «اقتراح تلقائي».")
+    _persist_speed_inputs_from_widgets()
+    if "taaddi_mode_sel" in ss:
+        ss[PERSISTED_TAADDI_MODE] = ss.get("taaddi_mode_sel")
+    if "taaddi_conclusion_ta" in ss and ss.get(PERSISTED_TAADDI_TEXT_MANUAL):
+        ss[PERSISTED_TAADDI_TEXT] = str(ss.get("taaddi_conclusion_ta") or "")
+
+
+def _taaddi_closing_html() -> str:
+    mode = str(st.session_state.get(PERSISTED_TAADDI_MODE) or "")
+    if mode not in (TAADDI_ABSENT, TAADDI_ESTABLISHED):
+        return ""
+    if st.session_state.get(PERSISTED_TAADDI_TEXT_MANUAL):
+        text = str(st.session_state.get(PERSISTED_TAADDI_TEXT) or "").strip()
+    else:
+        text = _build_taaddi_conclusion(mode).strip()
+        st.session_state[PERSISTED_TAADDI_TEXT] = text
+    if not text:
+        return ""
+    safe = html.escape(text).replace("\n", "<br>")
+    return (
+        "<hr class='liability-taaddi-rule' style='border:0;border-top:1px solid #94a3b8;margin:16px 0 10px;' />"
+        f"<div class='liability-taaddi-close' style='font-size:13px;line-height:1.9;color:#1e293b;'>{safe}</div>"
+    )
+
+
+def _write_araq_speed_defaults() -> None:
+    st.session_state[PERSISTED_SPEED_SCOPE] = SPEED_SCOPE_P2
+    st.session_state[PERSISTED_SPEED_P2_LIMIT] = 80
+    st.session_state[PERSISTED_SPEED_P2_ACTUAL] = 120
+    st.session_state[PERSISTED_SPEED_P2_PROOF] = SPEED_PROOF_STATEMENT
+    st.session_state[PERSISTED_TAADDI_MODE_MANUAL] = False
+    st.session_state[PERSISTED_TAADDI_TEXT_MANUAL] = False
+    st.session_state[PERSISTED_TAADDI_MODE] = TAADDI_ABSENT
+    st.session_state[PERSISTED_TAADDI_TEXT] = _build_taaddi_conclusion(TAADDI_ABSENT)
+
+
+def _maybe_apply_araq_speed_rule() -> None:
+    """مرة واحدة على حادث طريق عرق الحالي إن لم تُضبط قاعدة السرعة بعد."""
+    if st.session_state.get("_araq_speed_rule_once"):
+        return
+    number = str(
+        st.session_state.get(SAVED_ACC_NUMBER)
+        or st.session_state.get("p1_acc_number")
+        or ""
+    ).strip()
+    if number != "6003519812":
+        return
+    st.session_state["_araq_speed_rule_once"] = True
+    if st.session_state.get(PERSISTED_SPEED_SCOPE):
+        return
+    _write_araq_speed_defaults()
+    try:
+        _sync_speed_violation_reasons()
+    except Exception:
+        pass
 
 
 def _set_tab3_generated_text(field_id: str, generated: str) -> bool:
@@ -6710,6 +7215,13 @@ def _seed_araq_accident_memory() -> None:
     _write_tab3_saved_text("technical_description", how, mark_manual=True)
     _write_tab3_saved_text("p1_reasons", p1_reasons, mark_manual=True)
     _write_tab3_saved_text("p2_reasons", p2_reasons, mark_manual=True)
+    _write_araq_speed_defaults()
+    st.session_state["_araq_speed_rule_once"] = True
+    try:
+        _sync_speed_violation_reasons(75, 25)
+        p2_reasons = _read_tab3_saved_text("p2_reasons") or p2_reasons
+    except Exception:
+        pass
     _write_saved_procedures(actions, mark_manual=True, bump_rev=False, sync_widget=True)
     _araq_actions = list(st.session_state.get("selected_actions_multi") or [])
     st.session_state[PREV_SELECTED_PROCS] = list(_araq_actions)
@@ -6756,6 +7268,7 @@ def _maybe_seed_araq_accident_once() -> None:
 def _reset_new_accident():
     capture_sidebar_before_reset()
     keep_araq_once = "_araq_restored_once" in st.session_state
+    keep_speed_rule = "_araq_speed_rule_once" in st.session_state
     preserved_auth = {
         key: st.session_state.get(key)
         for key in _AUTH_SESSION_KEYS
@@ -6783,6 +7296,8 @@ def _reset_new_accident():
             st.session_state[key] = value
     if keep_araq_once:
         st.session_state["_araq_restored_once"] = True
+    if keep_speed_rule:
+        st.session_state["_araq_speed_rule_once"] = True
     st.session_state["_BAYYINAH_SKIP_AUTOSAVE_"] = True
     st.session_state["_BAYYINAH_CLEAR_BROWSER_SKETCH_"] = True
     try:
@@ -6952,6 +7467,9 @@ def _admin_violation_lines_for_zero_ratio(
         )
         if is_expired:
             lines.append(_expired_admin_line())
+        speed_line = _speed_violation_line_for_slot(int(party_index or 0))
+        if speed_line:
+            lines.append(f"• {speed_line}")
         return lines
 
     has_32 = bool(is_unqualified_driver and not is_non_driver and not is_qualified_driver)
@@ -6977,6 +7495,9 @@ def _admin_violation_lines_for_zero_ratio(
         )
         if is_expired:
             lines.append(_expired_admin_line())
+        speed_line = _speed_violation_line_for_slot(int(party_index or 0))
+        if speed_line:
+            lines.append(f"• {speed_line}")
         has_33 = (not has_32) and (not is_expired) and (
             "art_33" in ids
             or "art_33_carry" in ids
@@ -7072,7 +7593,7 @@ def _prune_conviction_reasons_to_allowed(text: str, allowed_codes: set[str]) -> 
     for line in str(text or "").splitlines():
         raw = str(line or "")
         codes = _extract_statute_codes_from_text(raw)
-        if _reason_line_is_expired_license(raw):
+        if _reason_line_is_expired_license(raw) or _reason_line_is_speed_excess(raw):
             lines_out.append(raw)
             continue
         if not codes:
@@ -7547,6 +8068,11 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
             if not any(_reason_line_is_expired_license(t) for t in texts):
                 texts.append(EXPIRED_LICENSE_OFFICIAL_LINE)
             texts = _dedupe_liability_lines(texts)
+        if field_id in ("p1_reasons", "p2_reasons"):
+            speed_line = _speed_violation_line_for_slot(1 if field_id == "p1_reasons" else 2)
+            if speed_line and not any(_reason_line_is_speed_excess(t) for t in texts):
+                texts.append(speed_line)
+                texts = _dedupe_liability_lines(texts)
         li = []
         for i, tx in enumerate(texts):
             letter = letter_marks[i] if i < len(letter_marks) else str(i + 1)
@@ -7666,7 +8192,7 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
             + "<hr class='liability-divider' />"
             + "".join(party_blocks[1:])
         )
-    inner_content = preamble + joined_parties
+    inner_content = preamble + joined_parties + _taaddi_closing_html()
     return (
         '<div class="a4-keep-together liability-section">'
         f'<div class="section-badge">الرأي والمسؤولية</div>'
@@ -7787,6 +8313,10 @@ def build_liability_html_from_session(*, update_widget_state: bool = True) -> st
         pass
     try:
         _sync_expired_license_reasons()
+    except Exception:
+        pass
+    try:
+        _sync_speed_violation_reasons()
     except Exception:
         pass
     p1_title, p1_ratio, p1_reasons, p2_title, p2_ratio, p2_reasons = resolve_liability_ratios_from_session(
@@ -9703,6 +10233,7 @@ st.markdown("""
 init_and_load_state()
 init_and_restore_page1_state()
 _maybe_seed_araq_accident_once()
+_maybe_apply_araq_speed_rule()
 _hold_tab_fields_across_pages()
 inject_bayyinah_blue_styles()
 if 'parties' not in st.session_state:
@@ -11506,6 +12037,10 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         _sync_expired_license_reasons(p1_ratio, p2_ratio)
     except Exception:
         pass
+    try:
+        _sync_speed_violation_reasons(p1_ratio, p2_ratio)
+    except Exception:
+        pass
     if p1_ratio > 0:
         p1_reasons = render_tab3_locked_text_area(
             "p1_reasons",
@@ -11522,6 +12057,7 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         )
     else:
         p2_reasons = ""
+    _render_speed_taaddi_card()
     liability_html = _refresh_saved_opinion_text(
         build_liability_section_html(
             p1_title=p1_title,
