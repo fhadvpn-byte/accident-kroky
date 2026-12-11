@@ -6428,12 +6428,12 @@ def render_direct_print_button(
     <style>
         @page {
             size: A4 portrait;
-            margin: 10mm 10mm 10mm 10mm;
+            margin: 0mm !important;
         }
         @media print {
             button, .no-print, .print-btn, .toolbar, .bayyinah-print-bar { display: none !important; }
             html, body {
-                width: 100% !important;
+                width: 210mm !important;
                 height: auto !important;
                 max-height: none !important;
                 margin: 0 !important;
@@ -6458,20 +6458,20 @@ def render_direct_print_button(
                 height: auto !important;
                 max-height: none !important;
                 overflow: visible !important;
-                width: 100% !important;
+                width: 210mm !important;
             }
             *, *::before, *::after { box-sizing: border-box !important; }
-            .page, .a4-page, .report-page {
-                width: 100% !important;
-                max-width: 100% !important;
-                min-width: 0 !important;
-                height: auto !important;
-                min-height: 274mm !important;
-                max-height: none !important;
-                margin: 0 auto !important;
-                padding: 5mm 6mm !important;
+            .a4-sheet, .page, .a4-page, .report-page {
+                width: 210mm !important;
+                max-width: 210mm !important;
+                min-width: 210mm !important;
+                height: 297mm !important;
+                min-height: 297mm !important;
+                max-height: 297mm !important;
+                margin: 0 !important;
+                padding: 10mm 12mm 10mm 12mm !important;
                 box-sizing: border-box !important;
-                overflow: visible !important;
+                overflow: hidden !important;
                 border: none !important;
                 box-shadow: none !important;
                 position: relative !important;
@@ -6480,8 +6480,8 @@ def render_direct_print_button(
                 justify-content: space-between !important;
                 page-break-after: always !important;
                 break-after: page !important;
-                page-break-inside: auto !important;
-                break-inside: auto !important;
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
                 transform: none !important;
                 flex-shrink: 0 !important;
             }
@@ -6527,11 +6527,11 @@ def render_direct_print_button(
                 padding-top: 5mm !important;
                 flex-shrink: 0 !important;
             }
-            .page:last-of-type, .a4-page:last-of-type, .report-page:last-of-type {
+            .a4-sheet:last-of-type, .page:last-of-type, .a4-page:last-of-type, .report-page:last-of-type {
                 page-break-after: auto !important;
                 break-after: auto !important;
             }
-            .page table:not(.sign-table), .report-page table:not(.sign-table), .a4-page table:not(.sign-table),
+            .a4-sheet table:not(.sign-table), .page table:not(.sign-table), .report-page table:not(.sign-table), .a4-page table:not(.sign-table),
             .box-content {
                 margin-bottom: 6px !important;
             }
@@ -6903,37 +6903,37 @@ def render_compact_sketch_legends(key_prefix: str = "sketch_legend_"):
 
 OFFICIAL_A4_HIGH_CONTRAST_CSS = """
 /* OFFICIAL_A4_HIGH_CONTRAST_CSS: سواد رسمي صريح وحدود حادة للمعاينة والطباعة */
-.page, .report-page {
+.a4-sheet, .page, .report-page {
     color: #000000 !important;
     background: #ffffff !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
 }
-.page table:not(.sign-table), .report-page table:not(.sign-table) {
+.a4-sheet table:not(.sign-table), .page table:not(.sign-table), .report-page table:not(.sign-table) {
     border-collapse: collapse !important;
     border: 1.5px solid #000000 !important;
     width: 100% !important;
 }
-.page table:not(.sign-table) th, .report-page table:not(.sign-table) th {
+.a4-sheet table:not(.sign-table) th, .page table:not(.sign-table) th, .report-page table:not(.sign-table) th {
     background-color: #dcefe4 !important;
     color: #000000 !important;
     font-weight: 800 !important;
     border: 1.1px solid #000000 !important;
-    padding: 5px 8px !important;
+    padding: 4px 6px !important;
 }
-.page table:not(.sign-table) td, .report-page table:not(.sign-table) td {
+.a4-sheet table:not(.sign-table) td, .page table:not(.sign-table) td, .report-page table:not(.sign-table) td {
     color: #000000 !important;
     font-weight: 600 !important;
     border: 1px solid #000000 !important;
-    padding: 5px 8px !important;
+    padding: 4px 6px !important;
 }
-.page .section-title, .report-page .section-title, .page .box-header {
+.a4-sheet .section-title, .page .section-title, .report-page .section-title, .page .box-header {
     background-color: #dcefe4 !important;
     color: #000000 !important;
     font-weight: 800 !important;
     border: 1.3px solid #000000 !important;
 }
-.page p, .page span, .page div:not(.official-footer-col-center) {
+.a4-sheet p, .page p, .a4-sheet span, .page span, .page div:not(.official-footer-col-center) {
     color: #000000;
 }
 .official-footer-line-primary,
@@ -6942,6 +6942,10 @@ OFFICIAL_A4_HIGH_CONTRAST_CSS = """
 }
 .footer-col-center {
     color: #1b4332 !important;
+}
+.footer-page-num {
+    color: #111827 !important;
+    font-weight: 700 !important;
 }
 """
 
@@ -13396,6 +13400,7 @@ def build_official_page_footer_html(dept_region: str, dept_section: str) -> str:
             <span class="footer-col-center">❖ {center_txt} ❖</span>
             <span class="footer-col-left">{left_txt}</span>
         </div>
+        <div class="footer-page-num">صفحة <span class="a4-page-current">1</span> من <span class="a4-page-total">1</span></div>
     </div>
     """
 
@@ -13422,7 +13427,7 @@ def generate_clean_print_html(how_text, results_text, show_numbers=False):
             
             @page {{
                 size: A4 portrait;
-                margin: 12mm 15mm 18mm 15mm;
+                margin: 0mm !important;
                 {page_counter_css}
             }}
             body {{
@@ -13745,19 +13750,19 @@ def build_full_a4_report_html():
             "</div>"
         )
     
-    _single_img = "width:100%; max-height:138mm; height:auto; object-fit:contain; display:block; margin:0 auto;"
+    _single_img = "width:100%; max-height:92mm; height:auto; object-fit:contain; display:block; margin:0 auto;"
     if safe_sketch_src and safe_aerial_src and st.session_state.get("aerial_place") == "beside":
         sketch_figure = (
-            '<div style="display:flex; justify-content:space-between; width:100%; align-items:stretch;">'
-            f'<div style="width:49%;">{_framed_shot("الكروكي التوضيحي", safe_sketch_src, "كروكي الحادث", "70mm", True)}</div>'
-            f'<div style="width:49%;">{_framed_shot("التصوير الجوي الفضائي", safe_aerial_src, "لقطة التصوير الجوي", "70mm", True)}</div>'
+            '<div style="display:flex; justify-content:space-between; width:100%; align-items:stretch; gap:3mm;">'
+            f'<div style="width:49%;">{_framed_shot("الكروكي التوضيحي", safe_sketch_src, "كروكي الحادث", "92mm", True)}</div>'
+            f'<div style="width:49%;">{_framed_shot("التصوير الجوي الفضائي", safe_aerial_src, "لقطة التصوير الجوي", "92mm", True)}</div>'
             "</div>"
         )
     elif safe_sketch_src and safe_aerial_src:
         sketch_figure = (
-            _framed_shot("الكروكي التوضيحي", safe_sketch_src, "كروكي الحادث", "70mm", True)
+            _framed_shot("الكروكي التوضيحي", safe_sketch_src, "كروكي الحادث", "92mm", True)
             + '<div style="height:2mm;"></div>'
-            + _framed_shot("التصوير الجوي الفضائي", safe_aerial_src, "لقطة التصوير الجوي", "70mm", True)
+            + _framed_shot("التصوير الجوي الفضائي", safe_aerial_src, "لقطة التصوير الجوي", "92mm", True)
         )
     elif safe_aerial_src:
         sketch_figure = (
@@ -13768,7 +13773,7 @@ def build_full_a4_report_html():
             f'<img src="{safe_sketch_src}" alt="كروكي الحادث" style="{_single_img}">'
         )
     else:
-        sketch_figure = '<div style="width:100%;height:135mm;border:1.5px solid #000;border-radius:4px;background:#fff;"></div>'
+        sketch_figure = '<div style="width:100%;height:92mm;border:1.5px solid #000;border-radius:4px;background:#fff;"></div>'
     logo_src = get_base64_image("traffic_logo.png")
     sig_officer = _signature_data_url("signature.png", "signature.jpg", "signature.jpeg")
     stored_sig = str(st.session_state.get("sig_base64") or "").strip()
@@ -13923,9 +13928,10 @@ def build_full_a4_report_html():
             f"<td>{html.escape(_page1_cell(row.get(key, '')))}</td>" for key, _label in _vehicle_columns
         ) + "</tr>"
     _p1_party_count = int(parties_df.shape[0]) if isinstance(parties_df, pd.DataFrame) else 0
-    p1_page_class = "page report-page page-flow page-p1"
-    if _p1_party_count > 3:
-        p1_page_class += " compact-rows"
+    _p1_vehicle_count = len([r for r in (_a4_vehicles_records or []) if isinstance(r, dict)])
+    p1_page_class = "a4-sheet page report-page page-flow page-p1 compact-rows"
+    # الحوادث الاستثنائية الضخمة فقط: فصل جدول المركبات لورقة A4 مستقلة بترويسة وتذييل
+    _split_vehicles_page = bool(vehicles_rows.strip()) and (_p1_party_count > 5 or _p1_vehicle_count > 4)
     acc_num = _page1_cell(acc_num)
     acc_date = _page1_cell(acc_date)
     acc_time = _page1_cell(acc_time)
@@ -14002,6 +14008,15 @@ def build_full_a4_report_html():
         st.session_state.get("p1_dept_region", dept_region),
         st.session_state.get("p1_dept_branch", dept_branch),
     )
+    # الرأي المفصّل (وفاة/تعدد بنود/خاتمة 62): ورقة A4 مستقلة بترويسة وتذييل كاملين
+    _liab_plain = re.sub(r"<[^>]+>", " ", str(liability_html or ""))
+    _liab_plain = re.sub(r"\s+", " ", _liab_plain).strip()
+    _liab_reason_n = str(liability_html or "").count("liability-reason")
+    _split_liability_page = bool(str(liability_html or "").strip()) and (
+        len(_liab_plain) >= 1400
+        or _liab_reason_n >= 4
+        or (len(_liab_plain) >= 900 and ("المادة (62)" in _liab_plain or "مادة (62)" in _liab_plain))
+    )
     # صفحات ديناميكية بالكامل: 6 صور/صفحة حتى MAX_ACCIDENT_PHOTOS مع ترقيم متسلسل 1…N
     photos_list = list(st.session_state.get("gallery_photos") or [])[:MAX_ACCIDENT_PHOTOS]
     # إذا اختار المستخدم حذف صفحة الكروكي (حادث قديم) تخطَّ الصفحة نهائياً حتى مع وجود كروكي/جوي
@@ -14026,9 +14041,9 @@ def build_full_a4_report_html():
         """
         page_number = annex_first_page + (page_idx // photos_per_page)
         photos_pages_html += f"""
-        <div class="page report-page photo-annex">
+        <div class="a4-sheet page report-page photo-annex">
             {build_header()}
-            <div class="a4-keep-together" style="flex:1 1 auto; min-height:0;">
+            <div class="a4-sheet-body a4-keep-together" style="flex:1 1 auto; min-height:0; overflow:hidden;">
             <div class="section-badge">ملحق الصور الفوتوغرافية لموقع الحادث</div>
             <div class="photo-grid">{photo_cards}</div>
             </div>
@@ -14059,9 +14074,9 @@ def build_full_a4_report_html():
     )
     if include_sketch:
         sketch_page_html = f"""
-        <div class="page report-page">
+        <div class="a4-sheet page report-page">
             {build_header()}
-            <div class="a4-keep-together" style="flex:1 1 auto; min-height:0; display:flex; flex-direction:column;">
+            <div class="a4-sheet-body a4-keep-together" style="flex:1 1 auto; min-height:0; display:flex; flex-direction:column; overflow:hidden;">
             <div class="section-badge">كروكي وتوثيق موقع الحادث</div>
             <div style="width:100%; text-align:center; margin-top:2px; flex:1 1 auto;">
                 {sketch_figure}
@@ -14078,7 +14093,7 @@ def build_full_a4_report_html():
     <meta charset="UTF-8">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@500;700&display=swap');
-        @page {{ size: A4 portrait; margin: 10mm 10mm 10mm 10mm; }}
+        @page {{ size: A4 portrait; margin: 0mm !important; }}
         *, *::before, *::after {{ box-sizing: border-box; }}
         html, body {{
             height: auto !important; max-height: none !important; margin: 0;
@@ -14109,41 +14124,58 @@ def build_full_a4_report_html():
         }}
         :root {{
             --shared-box-font: {a4_autofit_base_font_px}px;
-            --shared-line-height: 1.42;
-            --shared-box-pad: 14px;
-            --section-gap: 10px;
-            --a4-box-pad: 14px;
-            --a4-box-margin: 12px;
-            --a4-badge-margin: 4px;
-            --a4-badge-pad-y: 5px;
+            --shared-line-height: 1.5;
+            --shared-box-pad: 10px;
+            --section-gap: 6px;
+            --a4-box-pad: 10px;
+            --a4-box-margin: 6px;
+            --a4-badge-margin: 3mm;
+            --a4-badge-pad-y: 3px;
+            --a4-sheet-w: 210mm;
+            --a4-sheet-h: 297mm;
+            --a4-pad-y: 10mm;
+            --a4-pad-x: 12mm;
         }}
         .report-sheet .header-Title,
         .report-sheet .section-badge {{
-            font-size: 15px !important; font-weight: 700;
+            font-size: 13px !important; font-weight: 700;
         }}
         .report-sheet .box-content:not(.autofit-box):not(.section-box):not(.content-box):not(.report-box),
         .report-sheet .header-box,
         .report-sheet .photo-meta {{
-            font-size: 15px !important; font-weight: 600;
+            font-size: 11.5px !important; font-weight: 600;
         }}
         .report-sheet th,
         .report-sheet td {{
-            font-size: 14px !important; font-weight: 600;
+            font-size: 11.5px !important; font-weight: 600;
         }}
         .report-sheet th {{ font-weight: 700; }}
-        .page, .report-page, .a4-page {{
+        /* حاوية ورقة A4 الموحدة بالمليمتر — ترويسة أعلى وتذييل أسفل */
+        .a4-sheet, .page, .report-page, .a4-page {{
             --shared-box-font: {a4_autofit_base_font_px}px;
-            --shared-line-height: 1.48;
-            --shared-box-pad: 14px;
-            --section-gap: 10px;
-            background: white; width: 210mm; min-width: 210mm; max-width: 210mm;
-            min-height: 274mm; height: auto; max-height: none;
-            margin: 0 auto 20px auto;
-            padding: 6mm 11mm 5mm 11mm; box-sizing: border-box; position: relative;
+            --shared-line-height: 1.5;
+            --shared-box-pad: 10px;
+            --section-gap: 6px;
+            background: white;
+            width: 210mm; min-width: 210mm; max-width: 210mm;
+            height: 297mm; min-height: 297mm; max-height: 297mm;
+            margin: 0 auto 12mm auto;
+            padding: 10mm 12mm 10mm 12mm;
+            box-sizing: border-box; position: relative;
             display: flex; flex-direction: column; justify-content: space-between;
-            overflow: visible;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15); page-break-after: always;
+            overflow: hidden;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            page-break-after: always; break-after: page;
+            page-break-inside: avoid; break-inside: avoid;
             transform: none; flex-shrink: 0;
+        }}
+        .a4-sheet:last-of-type, .page:last-of-type, .report-page:last-of-type, .a4-page:last-of-type {{
+            page-break-after: auto; break-after: auto;
+        }}
+        .a4-sheet-body, .p1-body-flex, .page-body, .page-body-flex, .autofit-page-body, .p3-body-flex {{
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow: hidden;
         }}
         /* توحيد صناديق المحتوى (أسماء فهد + الأسماء الفعلية الحالية) */
         .page .section-box,
@@ -14199,17 +14231,25 @@ def build_full_a4_report_html():
             white-space: normal;
             overflow-wrap: anywhere;
         }}
+        .a4-sheet .liability-box,
         .page .liability-box,
         .a4-page .liability-box,
         .box-content.liability-box {{
             text-align: justify !important;
             direction: rtl !important;
-            line-height: 1.48 !important;
-            font-size: 11px !important;
-            padding: 10px 14px !important;
-            overflow: visible !important;
+            line-height: 1.5 !important;
+            font-size: 11.5px !important;
+            padding: 8px 10px !important;
+            overflow: hidden !important;
             max-height: none !important;
             height: auto !important;
+        }}
+        .a4-sheet .liability-reason,
+        .page .liability-reason,
+        .a4-page .liability-reason {{
+            font-size: 11.5px !important;
+            line-height: 1.5 !important;
+            margin-bottom: 3px;
         }}
         .page .liability-admin-note,
         .a4-page .liability-admin-note {{
@@ -14354,27 +14394,30 @@ def build_full_a4_report_html():
             padding-bottom: 10px !important;
             box-sizing: border-box;
         }}
-        .photo-annex {{ page-break-before: always; overflow: visible; }}
-        .photo-annex .header-box {{ min-height: 88px; margin-bottom: 6px; padding-bottom: 4px; }}
-        .photo-annex .header-logo img {{ height: 72px; max-width: 80px; }}
-        .photo-annex .section-badge {{ margin: 4px auto 6px auto; padding: 3px 14px; }}
+        .photo-annex {{ page-break-before: always; overflow: hidden; }}
+        .photo-annex .header-box {{ min-height: 72px; margin-bottom: 3mm; padding-bottom: 3px; }}
+        .photo-annex .header-logo img {{ height: 64px; max-width: 72px; }}
+        .photo-annex .section-badge {{ margin: 0 auto 3mm auto; padding: 3px 14px; }}
         .photo-grid {{
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 8px 12px;
+            grid-template-rows: repeat(3, auto);
+            gap: 4mm;
             align-items: start;
-            overflow: visible;
+            overflow: hidden;
             width: 100%;
+            margin-bottom: 8mm; /* هامش أمان فوق التذييل */
+            box-sizing: border-box;
         }}
         .photo-card {{
-            width: 100%; max-width: 100%; margin-bottom: 0; text-align: center; overflow: visible;
+            width: 100%; max-width: 100%; margin-bottom: 0; text-align: center; overflow: hidden;
             break-inside: avoid; page-break-inside: avoid;
             box-sizing: border-box;
         }}
         .photo-card img {{
-            width: auto; max-width: 100%; max-height: 185px; height: auto; object-fit: contain;
+            width: 100%; max-width: 100%; height: 58mm; max-height: 58mm; object-fit: contain;
             display: block; margin: 0 auto;
-            border: 2px solid #1b4332; border-radius: 6px; background: #fff;
+            border: 1.5px solid #1b4332; border-radius: 4px; background: #fff;
         }}
         /* جدول معد التقرير — قواعد أولية؛ القاعدة النهائية بعد OFFICIAL تتفوق على page-p3/page-flow */
         table.sign-table {{
@@ -14410,23 +14453,24 @@ def build_full_a4_report_html():
         }}
         table.sign-table th[colspan] {{ width: auto !important; }}
         .photo-card .photo-meta {{
-            margin-top: 4px; font-weight: 600; font-size: 15px; line-height: 1.35;
-            overflow: visible; white-space: normal;
+            margin-top: 2px; font-weight: 600; font-size: 10.5px; line-height: 1.25;
+            overflow: hidden; white-space: normal; max-height: 9mm;
         }}
         .logo-fallback {{
-            border: 2px solid #1b4332; border-radius: 50%; width: 80px; height: 80px;
+            border: 2px solid #1b4332; border-radius: 50%; width: 64px; height: 64px;
             display: flex; align-items: center; justify-content: center; margin: auto;
-            font-weight: bold; color: #1b4332; line-height: 1.25; text-align: center;
+            font-weight: bold; color: #1b4332; line-height: 1.2; text-align: center; font-size: 10px;
         }}
         .header-logo img {{
-            height: 110px; width: auto; max-width: 120px; object-fit: contain;
+            height: 72px; width: auto; max-width: 80px; object-fit: contain;
             display: block; margin: 0 auto;
         }}
-        .header-Title {{ text-align: center; font-size: 15px; font-weight: 700; margin-bottom: 6px; }}
+        .header-Title {{ text-align: center; font-size: 12.5px; font-weight: 700; margin: 0 0 2mm 0; flex-shrink: 0; }}
         .header-box {{
             position: relative; display: flex; justify-content: space-between; align-items: center;
-            min-height: 128px; border-bottom: 3px double #1b4332; padding-bottom: 10px;
-            margin-bottom: 18px; font-size: 15px; font-weight: 700; line-height: 1.6;
+            min-height: 72px; border-bottom: 3px double #1b4332; padding-bottom: 4px;
+            margin-bottom: 3mm; font-size: 11px; font-weight: 700; line-height: 1.35;
+            flex-shrink: 0;
         }}
         .header-right {{ width: 36%; text-align: right; }}
         .header-center {{ width: 36%; text-align: center; }}
@@ -14436,10 +14480,11 @@ def build_full_a4_report_html():
         }}
         .section-badge {{
             background: #d8f3dc; border: 1.5px solid #1b4332; border-radius: 6px;
-            padding: 5px 25px; font-weight: 700; font-size: 15px; display: table; margin: 14px auto; text-align: center; color: #1b4332;
+            padding: 3px 18px; font-weight: 700; font-size: 12.5px; display: table;
+            margin: 3mm auto; text-align: center; color: #1b4332;
         }}
-        table {{ width: 100%; border-collapse: collapse; margin-bottom: 6px; font-size: 14px; }}
-        th, td {{ border: 1.5px solid #444; padding: 7px 6px; text-align: center; font-size: 14px; font-weight: 600; }}
+        table {{ width: 100%; border-collapse: collapse; margin-bottom: 3mm; font-size: 11.5px; }}
+        th, td {{ border: 1.5px solid #444; padding: 4px 6px; text-align: center; font-size: 11.5px; font-weight: 600; }}
         th {{ font-weight: 700; background-color: #d8f3dc; color: #1b4332; }}
         .box-content {{
             border: 1.5px solid #444; padding: var(--a4-box-pad, 14px); font-size: 15px; font-weight: bold;
@@ -14472,12 +14517,21 @@ def build_full_a4_report_html():
             padding-bottom: 10px !important;
         }}
         .page-num {{ display: none !important; }}
+        .footer-page-num {{
+            display: block !important;
+            text-align: center;
+            font-size: 10.5px;
+            font-weight: 700;
+            margin-top: 2mm;
+            color: #111827;
+            flex-shrink: 0;
+        }}
         .header-Title, .header-box {{
             flex-shrink: 0;
         }}
         .official-page-footer, .official-footer, .page-footer, .footer {{
             position: relative; bottom: auto; left: auto; right: auto;
-            width: 100%; margin-top: auto; padding-top: 6mm; flex-shrink: 0;
+            width: 100%; margin-top: auto; padding-top: 3mm; flex-shrink: 0;
             box-sizing: border-box; direction: rtl;
             page-break-inside: avoid; break-inside: avoid; page-break-before: avoid; break-before: avoid;
             -webkit-print-color-adjust: exact; print-color-adjust: exact;
@@ -14505,33 +14559,37 @@ def build_full_a4_report_html():
             border-radius: 8px; padding: 10px 18px; font-weight: bold; font-size: 15px; display: inline-block; margin-bottom: 25px;
         }}
         .table-scroll {{ width: 100%; max-width: 100%; }}
-        /* === توزيع الصفحة الأولى الموزون (يملأ الورقة بدون فراغ سفلي) === */
+        /* === الصفحة الأولى: حشوة مضغوطة تتسع في ورقة 297mm واحدة === */
         .page-p1 .p1-body-flex {{
             flex: 1 1 auto !important;
             display: flex !important;
             flex-direction: column !important;
-            justify-content: space-between !important;
-            padding: 3mm 0 7mm 0 !important;
+            justify-content: flex-start !important;
+            gap: 2mm !important;
+            padding: 0 0 2mm 0 !important;
             min-height: 0 !important;
+            overflow: hidden !important;
         }}
-        .page-p1:not(.compact-rows) .p1-section-group th {{
-            padding: 9px 8px !important;
-            font-size: 12.5px !important;
-        }}
-        .page-p1:not(.compact-rows) .p1-section-group td {{
-            padding: 12px 8px !important;
-            font-size: 12.5px !important;
-        }}
-        .page-p1:not(.compact-rows) .section-title,
-        .page-p1:not(.compact-rows) .badge-title,
-        .page-p1:not(.compact-rows) .section-badge {{
-            margin-bottom: 6px !important;
-            padding: 5px 18px !important;
-        }}
+        .page-p1 .p1-section-group th,
+        .page-p1 .p1-section-group td,
+        .page-p1:not(.compact-rows) .p1-section-group th,
+        .page-p1:not(.compact-rows) .p1-section-group td,
         .page-p1.compact-rows .p1-section-group th,
         .page-p1.compact-rows .p1-section-group td {{
-            padding: 5px 6px !important;
+            padding: 4px 6px !important;
             font-size: 11px !important;
+            line-height: 1.35 !important;
+        }}
+        .page-p1 .section-badge,
+        .page-p1:not(.compact-rows) .section-badge,
+        .page-p1.compact-rows .section-badge {{
+            margin: 3mm auto !important;
+            padding: 3px 14px !important;
+            font-size: 12px !important;
+        }}
+        .page-p1 .section-badge.badge-sub {{
+            margin-top: 2mm !important;
+            margin-bottom: 2mm !important;
         }}
         /* === توزيع الصفحة الثالثة ومساحة التوقيع والختم الرسمي === */
         .page-p3 .p3-body-flex {{
@@ -14692,17 +14750,17 @@ def build_full_a4_report_html():
                 width: 100% !important; max-width: 100% !important; display: block !important;
                 margin: 0 auto !important; padding: 0 !important;
             }}
-            .page, .a4-page, .report-page {{
-                width: 100% !important;
-                max-width: 100% !important;
-                min-width: 0 !important;
-                height: auto !important;
-                min-height: 274mm !important;
-                max-height: none !important;
-                margin: 0 auto !important;
-                padding: 5mm 6mm !important;
+            .a4-sheet, .page, .a4-page, .report-page {{
+                width: 210mm !important;
+                max-width: 210mm !important;
+                min-width: 210mm !important;
+                height: 297mm !important;
+                min-height: 297mm !important;
+                max-height: 297mm !important;
+                margin: 0 !important;
+                padding: 10mm 12mm 10mm 12mm !important;
                 box-sizing: border-box !important;
-                overflow: visible !important;
+                overflow: hidden !important;
                 border: none !important;
                 box-shadow: none !important;
                 position: relative !important;
@@ -14711,32 +14769,35 @@ def build_full_a4_report_html():
                 justify-content: space-between !important;
                 page-break-after: always !important;
                 break-after: page !important;
-                page-break-inside: auto !important;
-                break-inside: auto !important;
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
                 transform: none !important;
                 flex-shrink: 0 !important;
             }}
             .page.page-p2,
             .page.page-p3,
-            .page.photo-annex {{
-                height: auto !important;
-                min-height: 274mm !important;
-                max-height: none !important;
-                overflow: visible !important;
-                padding: 5mm 6mm !important;
+            .page.photo-annex,
+            .a4-sheet.page-p2,
+            .a4-sheet.page-p3,
+            .a4-sheet.photo-annex {{
+                height: 297mm !important;
+                min-height: 297mm !important;
+                max-height: 297mm !important;
+                overflow: hidden !important;
+                padding: 10mm 12mm 10mm 12mm !important;
             }}
             .header-Title {{
-                margin: 0 0 4px 0 !important;
-                padding-top: 1mm !important;
-                font-size: 13px !important;
-                line-height: 1.35 !important;
+                margin: 0 0 2mm 0 !important;
+                padding-top: 0 !important;
+                font-size: 12.5px !important;
+                line-height: 1.3 !important;
             }}
             .header-box {{
-                min-height: 0 !important;
-                margin-bottom: 8px !important;
-                padding-bottom: 6px !important;
-                font-size: 12px !important;
-                line-height: 1.35 !important;
+                min-height: 72px !important;
+                margin-bottom: 3mm !important;
+                padding-bottom: 4px !important;
+                font-size: 11px !important;
+                line-height: 1.3 !important;
                 width: 100% !important;
                 max-width: 100% !important;
                 box-sizing: border-box !important;
@@ -14756,16 +14817,17 @@ def build_full_a4_report_html():
                 max-width: 22% !important;
             }}
             .header-logo img {{
-                height: 72px !important;
-                max-width: 78px !important;
+                height: 64px !important;
+                max-width: 72px !important;
             }}
             .section-badge {{
                 page-break-after: avoid !important;
                 break-after: avoid !important;
-                margin: 6px auto 8px auto !important;
-                padding: 4px 14px !important;
+                margin: 3mm auto !important;
+                padding: 3px 14px !important;
                 max-width: 100% !important;
                 box-sizing: border-box !important;
+                font-size: 12px !important;
             }}
             .section-badge + .section-badge,
             .section-badge + .badge-sub,
@@ -14847,14 +14909,14 @@ def build_full_a4_report_html():
                 page-break-inside: avoid !important;
                 break-inside: avoid !important;
             }}
-            .page:last-of-type, .a4-page:last-of-type, .report-page:last-of-type,
-            .report-sheet > .report-page:last-child {{
+            .a4-sheet:last-of-type, .page:last-of-type, .a4-page:last-of-type, .report-page:last-of-type,
+            .report-sheet > .a4-sheet:last-child, .report-sheet > .report-page:last-child {{
                 page-break-after: auto !important; break-after: auto !important;
             }}
-            .page table:not(.sign-table), .report-page table:not(.sign-table), .a4-page table:not(.sign-table), .box-content {{
-                margin-bottom: 6px !important;
+            .a4-sheet table:not(.sign-table), .page table:not(.sign-table), .report-page table:not(.sign-table), .a4-page table:not(.sign-table), .box-content {{
+                margin-bottom: 3mm !important;
             }}
-            .table-scroll {{ overflow: visible !important; max-width: 100% !important; width: 100% !important; }}
+            .table-scroll {{ overflow: hidden !important; max-width: 100% !important; width: 100% !important; }}
             table:not(.sign-table), .table-scroll, .table-scroll table:not(.sign-table), .box-content, .header-box, .photo-grid {{
                 width: 100% !important; max-width: 100% !important; min-width: 0 !important;
                 box-sizing: border-box !important; border-collapse: collapse;
@@ -14862,21 +14924,22 @@ def build_full_a4_report_html():
             .page-p1 table:not(.sign-table) th,
             .page-p1 table:not(.sign-table) td {{
                 font-size: 11px !important;
-                padding: 5px 3px !important;
+                padding: 4px 6px !important;
             }}
             table:not(.sign-table), .table-scroll table:not(.sign-table) {{ border: 1px solid #000; }}
             th, td {{ border: 1px solid #000 !important; }}
             .report-sheet .header-Title,
             .report-sheet .section-badge {{
-                font-size: 15px !important; font-weight: 700;
+                font-size: 12.5px !important; font-weight: 700;
             }}
             .report-sheet .box-content:not(.autofit-box),
             .report-sheet .header-box,
             .report-sheet .photo-meta,
             .report-sheet p,
             .report-sheet li {{
-                font-size: 15px !important; font-weight: 600;
+                font-size: 11.5px !important; font-weight: 600;
             }}
+            .a4-sheet .section-box,
             .page .section-box,
             .page .content-box,
             .page .report-box,
@@ -14885,20 +14948,36 @@ def build_full_a4_report_html():
             .a4-page .content-box,
             .a4-page .report-box,
             .a4-page .box-content.autofit-box {{
-                font-size: var(--shared-box-font, 13.5px) !important;
-                line-height: var(--shared-line-height, 1.60) !important;
+                font-size: 11.5px !important;
+                line-height: 1.5 !important;
                 font-weight: 600;
             }}
             .page .statute-quote,
             .page .statute-line,
             .a4-page .statute-quote,
             .a4-page .statute-line {{
-                font-size: calc(var(--shared-box-font, 13.5px) * 0.93) !important;
+                font-size: 11px !important;
                 color: #1d4e89 !important;
             }}
             .report-sheet th,
-            .report-sheet td {{ font-size: 14px !important; font-weight: 600; }}
+            .report-sheet td {{ font-size: 11.5px !important; font-weight: 600; }}
             .report-sheet th {{ font-weight: 700; }}
+            .photo-grid {{
+                gap: 4mm !important;
+                margin-bottom: 8mm !important;
+            }}
+            .photo-card img {{
+                height: 58mm !important;
+                max-height: 58mm !important;
+                width: 100% !important;
+                object-fit: contain !important;
+            }}
+            .footer-page-num {{
+                display: block !important;
+                text-align: center !important;
+                font-size: 10px !important;
+                margin-top: 1.5mm !important;
+            }}
             table.sign-table {{
                 display: table !important;
                 table-layout: fixed !important;
@@ -14966,52 +15045,50 @@ def build_full_a4_report_html():
                 break-before: avoid !important;
             }}
             .photo-annex {{
-                overflow: visible !important;
-                height: auto !important;
-                max-height: none !important;
-                min-height: 274mm !important;
-                padding: 5mm 6mm !important;
-                width: 100% !important;
-                max-width: 100% !important;
+                overflow: hidden !important;
+                height: 297mm !important;
+                max-height: 297mm !important;
+                min-height: 297mm !important;
+                padding: 10mm 12mm 10mm 12mm !important;
+                width: 210mm !important;
+                max-width: 210mm !important;
                 box-sizing: border-box !important;
             }}
-            .photo-annex .photo-card, .photo-annex .photo-meta {{ overflow: visible; max-height: none; }}
-            .photo-annex .header-logo img {{ height: 72px; max-width: 80px; }}
-            .header-logo img {{ height: 110px; max-width: 120px; }}
+            .photo-annex .photo-card, .photo-annex .photo-meta {{ overflow: hidden; }}
+            .photo-annex .header-logo img {{ height: 64px; max-width: 72px; }}
+            .header-logo img {{ height: 64px; max-width: 72px; }}
             .page-p1 .p1-body-flex {{
                 flex: 1 1 auto !important;
                 display: flex !important;
                 flex-direction: column !important;
-                justify-content: space-between !important;
-                padding: 3mm 0 7mm 0 !important;
+                justify-content: flex-start !important;
+                gap: 2mm !important;
+                padding: 0 0 2mm 0 !important;
                 min-height: 0 !important;
+                overflow: hidden !important;
             }}
-            .page-p1:not(.compact-rows) .p1-section-group th {{
-                padding: 9px 8px !important;
-                font-size: 12.5px !important;
-            }}
-            .page-p1:not(.compact-rows) .p1-section-group td {{
-                padding: 12px 8px !important;
-                font-size: 12.5px !important;
-            }}
-            .page-p1:not(.compact-rows) .section-title,
-            .page-p1:not(.compact-rows) .badge-title,
-            .page-p1:not(.compact-rows) .section-badge {{
-                margin-bottom: 6px !important;
-                padding: 5px 18px !important;
-            }}
+            .page-p1 .p1-section-group th,
+            .page-p1 .p1-section-group td,
+            .page-p1:not(.compact-rows) .p1-section-group th,
+            .page-p1:not(.compact-rows) .p1-section-group td,
             .page-p1.compact-rows .p1-section-group th,
             .page-p1.compact-rows .p1-section-group td {{
-                padding: 5px 6px !important;
+                padding: 4px 6px !important;
                 font-size: 11px !important;
+            }}
+            .page-p1 .section-badge,
+            .page-p1:not(.compact-rows) .section-badge {{
+                margin: 3mm auto !important;
+                padding: 3px 14px !important;
             }}
             .page-p3 .p3-body-flex {{
                 flex: 1 1 auto !important;
                 display: flex !important;
                 flex-direction: column !important;
                 justify-content: space-between !important;
-                padding: 4mm 0 7mm 0 !important;
+                padding: 2mm 0 2mm 0 !important;
                 min-height: 0 !important;
+                overflow: hidden !important;
             }}
             .page-p3 table:not(.sign-table) th {{
                 padding: 8px 10px !important;
@@ -15125,6 +15202,20 @@ def build_full_a4_report_html():
     
 </style>
     <script>
+    function _a4CollectSheets() {{
+      var sheet = document.querySelector(".report-sheet") || document.body;
+      return sheet.querySelectorAll(".a4-sheet, .page.report-page, .a4-page");
+    }}
+    function numberA4Sheets() {{
+      var pages = _a4CollectSheets();
+      var total = pages.length;
+      for (var i = 0; i < total; i++) {{
+        var curNodes = pages[i].querySelectorAll(".a4-page-current");
+        var totNodes = pages[i].querySelectorAll(".a4-page-total");
+        for (var c = 0; c < curNodes.length; c++) curNodes[c].textContent = String(i + 1);
+        for (var t = 0; t < totNodes.length; t++) totNodes[t].textContent = String(total);
+      }}
+    }}
     function fitReportFrame() {{
       var bar = document.querySelector(".no-print");
       var sheet = document.querySelector(".report-sheet");
@@ -15132,7 +15223,7 @@ def build_full_a4_report_html():
       if (bar) height += bar.offsetHeight;
       if (sheet) {{
         var pageSum = 0;
-        var pages = sheet.querySelectorAll(".page, .a4-page");
+        var pages = _a4CollectSheets();
         for (var i = 0; i < pages.length; i++) {{
           pageSum += Math.max(pages[i].offsetHeight || 0, pages[i].scrollHeight || 0) + 24;
         }}
@@ -15235,12 +15326,12 @@ def build_full_a4_report_html():
       }});
     }}
     function autoBalanceReportPages() {{
-      /* قياس .report-page بـ 280mm (مساحة الطباعة داخل هوامش 10mm)؛ صفّر min-height قبل القياس */
-      var pages = document.querySelectorAll(".report-page, .a4-page, .page");
-      var initialBase = 13.5;
+      /* مساحة المحتوى داخل ورقة 297mm بهوامش 10mm: ~277mm صافية للتوازن */
+      var pages = _a4CollectSheets();
+      var initialBase = 11.5;
       var minFont = 10.5;
       var step = 0.25;
-      var lineHeight = 1.42;
+      var lineHeight = 1.5;
       document.documentElement.style.setProperty("--shared-box-font", initialBase.toFixed(2) + "px");
       document.documentElement.style.setProperty("--shared-line-height", String(lineHeight));
       for (var p = 0; p < pages.length; p++) {{
@@ -15258,22 +15349,23 @@ def build_full_a4_report_html():
         );
         if (!boxes.length) continue;
         var ruler = document.createElement("div");
-        ruler.style.cssText = "position:absolute;top:0;left:0;width:1px;height:268mm;visibility:hidden;pointer-events:none;";
+        ruler.style.cssText = "position:absolute;top:0;left:0;width:1px;height:255mm;visibility:hidden;pointer-events:none;";
         page.appendChild(ruler);
-        var maxH = ruler.offsetHeight || 1116;
+        var maxH = ruler.offsetHeight || 960;
         page.removeChild(ruler);
-        /* قبل الحلقة: صفّر min-height وheight auto وهامش تذييل 8px مؤقتاً */
-        page.style.setProperty("min-height", "0", "important");
-        page.style.setProperty("height", "auto", "important");
-        page.style.setProperty("max-height", "none", "important");
-        page.style.setProperty("overflow", "visible", "important");
-        if (footer) footer.style.setProperty("margin-top", "8px", "important");
-        var body = page.querySelector(".page-body, .page-body-flex, .autofit-page-body");
+        page.style.setProperty("width", "210mm", "important");
+        page.style.setProperty("height", "297mm", "important");
+        page.style.setProperty("min-height", "297mm", "important");
+        page.style.setProperty("max-height", "297mm", "important");
+        page.style.setProperty("padding", "10mm 12mm", "important");
+        page.style.setProperty("overflow", "hidden", "important");
+        if (footer) footer.style.setProperty("margin-top", "auto", "important");
+        var body = page.querySelector(".page-body, .page-body-flex, .autofit-page-body, .a4-sheet-body, .p1-body-flex, .p3-body-flex");
         var badges = page.querySelectorAll(".section-badge");
         function applyBalanceFont(fontPx) {{
           _a4SetLastBoxGrow(page, 0);
           _a4ApplySharedFont(page, fontPx, lineHeight);
-          if (body) body.style.setProperty("gap", "6px", "important");
+          if (body) body.style.setProperty("gap", "4px", "important");
           for (var bi = 0; bi < boxes.length; bi++) {{
             var bx = boxes[bi];
             if (bx.closest && bx.closest(".sign-table")) continue;
@@ -15281,16 +15373,15 @@ def build_full_a4_report_html():
             bx.style.setProperty("line-height", String(lineHeight), "important");
             bx.style.setProperty("height", "auto", "important");
             bx.style.setProperty("max-height", "none", "important");
-            bx.style.setProperty("overflow", "visible", "important");
+            bx.style.setProperty("overflow", "hidden", "important");
             bx.style.setProperty("flex-shrink", "0", "important");
           }}
           for (var b = 0; b < badges.length; b++) {{
-            badges[b].style.setProperty("font-size", Math.max(12.5, fontPx).toFixed(2) + "px", "important");
+            badges[b].style.setProperty("font-size", Math.max(11.5, fontPx).toFixed(2) + "px", "important");
           }}
         }}
         var fontPx = initialBase;
         applyBalanceFont(fontPx);
-        /* لا تصغّر إن المحتوى ≤ maxH؛ إن زاد قلّل 0.25px وتوقف عند أول مقاس يدخل */
         if (page.scrollHeight > maxH + 0.5) {{
           while (fontPx > minFont + 0.001) {{
             fontPx = Math.max(minFont, +(fontPx - step).toFixed(2));
@@ -15299,33 +15390,36 @@ def build_full_a4_report_html():
             if (fontPx <= minFont + 0.001) break;
           }}
         }}
-        /* للشاشة: min-height مرن؛ الطباعة min-height 274mm بلا قصّ overflow */
-        page.style.minHeight = "274mm";
+        page.style.setProperty("height", "297mm", "important");
+        page.style.setProperty("min-height", "297mm", "important");
+        page.style.setProperty("max-height", "297mm", "important");
         if (footer) footer.style.setProperty("margin-top", "auto", "important");
       }}
+      numberA4Sheets();
       fitReportFrame();
     }}
     function autoFitReportPages() {{ autoBalanceReportPages(); }}
     function _clearPrintMinHeights() {{
-      var pages = document.querySelectorAll(".page, .a4-page, .report-page");
+      var pages = _a4CollectSheets();
       for (var i = 0; i < pages.length; i++) {{
-        pages[i].style.removeProperty("min-height");
-        pages[i].style.setProperty("width", "100%", "important");
-        pages[i].style.setProperty("height", "auto", "important");
-        pages[i].style.setProperty("max-height", "none", "important");
-        pages[i].style.setProperty("min-height", "274mm", "important");
+        pages[i].style.setProperty("width", "210mm", "important");
+        pages[i].style.setProperty("height", "297mm", "important");
+        pages[i].style.setProperty("max-height", "297mm", "important");
+        pages[i].style.setProperty("min-height", "297mm", "important");
         pages[i].style.setProperty("margin", "0", "important");
-        pages[i].style.setProperty("overflow", "visible", "important");
+        pages[i].style.setProperty("padding", "10mm 12mm", "important");
+        pages[i].style.setProperty("overflow", "hidden", "important");
         pages[i].style.setProperty("display", "flex", "important");
         pages[i].style.setProperty("flex-direction", "column", "important");
         pages[i].style.setProperty("justify-content", "space-between", "important");
       }}
+      numberA4Sheets();
     }}
     function _scheduleAutoBalance() {{
       autoBalanceReportPages();
       setTimeout(autoBalanceReportPages, 60);
       setTimeout(autoBalanceReportPages, 250);
-      setTimeout(fitReportFrame, 320);
+      setTimeout(function() {{ numberA4Sheets(); fitReportFrame(); }}, 320);
     }}
     document.addEventListener("DOMContentLoaded", _scheduleAutoBalance);
     window.addEventListener("load", _scheduleAutoBalance);
@@ -15350,7 +15444,7 @@ def build_full_a4_report_html():
         <div class="report-sheet">
         <div class="{p1_page_class}">
             {build_header()}
-            <div class="p1-body-flex">
+            <div class="p1-body-flex a4-sheet-body">
                 <div class="p1-section-group">
                     <div class="section-badge">تقرير حادث مروري</div>
                     <div class="section-badge badge-sub">معلومات الحادث</div>
@@ -15373,19 +15467,34 @@ def build_full_a4_report_html():
                     </table></div>
                     {drivers_license_summary_html}
                 </div>
-                {f'''<div class="p1-section-group">
+                {"" if _split_vehicles_page else (f'''<div class="p1-section-group">
                     <div class="section-badge badge-sub">معلومات المركبات</div>
                     <div class="table-scroll"><table>
                         <tr>{vehicles_head}</tr>
                         {vehicles_rows}
                     </table></div>
-                </div>''' if vehicles_rows.strip() else ""}
+                </div>''' if vehicles_rows.strip() else "")}
             </div>
             {official_footer_html}
         </div>
-        <div class="page report-page page-flow page-p2">
+        {(f'''
+        <div class="a4-sheet page report-page page-flow page-p1-vehicles">
             {build_header()}
-            <div class="page-body page-body-flex autofit-page-body">
+            <div class="a4-sheet-body p1-body-flex">
+                <div class="p1-section-group">
+                    <div class="section-badge">معلومات المركبات</div>
+                    <div class="table-scroll"><table>
+                        <tr>{vehicles_head}</tr>
+                        {vehicles_rows}
+                    </table></div>
+                </div>
+            </div>
+            {official_footer_html}
+        </div>
+        ''' if _split_vehicles_page else "")}
+        <div class="a4-sheet page report-page page-flow page-p2">
+            {build_header()}
+            <div class="page-body page-body-flex autofit-page-body a4-sheet-body">
             <div class="a4-keep-together">
             <div class="section-badge">نتائج الحادث</div>
             <div class="box-content autofit-box section-box content-box report-box results-box" data-autofit="results">{results_html}</div>
@@ -15394,13 +15503,27 @@ def build_full_a4_report_html():
             <div class="section-badge">كيفية وقوع الحادث</div>
             <div class="box-content autofit-box section-box content-box report-box how-happened-box" data-autofit="how">{acc_how_html}</div>
             </div>
-            {liability_html}
+            {"" if _split_liability_page else liability_html}
             </div>
             {official_footer_html}
         </div>
-            <div class="page report-page page-three page-flow page-p3">
+        {(f'''
+        <div class="a4-sheet page report-page page-flow page-liability">
             {build_header()}
-            <div class="p3-body-flex page-body page-body-flex">
+            <div class="page-body page-body-flex autofit-page-body a4-sheet-body">
+                <div class="section-badge">تابع / الرأي والمسؤولية</div>
+                {liability_html.replace(
+                    '<div class="section-badge">الرأي والمسؤولية</div>',
+                    '',
+                    1,
+                )}
+            </div>
+            {official_footer_html}
+        </div>
+        ''' if _split_liability_page else "")}
+            <div class="a4-sheet page report-page page-three page-flow page-p3">
+            {build_header()}
+            <div class="p3-body-flex page-body page-body-flex a4-sheet-body">
                 <div class="table-scroll"><table>
                     <tr><th>طبيعة وتصنيف الحادث</th></tr>
                     <tr><td>{html.escape(accident_nature_val or "")}</td></tr>
