@@ -60,23 +60,12 @@ MEDIA_KEYS = (
     "aerial_sketch_data_url",
     "aerial_data_url",
     "satellite_img_b64",
-    "kroky_image",
-    "kroky",
-    "sketch_image",
-    "sketch_b64",
     "_saved_asphalt_state",
     "saved_asphalt_state",
     "_saved_satellite_state",
     "saved_satellite_state",
     "gallery_photos",
     "accident_photos_data",
-    "photos",
-    "images",
-    "uploaded_photos",
-    "deleted_photo_ids",
-    "deleted_photo_fingerprints",
-    "uploaded_ids",
-    "processed_file_keys",
     "include_sketch",
     "include_aerial",
     "aerial_place",
@@ -394,8 +383,6 @@ def _pack_obj(obj: Any, depth: int = 0) -> Any:
         return out
     if isinstance(obj, (list, tuple)):
         return [_pack_obj(x, depth + 1) for x in obj]
-    if isinstance(obj, set):
-        return [_pack_obj(x, depth + 1) for x in sorted((str(i) for i in obj), key=str)]
     if isinstance(obj, str) and obj.startswith("data:"):
         return obj
     try:
@@ -669,102 +656,9 @@ def _force_restore_keys(session: dict, extra: dict | None, keys) -> int:
     return restored
 
 
-def _normalize_gallery_entry_local(entry: Any, index: int = 0) -> dict | None:
-    """تطبيع عنصر صورة داخل الخزنة إلى {id,b64,caption}."""
-    if isinstance(entry, dict):
-        b64 = ""
-        for key in ("b64", "base64", "image", "data", "src", "data_url", "url", "photo", "img"):
-            val = entry.get(key)
-            if isinstance(val, str) and val.startswith("data:image/"):
-                b64 = val
-                break
-            if isinstance(val, (bytes, bytearray)) and val:
-                try:
-                    b64 = "data:image/jpeg;base64," + __import__("base64").b64encode(bytes(val)).decode("ascii")
-                    break
-                except Exception:
-                    continue
-        if not b64:
-            return None
-        eid = str(entry.get("id") or entry.get("uid") or entry.get("key") or f"restored_{index}").strip()
-        caption = str(entry.get("caption") or entry.get("comment") or entry.get("note") or "").strip()
-        return {"id": eid or f"restored_{index}", "b64": b64, "caption": caption}
-    if isinstance(entry, str) and entry.startswith("data:image/"):
-        return {"id": f"restored_{index}", "b64": entry, "caption": ""}
-    if isinstance(entry, (bytes, bytearray)) and entry:
-        try:
-            b64 = "data:image/jpeg;base64," + __import__("base64").b64encode(bytes(entry)).decode("ascii")
-            return {"id": f"restored_{index}", "b64": b64, "caption": ""}
-        except Exception:
-            return None
-    return None
-
-
-def _merge_gallery_from_sources(*sources) -> list:
-    merged = []
-    by_id = {}
-    for source in sources:
-        if not isinstance(source, list):
-            continue
-        for idx, item in enumerate(source):
-            norm = _normalize_gallery_entry_local(item, idx)
-            if not norm:
-                continue
-            prev = by_id.get(norm["id"])
-            if prev is None:
-                by_id[norm["id"]] = norm
-                merged.append(norm)
-                continue
-            if len(norm.get("b64") or "") > len(prev.get("b64") or ""):
-                prev["b64"] = norm["b64"]
-            if norm.get("caption") and not prev.get("caption"):
-                prev["caption"] = norm["caption"]
-    return merged
-
-
 def _force_restore_media(session: dict, media: dict | None = None) -> int:
     """استرجاع قسري لمفاتيح الوسائط حتى لو وُجدت قيم فارغة في الجلسة."""
     restored = _force_restore_keys(session, media, MEDIA_KEYS)
-    # دمج قوائم الصور من المفاتيح القديمة/الجديدة بدل استبدال خاطئ
-    merged_sources = []
-    for bag in (media, session):
-        if not isinstance(bag, dict):
-            continue
-        for key in ("gallery_photos", "accident_photos_data", "photos", "images", "uploaded_photos"):
-            raw = bag.get(key)
-            try:
-                unpacked = _unpack_obj(raw) if raw is not None else None
-            except Exception:
-                unpacked = raw
-            if isinstance(unpacked, list):
-                merged_sources.append(unpacked)
-    current = st.session_state.get("gallery_photos")
-    if isinstance(current, list):
-        merged_sources.append(current)
-    gallery = _merge_gallery_from_sources(*merged_sources)
-    if gallery:
-        st.session_state["gallery_photos"] = gallery
-        st.session_state["accident_photos_data"] = list(gallery)
-        st.session_state["photos"] = list(gallery)
-        st.session_state["images"] = list(gallery)
-        restored += 1
-    # ترحيل مفاتيح الكروكي القديمة
-    for legacy_key in ("kroky_image", "kroky", "sketch_image", "sketch_b64"):
-        val = None
-        if isinstance(media, dict) and legacy_key in media:
-            val = media.get(legacy_key)
-        elif isinstance(session, dict) and legacy_key in session:
-            val = session.get(legacy_key)
-        try:
-            val = _unpack_obj(val) if val is not None else None
-        except Exception:
-            pass
-        if isinstance(val, str) and val.startswith("data:image/"):
-            current_sketch = str(st.session_state.get("sketch_data_url") or "")
-            if (not current_sketch.startswith("data:image/")) or len(val) > len(current_sketch):
-                st.session_state["sketch_data_url"] = val
-                restored += 1
-            break
     if str(st.session_state.get("aerial_sketch_data_url") or "").startswith("data:"):
         st.session_state["aerial_data_url"] = st.session_state.get("aerial_sketch_data_url")
     asphalt = st.session_state.get("_saved_asphalt_state") or st.session_state.get("saved_asphalt_state")
@@ -794,7 +688,9 @@ def _force_restore_tab3(session: dict, tab3: dict | None = None) -> int:
 
 def restore_full_workspace() -> bool:
     """يسترجع whitelist البيانات فقط — بلا حلقة تعيين على كل session_state."""
-    first = not st.session_state.get("_BAYYINAH_RESTORED_OK_")
+    # الاستعادة من القرص مرة واحدة لكل جلسة فقط — لا قراءة pickle ثقيلة في كل rerun
+    if st.session_state.get("_BAYYINAH_RESTORED_OK_"):
+        return False
     st.session_state["_BAYYINAH_RESTORED_OK_"] = True
     if not _STORE_FILE.exists():
         return False
@@ -808,44 +704,43 @@ def restore_full_workspace() -> bool:
             return False
         restored = 0
         whitelist = _data_whitelist()
-        if first:
-            for ks in whitelist:
-                if ks in MEDIA_KEYS or ks in TAB3_KEYS:
-                    continue  # تُعالج قسرياً أدناه
-                if _is_ui_widget_key(ks):
-                    # رحّل القيم القديمة إن وُجدت
-                    if ks in _SAVED_ACC_KEY_MAP and ks in session:
-                        try:
-                            val = _unpack_obj(session[ks])
-                        except Exception:
-                            continue
-                        if _safe_assign_session(ks, val):
-                            restored += 1
-                    continue
-                if ks not in session:
-                    continue
-                if ks in st.session_state and not _is_blank_media(st.session_state.get(ks)):
-                    continue
-                try:
-                    val = _unpack_obj(session[ks])
-                except Exception:
-                    continue
-                if _safe_assign_session(ks, val):
-                    restored += 1
-            # ترحيل p1_acc_* القديمة → saved_acc_*
-            for widget_key, saved_key in _SAVED_ACC_KEY_MAP.items():
-                if saved_key in st.session_state and not _is_blank_media(st.session_state.get(saved_key)):
-                    continue
-                src = session.get(saved_key, session.get(widget_key))
-                if src is None:
-                    continue
-                try:
-                    val = _unpack_obj(src)
-                except Exception:
-                    continue
-                if not _is_blank_media(val):
-                    st.session_state[saved_key] = val
-                    restored += 1
+        for ks in whitelist:
+            if ks in MEDIA_KEYS or ks in TAB3_KEYS:
+                continue  # تُعالج قسرياً أدناه
+            if _is_ui_widget_key(ks):
+                # رحّل القيم القديمة إن وُجدت
+                if ks in _SAVED_ACC_KEY_MAP and ks in session:
+                    try:
+                        val = _unpack_obj(session[ks])
+                    except Exception:
+                        continue
+                    if _safe_assign_session(ks, val):
+                        restored += 1
+                continue
+            if ks not in session:
+                continue
+            if ks in st.session_state and not _is_blank_media(st.session_state.get(ks)):
+                continue
+            try:
+                val = _unpack_obj(session[ks])
+            except Exception:
+                continue
+            if _safe_assign_session(ks, val):
+                restored += 1
+        # ترحيل p1_acc_* القديمة → saved_acc_*
+        for widget_key, saved_key in _SAVED_ACC_KEY_MAP.items():
+            if saved_key in st.session_state and not _is_blank_media(st.session_state.get(saved_key)):
+                continue
+            src = session.get(saved_key, session.get(widget_key))
+            if src is None:
+                continue
+            try:
+                val = _unpack_obj(src)
+            except Exception:
+                continue
+            if not _is_blank_media(val):
+                st.session_state[saved_key] = val
+                restored += 1
         restored += _force_restore_media(session, media if isinstance(media, dict) else {})
         restored += _force_restore_tab3(session, tab3 if isinstance(tab3, dict) else {})
         return restored > 0
@@ -854,21 +749,8 @@ def restore_full_workspace() -> bool:
 
 
 def ensure_media_every_cycle() -> None:
-    """استرجاع الوسائط والتبويب3 في كل دورة — دون حذف مفاتيح غير معروضة."""
-    if st.session_state.get("_BAYYINAH_SKIP_AUTOSAVE_"):
-        return
-    if not _STORE_FILE.exists():
-        return
-    try:
-        with open(_STORE_FILE, "rb") as fh:
-            payload = pickle.load(fh)
-        session = (payload or {}).get("session") or {}
-        media = (payload or {}).get("media") or {}
-        tab3 = (payload or {}).get("tab3") or {}
-        _force_restore_media(session if isinstance(session, dict) else {}, media if isinstance(media, dict) else {})
-        _force_restore_tab3(session if isinstance(session, dict) else {}, tab3 if isinstance(tab3, dict) else {})
-    except Exception:
-        pass
+    """معطّل: لا قراءة pickle/وسائط ثقيلة تلقائياً في كل دورة تشغيل."""
+    return
 
 
 def clear_full_workspace() -> None:
@@ -886,87 +768,22 @@ def clear_full_workspace() -> None:
                 child.unlink()
         except Exception:
             pass
-    # امسح أيضاً المسودة النشطة للعارضة إن وُجدت (لا تُمسح إلا مع حادث جديد)
-    try:
-        if get_active_dept_id() == "ardah":
-            active_draft = _APP_ROOT / "active_draft_aridah.json"
-            if active_draft.is_file():
-                active_draft.unlink()
-    except Exception:
-        pass
     for key in list(MEDIA_KEYS) + list(TAB3_KEYS):
         st.session_state.pop(key, None)
     st.session_state["_BAYYINAH_CLEAR_BROWSER_SKETCH_"] = True
 
 
 def activate(app_file: str | None = None) -> None:
-    """يُستدعى بعد set_page_config لاستعادة الحالة قبل بناء الواجهة."""
+    """يُستدعى بعد set_page_config لاستعادة الحالة قبل بناء الواجهة (مرة واحدة لكل جلسة)."""
     _ensure_dir()
     restore_full_workspace()
-    ensure_media_every_cycle()
 
 
 def finalize_run() -> None:
-    """حفظ تلقائي خفيف في نهاية كل تشغيل (تنقل تبويبات/إعادة رسم)."""
-    if st.session_state.get("_BAYYINAH_SKIP_AUTOSAVE_"):
-        return
-    if not (
-        st.session_state.get("saved_acc_number")
-        or st.session_state.get("p1_acc_number")
-        or st.session_state.get("parties")
-        or st.session_state.get("sketch_data_url")
-        or st.session_state.get("aerial_sketch_data_url")
-        or st.session_state.get("_saved_asphalt_state")
-        or st.session_state.get("gallery_photos")
-        or st.session_state.get("selected_articles")
-        or st.session_state.get(FORM_SHADOW_KEY)
-        or st.session_state.get("accident_results")
-    ):
-        return
-    save_full_workspace(reason="autosave")
-    # مرآة JSON للمسودة النشطة (العارضة) بجانب خزنة pickle
-    try:
-        if get_active_dept_id() == "ardah":
-            # فضّل آلية persist_active_draft_aridah من وحدة التشغيل (تشمل Base64)
-            try:
-                import sys
-                _app_mod = sys.modules.get("__main__")
-                if _app_mod is None or not hasattr(_app_mod, "persist_active_draft_aridah"):
-                    _app_mod = sys.modules.get("app")
-                if _app_mod is not None and hasattr(_app_mod, "persist_active_draft_aridah"):
-                    _app_mod.persist_active_draft_aridah(reason="persistence_autosave")
-                    return
-            except Exception:
-                pass
-            gallery = st.session_state.get("gallery_photos") or st.session_state.get("accident_photos_data") or []
-            mirror = {
-                "saved_acc_number": st.session_state.get("saved_acc_number") or st.session_state.get("p1_acc_number"),
-                "saved_acc_location": st.session_state.get("saved_acc_location") or st.session_state.get("p1_acc_location"),
-                "saved_acc_cause": st.session_state.get("saved_acc_cause") or st.session_state.get("p1_acc_cause"),
-                "parties": st.session_state.get("parties"),
-                "vehicles": st.session_state.get("vehicles"),
-                "selected_articles": st.session_state.get("selected_articles"),
-                "selected_article_parties": st.session_state.get("selected_article_parties"),
-                "accident_results": st.session_state.get("accident_results"),
-                "technical_description": st.session_state.get("technical_description"),
-                "p1_reasons": st.session_state.get("p1_reasons"),
-                "p2_reasons": st.session_state.get("p2_reasons"),
-                "liability_ratio_select": st.session_state.get("liability_ratio_select"),
-                "gallery_photos": gallery,
-                "accident_photos_data": gallery,
-                "sketch_data_url": st.session_state.get("sketch_data_url") or "",
-                "aerial_sketch_data_url": st.session_state.get("aerial_sketch_data_url") or st.session_state.get("aerial_data_url") or "",
-                "active_draft_kind": "aridah",
-                "active_draft_reason": "persistence_autosave",
-            }
-            active_path = _APP_ROOT / "active_draft_aridah.json"
-            if not active_path.exists():
-                active_path.write_text(json.dumps(mirror, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
-    except Exception:
-        pass
+    """معطّل: الحفظ فقط بزر 💾 اليدوي — لا كتابة تلقائية في نهاية كل rerun."""
+    return
 
 
 def on_tab_change() -> None:
-    """يُربط بـ on_change لراديو التبويبات — يحفظ دون مسح مفاتيح التبويب3 أو الصور."""
-    # لا تحذف مفاتيح غير المعروضة؛ فقط احفظ اللقطة
-    save_full_workspace(reason="tab_change")
+    """معطّل: لا حفظ قرصي عند التنقل — ثبات التبويبات وسرعة لحظية."""
+    return
