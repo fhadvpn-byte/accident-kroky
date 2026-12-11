@@ -796,7 +796,8 @@ ARTICLES_SECTION_SUPPORTING: list[dict[str, Any]] = [
         "violationTable": "3",
         "resultPoint": "القيادة برخصة قيادة صلاحيتها منتهية.",
         "technicalDraft": "تبين أن السائق يقود برخصة قيادة صلاحيتها منتهية وقت الحادث.",
-        "legalOpinion": "مخالفة المادة (33) من نظام المرور والفقرة (9) من جدول المخالفات رقم (3) للقيادة برخصة قيادة صلاحيتها منتهية.",
+        "legalOpinion": "المادة (33) من نظام المرور والفقرة (9) من جدول المخالفات رقم (3) الملحق بالنظام، والتي تنص على: ( القيادة برخصة قيادة صلاحيتها منتهية ).",
+        "compactConviction": "المادة (33) من نظام المرور والفقرة (9) من جدول المخالفات رقم (3) الملحق بالنظام، والتي تنص على: ( القيادة برخصة قيادة صلاحيتها منتهية ).",
     },
     {
         "id": "art_77",
@@ -2047,6 +2048,14 @@ def _apply_split_articles() -> None:
         if news:
             _TRAFFIC_ARTICLE_ID_ALIASES[old] = news[0]
     refresh_all_compact_convictions()
+    _expired = TRAFFIC_LAW_BY_ID.get("art_33_expired")
+    if isinstance(_expired, dict):
+        _expired_line = (
+            "المادة (33) من نظام المرور والفقرة (9) من جدول المخالفات رقم (3) الملحق بالنظام، "
+            "والتي تنص على: ( القيادة برخصة قيادة صلاحيتها منتهية )."
+        )
+        _expired["compactConviction"] = _expired_line
+        _expired["legalOpinion"] = _expired_line
     # تحقق دفاعي: لا تترك | في نصوص المواد المعروضة
     for art in TRAFFIC_LAW_BY_ID.values():
         for field in ("compactConviction", "resultPoint", "label", "technicalDraft"):

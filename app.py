@@ -2011,8 +2011,18 @@ def _clone_page1_value(value):
 QUALIFICATION_EXEMPT = "➖ لا يُطالب برخصة"
 QUALIFICATION_FLEEING = "غير معروف (هروب)"
 QUALIFICATION_UNKNOWN = "غير معروف"
+QUALIFICATION_EXPIRED = "رخصة منتهية"
+EXPIRED_LICENSE_OFFICIAL_LINE = (
+    "المادة (33) من نظام المرور والفقرة (9) من جدول المخالفات رقم (3) الملحق بالنظام، "
+    "والتي تنص على: ( القيادة برخصة قيادة صلاحيتها منتهية )."
+)
+EXPIRED_LICENSE_DECEASED_LINE = (
+    "علماً بأن المخالفات المرورية الإدارية تسقط عن المتوفى بموجب المادة (79/2) من نظام المرور، "
+    "دون إخلال بما يتقرر للحقوق الخاصة شرعاً ونظاماً."
+)
 QUALIFICATION_OPTIONS = [
     "مؤهل للقيادة",
+    QUALIFICATION_EXPIRED,
     "غير مؤهل للقيادة",
     QUALIFICATION_FLEEING,
     QUALIFICATION_UNKNOWN,
@@ -2273,6 +2283,8 @@ def normalize_driving_qualification(val, role=None):
         if role is not None and not _is_non_driver_role(role):
             return "مؤهل للقيادة"
         return QUALIFICATION_EXEMPT
+    if "منته" in text and "رخص" in text:
+        return QUALIFICATION_EXPIRED
     if text == "غير مؤهل للقيادة" or (text.startswith("غير") and "مؤهل" in text):
         return "غير مؤهل للقيادة"
     if "غير" in text and "مؤهل" in text:
@@ -2346,6 +2358,16 @@ def _is_unqualified_driver_party(party) -> bool:
         return False
     return qual == "غير مؤهل للقيادة"
 
+def _is_expired_license_driver(party) -> bool:
+    """سائق برخصة منتهية فقط — ليس راكباً ولا غير مؤهل."""
+    if not party or not isinstance(party, dict):
+        return False
+    item = _sanitize_party_row(party)
+    if _is_non_driver_role(item.get("المشاركة")):
+        return False
+    return item.get("التأهيل") == QUALIFICATION_EXPIRED
+
+
 def _is_qualified_driver_party(party) -> bool:
     if not party:
         return False
@@ -2407,6 +2429,20 @@ def _reason_line_is_art32_license(raw: str) -> bool:
         return True
     return False
 
+
+def _reason_line_is_expired_license(raw: str) -> bool:
+    """سطر مخالفة الرخصة المنتهية فقط — لا يطابق عدم حمل الرخصة ولا المادة (32)."""
+    text = str(raw or "")
+    if "صلاحيتها منتهية" in text or QUALIFICATION_EXPIRED in text:
+        return True
+    if "عدم الحمل" in text or "دون حمل" in text or "حمل الرخصة" in text:
+        return False
+    return bool(
+        re.search(r"المادة\s*\(\s*33\s*\)", text)
+        and "جدول" in text
+        and re.search(r"\(\s*9\s*\)", text)
+    )
+
 def _render_party_role_cards(rows):
     cards = []
     for item in rows or []:
@@ -2433,6 +2469,11 @@ def _render_party_role_cards(rows):
             glow = "rgba(100,116,139,0.18)"
             body = "💺 راكب | لا يُطالب برخصة قيادة"
             role_label = html.escape(role or "راكب")
+        elif qual == QUALIFICATION_EXPIRED:
+            accent = "#b45309"
+            glow = "rgba(245,158,11,0.28)"
+            body = "رخصة منتهية"
+            role_label = "سائق"
         elif qual == "غير مؤهل للقيادة":
             accent = "#dc2626"
             glow = "rgba(245,158,11,0.28)"
@@ -2494,6 +2535,12 @@ def _party_qualification_cell_html(role, qual) -> str:
             '<span style="display:inline-block; padding:2px 10px; border-radius:4px; '
             'background:#f1f5f9; color:#475569; border:1px dashed #94a3b8; '
             f'font-size:11px; font-weight:600;">{badge_txt}</span>'
+        )
+    if normalized == QUALIFICATION_EXPIRED:
+        return (
+            '<span style="display:inline-block; padding:2px 10px; border-radius:4px; '
+            'background:#fff7ed; color:#9a3412; border:1px solid #fdba74; '
+            'font-size:11px; font-weight:700;">رخصة منتهية</span>'
         )
     if normalized == "غير مؤهل للقيادة":
         return (
@@ -2892,6 +2939,7 @@ def _records_from_dynamic_parties(vault):
             qual.strip() and qual not in (
                 "مؤهل (رخصة سارية)",
                 "مؤهل للقيادة",
+                QUALIFICATION_EXPIRED,
                 QUALIFICATION_EXEMPT,
                 QUALIFICATION_FLEEING,
                 QUALIFICATION_UNKNOWN,
@@ -3805,6 +3853,60 @@ def _clear_zero_ratio_liability_reasons(p1_ratio: int, p2_ratio: int) -> None:
     if changed:
         st.session_state.pop("liability_html", None)
         st.session_state.pop(SAVED_OPINION_TEXT, None)
+
+
+def _sync_expired_license_reasons(p1_ratio=None, p2_ratio=None) -> None:
+    """أدرج سطر الرخصة المنتهية في أسباب الطرف إن كانت نسبته أكبر من صفر، واحذفه عند العودة إلى مؤهل."""
+    if p1_ratio is None:
+        try:
+            p1_ratio = int(st.session_state.get("p1_ratio") or 0)
+        except (TypeError, ValueError):
+            p1_ratio = 0
+    if p2_ratio is None:
+        try:
+            p2_ratio = int(st.session_state.get("p2_ratio") or 0)
+        except (TypeError, ValueError):
+            p2_ratio = 0
+    try:
+        drivers = _party_rows_for_liability(st.session_state.get("parties") or [])
+    except Exception:
+        drivers = []
+    for idx, ratio, field in ((1, int(p1_ratio or 0), "p1_reasons"), (2, int(p2_ratio or 0), "p2_reasons")):
+        party = drivers[idx - 1] if idx - 1 < len(drivers) else None
+        try:
+            current = _read_tab3_saved_text(field)
+        except Exception:
+            current = str(st.session_state.get(field) or "")
+        kept = [
+            ln for ln in str(current or "").splitlines()
+            if not _reason_line_is_expired_license(ln)
+        ]
+        expired = bool(party) and _is_expired_license_driver(party)
+        if expired and ratio > 0:
+            kept.append(EXPIRED_LICENSE_OFFICIAL_LINE)
+        new_text = "\n".join(ln for ln in kept if str(ln).strip()).strip()
+        widget_key = ""
+        try:
+            widget_key = _tab3_text_widget_key(field)
+        except Exception:
+            widget_key = ""
+        widget_now = str(st.session_state.get(widget_key) or "") if widget_key else ""
+        if new_text == str(current or "").strip() and (not widget_key or widget_now.strip() == new_text):
+            continue
+        try:
+            _write_tab3_saved_text(field, new_text, mark_manual=None)
+        except Exception:
+            st.session_state[field] = new_text
+        if widget_key:
+            try:
+                st.session_state[widget_key] = new_text
+            except Exception:
+                pass
+        st.session_state.pop("liability_html", None)
+        try:
+            st.session_state.pop(SAVED_OPINION_TEXT, None)
+        except Exception:
+            pass
 
 
 
@@ -6833,11 +6935,23 @@ def _admin_violation_lines_for_zero_ratio(
     ins_uninsured = any(x in veh_ins for x in ("غير مؤمن", "غير مؤمنة", "منته"))
 
     lines = []
+    is_expired = bool(party) and _is_expired_license_driver(party) and not is_non_driver
+
+    def _expired_admin_line() -> str:
+        return (
+            f"• ثبتت مخالفة إدارية مستقلة على ({title}) بالقيادة برخصة قيادة صلاحيتها منتهية "
+            f"وفق المادة (33) من نظام المرور والفقرة (9) من جدول المخالفات رقم (3) الملحق به، "
+            f"وهي مخالفة إدارية مستقلة لا علاقة سببية لها بوقوع الحادث وفق الفقرة (60/1) من اللائحة التنفيذية، "
+            f"ولا تؤثر على إعفائه من مسؤولية الحادث (0%)."
+        )
+
     if is_deceased:
         lines.append(
             f"• بالنسبة لـ({title}): تسقط المخالفات المرورية الإدارية بوفاة المخالف بموجب المادة (79/2) من نظام المرور، "
             "مع بقاء المسؤولية في الحقوق الخاصة وفق الوجه الشرعي والنظامي."
         )
+        if is_expired:
+            lines.append(_expired_admin_line())
         return lines
 
     has_32 = bool(is_unqualified_driver and not is_non_driver and not is_qualified_driver)
@@ -6861,11 +6975,15 @@ def _admin_violation_lines_for_zero_ratio(
             or re.search(r"المادة\s*\(\s*8\s*/\s*ج\s*\)|8/ج", blob) is not None
             or ins_uninsured
         )
-        has_33 = (not has_32) and (
+        if is_expired:
+            lines.append(_expired_admin_line())
+        has_33 = (not has_32) and (not is_expired) and (
             "art_33" in ids
-            or "art_33_expired" in ids
             or "art_33_carry" in ids
-            or re.search(r"المادة\s*\(\s*33\s*\)", blob) is not None
+            or (
+                re.search(r"المادة\s*\(\s*33\s*\)", blob) is not None
+                and "صلاحيتها منتهية" not in blob
+            )
         )
         if has_8c or ins_uninsured:
             lines.append(
@@ -6954,6 +7072,9 @@ def _prune_conviction_reasons_to_allowed(text: str, allowed_codes: set[str]) -> 
     for line in str(text or "").splitlines():
         raw = str(line or "")
         codes = _extract_statute_codes_from_text(raw)
+        if _reason_line_is_expired_license(raw):
+            lines_out.append(raw)
+            continue
         if not codes:
             lines_out.append(raw)
             continue
@@ -7400,7 +7521,7 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         health = str((row or {}).get("الحالة") or "").strip().replace("ى", "ي")
         return ("متوف" in health) or health in ("وفاة", "متوفي")
 
-    def _conviction_lis(reasons_text: str, unlic: bool, *, field_id: str = "", allow_article_fallback: bool = True) -> str:
+    def _conviction_lis(reasons_text: str, unlic: bool, *, field_id: str = "", allow_article_fallback: bool = True, expired: bool = False) -> str:
         # المصدر: نص حقل الأسباب بعد التنظيف وإزالة التكرار (بدون ديباجة أو أسطر صمّاء)
         texts = _dedupe_liability_lines(sanitize_liability_reason_lines(reasons_text))
         if not texts:
@@ -7422,6 +7543,10 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
             if lic_line and not any("المادة (32)" in t for t in texts):
                 texts.append(lic_line if lic_line.endswith(".") else lic_line + ".")
             texts = _dedupe_liability_lines(texts)
+        if expired:
+            if not any(_reason_line_is_expired_license(t) for t in texts):
+                texts.append(EXPIRED_LICENSE_OFFICIAL_LINE)
+            texts = _dedupe_liability_lines(texts)
         li = []
         for i, tx in enumerate(texts):
             letter = letter_marks[i] if i < len(letter_marks) else str(i + 1)
@@ -7434,18 +7559,24 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
     def _conv(ord_label, ts, ratio, unlic, reasons_text: str = "", party_idx: int = 1):
         """طرف مدان بنسبة >0: أولاً/ثانياً ثم بنود من حقل الأسباب."""
         field_id = "p1_reasons" if int(party_idx) == 1 else "p2_reasons"
+        try:
+            _slot_rows = _party_rows_for_liability(st.session_state.get("parties") or [])
+            _slot_party = _slot_rows[int(party_idx) - 1] if int(party_idx) - 1 < len(_slot_rows) else None
+        except Exception:
+            _slot_party = None
+        expired = _is_expired_license_driver(_slot_party)
         ul = _conviction_lis(
             reasons_text,
             unlic,
             field_id=field_id,
             allow_article_fallback=int(ratio or 0) > 0,
+            expired=expired and int(ratio or 0) > 0,
         )
         deceased_note = ""
         if _party_is_deceased(ts, party_idx):
             deceased_note = (
                 "<div class='liability-admin-note liability-deceased-note'>"
-                "علماً بأن المخالفات المرورية الإدارية تسقط عن المتوفى بموجب المادة (79/2) من نظام المرور، "
-                "دون إخلال بما يتقرر للحقوق الخاصة شرعاً ونظاماً."
+                f"{html.escape(EXPIRED_LICENSE_DECEASED_LINE)}"
                 "</div>"
             )
         return (
@@ -7652,6 +7783,10 @@ def resolve_liability_ratios_from_session(*, update_widget_state: bool = True):
 def build_liability_html_from_session(*, update_widget_state: bool = True) -> str:
     try:
         sync_liability_reasons_to_selected_articles(st.session_state.get("selected_articles") or [])
+    except Exception:
+        pass
+    try:
+        _sync_expired_license_reasons()
     except Exception:
         pass
     p1_title, p1_ratio, p1_reasons, p2_title, p2_ratio, p2_reasons = resolve_liability_ratios_from_session(
@@ -9965,6 +10100,10 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
                     _ex_lbls.add(_vl)
         st.session_state.parties = cleaned_parties
         st.session_state.vehicles = aligned_vehicles
+        try:
+            _sync_expired_license_reasons()
+        except Exception:
+            pass
         st.session_state.p1_parties_records = _clone_page1_value(cleaned_parties)
         st.session_state.p1_vehicles_records = _clone_page1_value(aligned_vehicles)
         st.session_state["_vehicles_eligible_sig"] = tuple(
@@ -11279,6 +11418,13 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
                 f"{_role_title} — {(p.get('الاسم') or 'بدون اسم')} | {(p.get('التأهيل') or '')}"
             )
         st.caption("أطراف توزيع المسؤولية (السائقون فقط — الراكب/المشاة مستبعدون): " + " · ".join(_liab_labels))
+    _expired_license_parties = [p for p in _liability_party_rows if _is_expired_license_driver(p)]
+    if _expired_license_parties:
+        _exp_labels = [
+            f"{(p.get('الطرف') or 'طرف')} — {(p.get('الاسم') or 'سائق')} | رخصة منتهية"
+            for p in _expired_license_parties
+        ]
+        st.info("ملخص السائقين — رخصة منتهية: " + " · ".join(_exp_labels))
     if _license_violation_parties:
         _lic_labels = [
             f"{(p.get('الطرف') or 'طرف')} — {(p.get('الاسم') or 'سائق')}"
@@ -11356,6 +11502,10 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         st.session_state["p2_title"] = p2_title
     # عند 0% امسح أسباب ذلك الطرف فوراً من الحقل ومن A4
     _clear_zero_ratio_liability_reasons(p1_ratio, p2_ratio)
+    try:
+        _sync_expired_license_reasons(p1_ratio, p2_ratio)
+    except Exception:
+        pass
     if p1_ratio > 0:
         p1_reasons = render_tab3_locked_text_area(
             "p1_reasons",
@@ -12570,6 +12720,21 @@ def build_full_a4_report_html():
             else:
                 cells.append(f"<td>{html.escape(_page1_cell(row.get(key, '')))}</td>")
         parties_rows += "<tr>" + "".join(cells) + "</tr>"
+    _expired_summary_bits = []
+    for _ep in _party_rows_for_liability(_a4_party_records):
+        if not _is_expired_license_driver(_ep):
+            continue
+        _expired_summary_bits.append(
+            f"{_ep.get('الطرف') or 'سائق'} / {_ep.get('الاسم') or 'بدون اسم'} — رخصة منتهية"
+        )
+    drivers_license_summary_html = ""
+    if _expired_summary_bits:
+        drivers_license_summary_html = (
+            "<p style='margin:8px 0 0; font-size:13px; font-weight:700; color:#9a3412;'>"
+            "ملخص السائقين: "
+            + html.escape(" · ".join(_expired_summary_bits))
+            + "</p>"
+        )
     vehicles_rows = ""
     for row in _a4_vehicles_records:
         if not isinstance(row, dict):
@@ -14026,6 +14191,7 @@ def build_full_a4_report_html():
                         <tr>{parties_head}</tr>
                         {parties_rows}
                     </table></div>
+                    {drivers_license_summary_html}
                 </div>
                 {f'''<div class="p1-section-group">
                     <div class="section-badge badge-sub">معلومات المركبات</div>
