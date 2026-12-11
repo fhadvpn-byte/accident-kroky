@@ -3526,18 +3526,44 @@ def _clone_form_value(value):
     return value
 
 
+_TAB3_TEXT_GUARD = {
+    "accident_results": ("_results_manual_locked", "_results_manual_cleared", "_persisted_results_text"),
+    "technical_description": ("_how_manual_locked", "_how_manual_cleared", "_persisted_technical_description"),
+    "p1_reasons": ("_p1_reasons_manual_locked", "_p1_reasons_manual_cleared", "_persisted_p1_reasons"),
+    "p2_reasons": ("_p2_reasons_manual_locked", "_p2_reasons_manual_cleared", "_persisted_p2_reasons"),
+}
+
+
+def _tab3_guard_keys(field_id: str) -> tuple[str, str, str]:
+    return _TAB3_TEXT_GUARD.get(field_id, ("", "", ""))
+
+
+def _tab3_text_is_locked(field_id: str) -> bool:
+    lock_key, _cleared_key, _text_key = _tab3_guard_keys(field_id)
+    return bool(lock_key and st.session_state.get(lock_key))
+
+
+def _tab3_text_is_cleared(field_id: str) -> bool:
+    _lock_key, cleared_key, _text_key = _tab3_guard_keys(field_id)
+    return bool(cleared_key and st.session_state.get(cleared_key))
+
+
 def _ensure_tab3_locked_text_defaults() -> None:
     for spec in TAB3_LOCKED_TEXT_SPECS:
         st.session_state.setdefault(spec["manual"], False)
         st.session_state.setdefault(spec["rev"], 0)
-        # ترحيل legacy مرة واحدة فقط عند غياب saved_* تماماً — لا تملأ "" بعد المسح اليدوي
+        lock_key, cleared_key, _text_key = _tab3_guard_keys(spec["id"])
+        if lock_key:
+            st.session_state.setdefault(lock_key, False)
+            st.session_state.setdefault(cleared_key, False)
+        # التهيئة الأولية لا تُنشئ "" — الفراغ الصريح يبقى فقط بعد زر المسح
         if spec["saved"] not in st.session_state:
-            legacy = st.session_state.get(spec["id"])
-            if not _is_blank_form_value(legacy) and not st.session_state.get(spec["manual"]):
-                st.session_state[spec["saved"]] = str(legacy)
-            else:
+            if st.session_state.get(cleared_key):
                 st.session_state[spec["saved"]] = ""
-        # لا تستبدل saved_* الفارغ من مرآة id بعد أن صار المفتاح موجوداً
+                continue
+            legacy = st.session_state.get(spec["id"])
+            if not _is_blank_form_value(legacy) and not st.session_state.get(lock_key):
+                st.session_state[spec["saved"]] = str(legacy)
 
 
 def _tab3_text_widget_key(field_id: str) -> str:
@@ -3580,31 +3606,38 @@ def _write_tab3_saved_text(field_id: str, text: str, *, mark_manual: bool | None
         st.session_state[spec["manual"]] = True
     elif mark_manual is False:
         st.session_state[spec["manual"]] = False
-    _persisted_by_field = {
-        "technical_description": "_persisted_technical_description",
-        "accident_results": "_persisted_accident_results",
-        "p1_reasons": "_persisted_p1_reasons",
-        "p2_reasons": "_persisted_p2_reasons",
-    }
-    shadow_key = _persisted_by_field.get(field_id)
+    _lock_key, _cleared_key, shadow_key = _tab3_guard_keys(field_id)
+    held = bool(st.session_state.get(_lock_key) or st.session_state.get(_cleared_key))
     if shadow_key:
-        st.session_state[shadow_key] = cleaned
+        if _is_blank_form_value(cleaned) and not held:
+            st.session_state.pop(shadow_key, None)
+        else:
+            st.session_state[shadow_key] = cleaned
+    if field_id == "accident_results" and not held and _is_blank_form_value(cleaned):
+        st.session_state.pop("_persisted_accident_results", None)
 
 
 def _tab3_text_is_manual(field_id: str) -> bool:
-    spec = TAB3_LOCKED_TEXT_BY_ID.get(field_id)
-    if not spec:
+    """قفل التوليد: تعديل لوحة المفاتيح أو مسح صريح فقط. التهيئة الفارغة ليست قفلاً."""
+    if _tab3_text_is_locked(field_id) or _tab3_text_is_cleared(field_id):
+        return True
+    if field_id == "accident_results":
         return False
-    return bool(st.session_state.get(spec["manual"]))
+    spec = TAB3_LOCKED_TEXT_BY_ID.get(field_id)
+    if not spec or not st.session_state.get(spec["manual"]):
+        return False
+    return not _is_blank_form_value(_read_tab3_saved_text(field_id))
 
 
 def _make_tab3_text_on_change(field_id: str, widget_key: str):
     def _on_change() -> None:
-        _write_tab3_saved_text(
-            field_id,
-            st.session_state.get(widget_key, ""),
-            mark_manual=True,
-        )
+        text = str(st.session_state.get(widget_key, "") or "")
+        lock_key, cleared_key, text_key = _tab3_guard_keys(field_id)
+        if lock_key:
+            st.session_state[lock_key] = True
+            st.session_state[cleared_key] = False
+            st.session_state[text_key] = text
+        _write_tab3_saved_text(field_id, text, mark_manual=True)
         try:
             sync_permanent_form_data(reason=f"tab3_text_{field_id}")
         except Exception:
@@ -3624,11 +3657,16 @@ def _bump_tab3_text_rev(field_id: str) -> None:
 
 
 def clear_tab3_locked_text(field_id: str) -> None:
-    """فرّغ نص حقل التبويب3 فوراً وبشكل مستقل، واحفظه فارغاً دون رجوع النص القديم."""
+    """فرّغ نص حقل التبويب3 بطلب صريح من زر المسح، ولا يُعاد توليده تلقائياً."""
     spec = TAB3_LOCKED_TEXT_BY_ID.get(field_id)
     if not spec:
         st.session_state[field_id] = ""
         return
+    lock_key, cleared_key, text_key = _tab3_guard_keys(field_id)
+    if cleared_key:
+        st.session_state[cleared_key] = True
+        st.session_state[lock_key] = False
+        st.session_state[text_key] = ""
     _write_tab3_saved_text(field_id, "", mark_manual=True)
     _bump_tab3_text_rev(field_id)
     # أفرغ الظل الدائم حتى لا يعيد reinject النص القديم
@@ -3652,8 +3690,11 @@ def render_tab3_locked_text_area(field_id: str, label: str, height: int = 110):
     spec = TAB3_LOCKED_TEXT_BY_ID[field_id]
     rev = int(st.session_state.get(spec["rev"]) or 0)
     widget_key = _tab3_text_widget_key(field_id)
+    saved_now = _read_tab3_saved_text(field_id)
     if widget_key not in st.session_state:
-        st.session_state[widget_key] = _read_tab3_saved_text(field_id)
+        st.session_state[widget_key] = saved_now
+    elif not _tab3_text_is_manual(field_id) and str(st.session_state.get(widget_key) or "") != saved_now:
+        st.session_state[widget_key] = saved_now
     if field_id == "technical_description":
         head_l, head_m, head_r = st.columns([3.0, 2.0, 1.6])
     else:
@@ -3669,13 +3710,25 @@ def render_tab3_locked_text_area(field_id: str, label: str, height: int = 110):
                 key=f"restore_auto_{field_id}_{rev}",
                 use_container_width=True,
             ):
+                lock_key, cleared_key, text_key = _tab3_guard_keys(field_id)
                 st.session_state[spec["manual"]] = False
-                if field_id == "technical_description":
+                if lock_key:
+                    st.session_state[lock_key] = False
+                    st.session_state[cleared_key] = False
+                    st.session_state.pop(text_key, None)
+                if field_id == "accident_results":
+                    restored = _strip_results_lead_in(build_accident_results_text())
+                    _write_tab3_saved_text(field_id, restored, mark_manual=False)
+                    st.session_state.pop("results_data_fingerprint", None)
+                    _bump_tab3_text_rev(field_id)
+                elif field_id == "technical_description":
+                    st.session_state.pop("tab3_content_fingerprint", None)
                     try:
                         apply_full_accident_narrative(force=True)
                     except Exception:
                         st.session_state["_pending_full_narrative_force"] = True
                 else:
+                    st.session_state.pop("tab3_content_fingerprint", None)
                     _bump_tab3_text_rev(field_id)
                 st.rerun()
         with btn_b:
@@ -3705,11 +3758,18 @@ def render_tab3_locked_text_area(field_id: str, label: str, height: int = 110):
             height=height,
             on_change=_make_tab3_text_on_change(field_id, widget_key),
         )
-    # حافظ على المرآة بعد الرسم — احترم "" بعد المسح اليدوي
+    # حافظ على المرآة بعد الرسم. التهيئة الفارغة لا تُقفل، والمسح الصريح يبقى فارغاً.
+    widget_val = st.session_state.get(widget_key, _read_tab3_saved_text(field_id))
+    if (
+        not _tab3_text_is_manual(field_id)
+        and _is_blank_form_value(widget_val)
+        and not _is_blank_form_value(_read_tab3_saved_text(field_id))
+    ):
+        widget_val = _read_tab3_saved_text(field_id)
     _write_tab3_saved_text(
         field_id,
-        st.session_state.get(widget_key, _read_tab3_saved_text(field_id)),
-        mark_manual=True if _tab3_text_is_manual(field_id) else None,
+        widget_val,
+        mark_manual=True if _tab3_text_is_locked(field_id) or _tab3_text_is_cleared(field_id) else None,
     )
     return _read_tab3_saved_text(field_id)
 
@@ -3726,7 +3786,12 @@ def _clear_zero_ratio_liability_reasons(p1_ratio: int, p2_ratio: int) -> None:
             clear_tab3_locked_text(field_id)
             changed = True
         else:
-            # ثبّت الفراغ حتى لا يُعاد ملؤه من الظل/التوليد
+            # نسبة 0% مسح مقصود، وليس تهيئة فارغة
+            _lock_key, _cleared_key, _text_key = _tab3_guard_keys(field_id)
+            if _cleared_key:
+                st.session_state[_cleared_key] = True
+                st.session_state[_lock_key] = False
+                st.session_state[_text_key] = ""
             _write_tab3_saved_text(field_id, "", mark_manual=True)
             shadow = st.session_state.get("_PERMANENT_FORM_DATA_")
             spec = TAB3_LOCKED_TEXT_BY_ID.get(field_id)
@@ -4418,24 +4483,31 @@ def _capture_persisted_tab_fields() -> None:
             )
     if ACTIONS_MANUAL_LOCKED in ss or PROCEDURES_IS_MANUAL in ss:
         ss[PERSISTED_ACTIONS_LOCKED] = bool(ss.get(ACTIONS_MANUAL_LOCKED) or ss.get(PROCEDURES_IS_MANUAL))
-    if "saved_accident_results_text" in ss or "accident_results" in ss:
-        ss[PERSISTED_ACCIDENT_RESULTS] = str(
-            ss.get("saved_accident_results_text") if "saved_accident_results_text" in ss else ss.get("accident_results") or ""
-        )
-    if "saved_technical_description_text" in ss or "technical_description" in ss:
-        ss[PERSISTED_TECHNICAL_DESCRIPTION] = str(
-            ss.get("saved_technical_description_text")
-            if "saved_technical_description_text" in ss
-            else ss.get("technical_description") or ""
-        )
-    if "saved_p1_reasons_text" in ss or "p1_reasons" in ss:
-        ss[PERSISTED_P1_REASONS] = str(
-            ss.get("saved_p1_reasons_text") if "saved_p1_reasons_text" in ss else ss.get("p1_reasons") or ""
-        )
-    if "saved_p2_reasons_text" in ss or "p2_reasons" in ss:
-        ss[PERSISTED_P2_REASONS] = str(
-            ss.get("saved_p2_reasons_text") if "saved_p2_reasons_text" in ss else ss.get("p2_reasons") or ""
-        )
+    for field_id, saved_key, legacy_key, shadow_key in (
+        ("accident_results", "saved_accident_results_text", "accident_results", PERSISTED_ACCIDENT_RESULTS),
+        ("technical_description", "saved_technical_description_text", "technical_description", PERSISTED_TECHNICAL_DESCRIPTION),
+        ("p1_reasons", "saved_p1_reasons_text", "p1_reasons", PERSISTED_P1_REASONS),
+        ("p2_reasons", "saved_p2_reasons_text", "p2_reasons", PERSISTED_P2_REASONS),
+    ):
+        if saved_key not in ss and legacy_key not in ss:
+            continue
+        text = str(ss.get(saved_key) if saved_key in ss else ss.get(legacy_key) or "")
+        _lock_key, _cleared_key, text_key = _tab3_guard_keys(field_id)
+        if ss.get(_cleared_key):
+            ss[shadow_key] = ""
+            if text_key:
+                ss[text_key] = ""
+        elif ss.get(_lock_key):
+            held = str(ss.get(text_key) if text_key in ss else text)
+            ss[shadow_key] = held
+            if text_key:
+                ss[text_key] = held
+        elif text.strip():
+            ss[shadow_key] = text
+        else:
+            ss.pop(shadow_key, None)
+            if text_key and text_key != shadow_key:
+                ss.pop(text_key, None)
     ratio = str(ss.get(SAVED_LIABILITY_RATIO_SELECT) or ss.get("liability_ratio_select") or "").strip()
     if ratio:
         ss[PERSISTED_LIABILITY_RATIO] = ratio
@@ -4497,18 +4569,28 @@ def _restore_persisted_tab_fields() -> None:
         ss[SAVED_LIABILITY_RATIO_SELECT] = ratio
     if "selected_articles" not in ss and isinstance(ss.get(PERSISTED_SELECTED_ARTICLES), list):
         ss["selected_articles"] = list(ss.get(PERSISTED_SELECTED_ARTICLES) or [])
-    if "saved_accident_results_text" not in ss and PERSISTED_ACCIDENT_RESULTS in ss:
-        ss["saved_accident_results_text"] = str(ss.get(PERSISTED_ACCIDENT_RESULTS) or "")
-        ss["accident_results"] = ss["saved_accident_results_text"]
-    if "saved_technical_description_text" not in ss and PERSISTED_TECHNICAL_DESCRIPTION in ss:
-        ss["saved_technical_description_text"] = str(ss.get(PERSISTED_TECHNICAL_DESCRIPTION) or "")
-        ss["technical_description"] = ss["saved_technical_description_text"]
-    if "saved_p1_reasons_text" not in ss and PERSISTED_P1_REASONS in ss:
-        ss["saved_p1_reasons_text"] = str(ss.get(PERSISTED_P1_REASONS) or "")
-        ss["p1_reasons"] = ss["saved_p1_reasons_text"]
-    if "saved_p2_reasons_text" not in ss and PERSISTED_P2_REASONS in ss:
-        ss["saved_p2_reasons_text"] = str(ss.get(PERSISTED_P2_REASONS) or "")
-        ss["p2_reasons"] = ss["saved_p2_reasons_text"]
+    for field_id, saved_key, legacy_key, shadow_key in (
+        ("accident_results", "saved_accident_results_text", "accident_results", PERSISTED_ACCIDENT_RESULTS),
+        ("technical_description", "saved_technical_description_text", "technical_description", PERSISTED_TECHNICAL_DESCRIPTION),
+        ("p1_reasons", "saved_p1_reasons_text", "p1_reasons", PERSISTED_P1_REASONS),
+        ("p2_reasons", "saved_p2_reasons_text", "p2_reasons", PERSISTED_P2_REASONS),
+    ):
+        _lock_key, _cleared_key, text_key = _tab3_guard_keys(field_id)
+        if ss.get(_cleared_key):
+            if saved_key not in ss:
+                ss[saved_key] = ""
+                ss[legacy_key] = ""
+            continue
+        if ss.get(_lock_key):
+            held = str(ss.get(text_key) or ss.get(shadow_key) or "")
+            if saved_key not in ss or _is_blank_form_value(ss.get(saved_key)):
+                ss[saved_key] = held
+                ss[legacy_key] = held
+            continue
+        held = str(ss.get(shadow_key) or "")
+        if held.strip() and saved_key not in ss:
+            ss[saved_key] = held
+            ss[legacy_key] = held
     video = ss.get(PERSISTED_VIDEO_DOC)
     if isinstance(video, dict):
         for field, value in video.items():
@@ -6448,7 +6530,7 @@ def _seed_araq_accident_memory() -> None:
     try:
         generated_results = _strip_results_lead_in(build_accident_results_text())
         if generated_results:
-            _write_tab3_saved_text("accident_results", generated_results, mark_manual=True)
+            _write_tab3_saved_text("accident_results", generated_results, mark_manual=False)
     except Exception:
         pass
     try:
@@ -7495,6 +7577,46 @@ def build_liability_html_from_session(*, update_widget_state: bool = True) -> st
     html_out = _refresh_saved_opinion_text(html_out)
     return html_out
 
+def _tab3_print_text(field_id: str, shadow_key: str) -> str:
+    """نص الطباعة: المسح الصريح يبقى فارغاً، والقفل اليدوي يُطبع كما حُفظ، والفراغ الأولي لا يُعتمد."""
+    if _tab3_text_is_cleared(field_id):
+        return ""
+    _lock_key, _cleared_key, text_key = _tab3_guard_keys(field_id)
+    if _tab3_text_is_locked(field_id):
+        return str(
+            st.session_state.get(text_key)
+            or st.session_state.get(shadow_key)
+            or _read_tab3_saved_text(field_id)
+            or ""
+        )
+    saved = str(_read_tab3_saved_text(field_id) or "")
+    if saved.strip():
+        return saved
+    shadow = str(st.session_state.get(shadow_key) or "")
+    if shadow.strip():
+        return shadow
+    return str(get_form_value(field_id, "") or "")
+
+
+def _accident_results_for_print() -> str:
+    """إن كانت النتائج فارغة ولم تُمسح عمداً، ولّدها من الأطراف والمركبات قبل الطباعة."""
+    if _tab3_text_is_cleared("accident_results"):
+        return ""
+    if _tab3_text_is_locked("accident_results"):
+        return str(
+            st.session_state.get("_persisted_results_text")
+            or _read_tab3_saved_text("accident_results")
+            or ""
+        )
+    current = _strip_results_lead_in(_read_tab3_saved_text("accident_results"))
+    if str(current or "").strip():
+        return current
+    generated = _strip_results_lead_in(build_accident_results_text())
+    if generated:
+        _write_tab3_saved_text("accident_results", generated, mark_manual=False)
+    return generated
+
+
 def load_a4_report_fields_from_session(*, update_widget_state: bool = False) -> dict:
     """تهيئة كل حقول تقرير A4 من session مع fallback لظل _PERMANENT_FORM_DATA_.
 
@@ -7550,8 +7672,8 @@ def load_a4_report_fields_from_session(*, update_widget_state: bool = False) -> 
         "acc_deaths": st.session_state.get("p1_acc_deaths", 0),
         "acc_weather": st.session_state.get("p1_acc_weather_choice") or st.session_state.get("p1_acc_weather", ""),
         "acc_cause": _read_core_accident_value("p1_acc_cause"),
-        "acc_results": st.session_state.get(PERSISTED_ACCIDENT_RESULTS) if PERSISTED_ACCIDENT_RESULTS in st.session_state else get_form_value("accident_results", ""),
-        "acc_how": st.session_state.get(PERSISTED_TECHNICAL_DESCRIPTION) if PERSISTED_TECHNICAL_DESCRIPTION in st.session_state else get_form_value("technical_description", ""),
+        "acc_results": _accident_results_for_print(),
+        "acc_how": _tab3_print_text("technical_description", PERSISTED_TECHNICAL_DESCRIPTION),
         "accident_nature": accident_nature,
         "accident_nature_val": accident_nature,
         "rights_status": rights_status,
@@ -10836,12 +10958,28 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         not _is_blank_form_value(_read_tab3_saved_text("technical_description"))
         or not _is_blank_form_value(_read_tab3_saved_text("p1_reasons"))
     )
+    blank_unlocked = (
+        (
+            _is_blank_form_value(_read_tab3_saved_text("technical_description"))
+            and not _tab3_text_is_manual("technical_description")
+        )
+        or (
+            _is_blank_form_value(_read_tab3_saved_text("p1_reasons"))
+            and not _tab3_text_is_manual("p1_reasons")
+            and int(st.session_state.get("p1_ratio") or 0) > 0
+        )
+        or (
+            _is_blank_form_value(_read_tab3_saved_text("p2_reasons"))
+            and not _tab3_text_is_manual("p2_reasons")
+            and int(st.session_state.get("p2_ratio") or 0) > 0
+        )
+    )
     should_regen = False
     force_how = False
     if previous_fp is None:
         # أول مرة: لا تستبدل نصوصاً موجودة؛ ولّد فقط إن كانت فارغة ومواد مختارة
-        should_regen = bool(selected_law_ids) and not texts_already
-    elif previous_fp != content_fp:
+        should_regen = (bool(selected_law_ids) and not texts_already) or blank_unlocked
+    elif previous_fp != content_fp or blank_unlocked:
         should_regen = True
         # تغيير المواد أو نسب المسؤولية → تحديث فوري يزيل الجملة القديمة العالقة
         try:
@@ -10914,7 +11052,11 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
     # (بنود النفوق/التلفيات تُرقَّع أعلاه حتى مع is_manual)
     results_fp = compute_results_data_fingerprint()
     previous_results_fp = st.session_state.get("results_data_fingerprint")
-    should_regen_results = previous_results_fp is None or previous_results_fp != results_fp
+    should_regen_results = (
+        previous_results_fp is None
+        or previous_results_fp != results_fp
+        or _is_blank_form_value(_read_tab3_saved_text("accident_results"))
+    )
     if should_regen_results and not _tab3_text_is_manual("accident_results"):
         generated_results = _strip_results_lead_in(build_accident_results_text())
         _set_tab3_generated_text("accident_results", generated_results)
