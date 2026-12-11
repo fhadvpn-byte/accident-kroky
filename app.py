@@ -3878,62 +3878,149 @@ def compute_results_data_fingerprint() -> tuple:
         bool(st.session_state.get(SAVED_HAS_PROP)),
         str(st.session_state.get(SAVED_PROP_DESC) or "").strip(),
     )
-    return (party_sig, vehicle_sig, extras)
+    companion_map = st.session_state.get(COMPANION_VEHICLE_MAP_KEY) or {}
+    companion_sig = tuple(sorted((str(key), str(value)) for key, value in companion_map.items())) if isinstance(companion_map, dict) else ()
+    return (party_sig, vehicle_sig, extras, companion_sig)
+
+
+COMPANION_VEHICLE_MAP_KEY = "_persisted_companion_vehicles"
+
+
+def _is_companion_role(role) -> bool:
+    text = _clean_party_text(role)
+    if not text or "مشاة" in text or "عابر" in text:
+        return False
+    return "مرافق" in text or "راكب" in text
+
+
+def _actual_driver_vehicle_choices(parties=None) -> list:
+    """المركبات الفعلية = صفوف السائقين فقط، بالترتيب، بلا ربط برقم صف الطرف."""
+    parties = list(parties if parties is not None else (st.session_state.get("parties") or []))
+    drivers = [p for p in parties if isinstance(p, dict) and not _is_non_driver_role(p.get("المشاركة"))]
+    choices = []
+    for index, _driver in enumerate(drivers, start=1):
+        ordinal = _VEHICLE_ORDINALS_AR.get(index, str(index))
+        choices.append((index, f"المركبة {ordinal}"))
+    if not choices:
+        choices.append((1, "المركبة الأولى"))
+    return choices
+
+
+def _remember_companion_vehicle(party_row: dict, ordinal: int, parties=None) -> None:
+    saved = dict(st.session_state.get(COMPANION_VEHICLE_MAP_KEY) or {})
+    label = _canonical_party_label((party_row or {}).get("الطرف")) or str((party_row or {}).get("الطرف") or "").strip()
+    name = str((party_row or {}).get("الاسم") or "").strip()
+    choices = _actual_driver_vehicle_choices(parties)
+    valid = {number for number, _label in choices}
+    try:
+        number = int(ordinal)
+    except (TypeError, ValueError):
+        number = 1
+    if number not in valid:
+        number = 1 if 1 in valid else choices[0][0]
+    if label:
+        saved[label] = number
+    if name:
+        saved[name] = number
+    st.session_state[COMPANION_VEHICLE_MAP_KEY] = saved
+
+
+def _lookup_companion_vehicle_ordinal(party_row: dict, parties=None) -> int:
+    choices = _actual_driver_vehicle_choices(parties)
+    valid = {number for number, _label in choices}
+    saved = st.session_state.get(COMPANION_VEHICLE_MAP_KEY) or {}
+    if not isinstance(saved, dict):
+        saved = {}
+    label = _canonical_party_label((party_row or {}).get("الطرف")) or str((party_row or {}).get("الطرف") or "").strip()
+    name = str((party_row or {}).get("الاسم") or "").strip()
+    raw = saved.get(label) if label else None
+    if raw is None and name:
+        raw = saved.get(name)
+    try:
+        number = int(raw)
+    except (TypeError, ValueError):
+        number = 1
+    if number not in valid:
+        number = 1 if 1 in valid else choices[0][0]
+    return number
 
 
 def _vehicle_ordinal_for_party_row(party_row: dict, parties=None) -> int:
-    """رقم المركبة الفعلي: ترتيب السائقين فقط، ويُنسب المرافق لمركبة سائقه."""
+    """رقم المركبة من السائقين فقط. المرافق يتبع مركبته المحفوظة، والمشاة بلا مركبة."""
     parties = list(parties if parties is not None else (st.session_state.get("parties") or []))
+    role = str((party_row or {}).get("المشاركة") or "")
+    if _is_pedestrian_party(party_row) or "مشاة" in role or "عابر" in role:
+        return 0
+    if _is_companion_role(role):
+        return _lookup_companion_vehicle_ordinal(party_row, parties)
     party_label = _canonical_party_label((party_row or {}).get("الطرف")) or str((party_row or {}).get("الطرف") or "").strip()
     drivers = [p for p in parties if isinstance(p, dict) and not _is_non_driver_role(p.get("المشاركة"))]
-    # إن كان الطرف سائقاً: موقعه بين السائقين
-    for i, d in enumerate(drivers, start=1):
-        if d is party_row:
-            return i
-        dlab = _canonical_party_label(d.get("الطرف")) or str(d.get("الطرف") or "").strip()
-        if party_label and dlab == party_label and not _is_non_driver_role((party_row or {}).get("المشاركة")):
-            return i
-    # مرافق/راكب: ابحث عن سائق نفس الطرف
-    for i, d in enumerate(drivers, start=1):
-        dlab = _canonical_party_label(d.get("الطرف")) or str(d.get("الطرف") or "").strip()
-        if party_label and dlab == party_label:
-            return i
-    # احتياطي: حسب رقم الطرف في التسمية
-    for i, word in enumerate(("الأول", "الثاني", "الثالث", "الرابع"), start=1):
-        if word in party_label:
-            return i
+    for index, driver in enumerate(drivers, start=1):
+        if driver is party_row:
+            return index
+        driver_label = _canonical_party_label(driver.get("الطرف")) or str(driver.get("الطرف") or "").strip()
+        if party_label and driver_label == party_label:
+            return index
     return 1
 
 
 def _party_result_role_name(party_index: int, party_row: dict) -> str:
-    """صفة موحّدة لنتائج الحادث: قائد/مرافق المركبة (الأولى/الثانية…) / الاسم."""
+    """صفة النتيجة من مركبة السائق أو مركبة المرافق المختارة، لا من رقم صف الطرف."""
     name = str(party_row.get("الاسم") or "").strip()
     participation = str(party_row.get("المشاركة") or "").strip()
-    party_label = _canonical_party_label(party_row.get("الطرف")) or str(party_row.get("الطرف") or f"الطرف {party_index}").strip()
-    veh_ord = _vehicle_ordinal_for_party_row(party_row)
+    parties = list(st.session_state.get("parties") or [])
+    if _is_pedestrian_party(party_row) or "مشاة" in participation or "عابر" in participation:
+        return f"(مشاة) / {name}" if name else "(مشاة)"
+    veh_ord = _vehicle_ordinal_for_party_row(party_row, parties)
+    if veh_ord <= 0:
+        return f"(مشاة) / {name}" if name else "(مشاة)"
     ord_ar = _VEHICLE_ORDINALS_AR.get(int(veh_ord) or 1, str(veh_ord))
-    veh_type = ""
-    try:
-        for _rv in (st.session_state.get("vehicles") or []):
-            if isinstance(_rv, dict) and _canonical_party_label(_rv.get("الطرف")) == party_label:
-                veh_type = _clean_title_fragment(_rv.get("نوع المركبة"))
-                break
-    except Exception:
-        veh_type = ""
-    if participation in ("مشاة",) or "مشاة" in participation or "عابر" in participation:
-        role = "عابر الطريق (المشاة)"
-    elif participation in ("راكب", "مرافق") or "مرافق" in participation or "راكب" in participation:
-        if veh_type:
-            role = f"مرافق المركبة {ord_ar} ({veh_type})"
-        else:
-            role = f"مرافق المركبة {ord_ar}"
+    if _is_companion_role(participation):
+        kind = "راكب" if "راكب" in participation and "مرافق" not in participation else "مرافق"
+        role = f"{kind} المركبة {ord_ar}"
     else:
+        party_label = _canonical_party_label(party_row.get("الطرف")) or str(party_row.get("الطرف") or "").strip()
+        veh_type = ""
+        for vehicle in (st.session_state.get("vehicles") or []):
+            if isinstance(vehicle, dict) and _canonical_party_label(vehicle.get("الطرف")) == party_label:
+                veh_type = _clean_title_fragment(vehicle.get("نوع المركبة"))
+                break
         role = f"قائد المركبة {ord_ar}"
         if veh_type:
             role += f" ({veh_type})"
     if name and name not in role:
         return f"{role} / {name}"
     return role
+
+
+def _render_companion_vehicle_pickers(rows) -> None:
+    """قائمة المركبة التابعة لكل مرافق/راكب. القيمة في مفتاح دائم خارج ودجت الصفحة."""
+    companions = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        if _is_companion_role(row.get("المشاركة")):
+            companions.append(row)
+    if not companions:
+        return
+    choices = _actual_driver_vehicle_choices(rows)
+    labels = [label for _number, label in choices]
+    by_label = {label: number for number, label in choices}
+    st.markdown("##### المرافق تابع لأي مركبة؟")
+    for row in companions:
+        label = _canonical_party_label(row.get("الطرف")) or str(row.get("الطرف") or "طرف").strip()
+        name = str(row.get("الاسم") or "").strip() or label
+        ordinal = _lookup_companion_vehicle_ordinal(row, rows)
+        current = next((text for number, text in choices if number == ordinal), labels[0])
+        widget_key = "companion_vehicle_choice_" + re.sub(r"\s+", "_", label)
+        if widget_key not in st.session_state or st.session_state.get(widget_key) not in labels:
+            st.session_state[widget_key] = current if current in labels else labels[0]
+        selected = st.selectbox(
+            f"{name} — المرافق تابع لأي مركبة؟",
+            options=labels,
+            key=widget_key,
+        )
+        _remember_companion_vehicle(row, by_label.get(selected, 1), rows)
 
 
 def _strip_results_lead_in(text: str) -> str:
@@ -6435,6 +6522,10 @@ def _seed_araq_accident_memory() -> None:
         {"الطرف": "الطرف الثاني", "الاسم": "ابراهيم عبده بن محمد سفياني", "الهوية": "", "المشاركة": "سائق", "الحالة": "مصاب", "التأهيل": "مؤهل للقيادة"},
         {"الطرف": "الطرف الثالث", "الاسم": "معاذ محمد علي خبراني", "الهوية": "", "المشاركة": "مرافق", "الحالة": "مصاب", "التأهيل": QUALIFICATION_EXEMPT},
     ]
+    st.session_state[COMPANION_VEHICLE_MAP_KEY] = {
+        "الطرف الثالث": 1,
+        "معاذ محمد علي خبراني": 1,
+    }
     vehicles = [
         {"الطرف": "الطرف الأول", "نوع المركبة": "بكب غمارتين (هايلوكس) موديل 2008", "رقم اللوحة": "أ ب أ 7894", "الرقم التسلسلي": "", "نوع الترخيص": "خصوصي", "التأمين": "غير مؤمنة"},
         {"الطرف": "الطرف الثاني", "نوع المركبة": "بكب غمارتين (هايلوكس) موديل 2014", "رقم اللوحة": "أ ن و 7074", "الرقم التسلسلي": "", "نوع الترخيص": "خصوصي", "التأمين": "غير مؤمنة"},
@@ -9909,6 +10000,14 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
         acc_deaths = st.session_state.get("p1_acc_deaths", 0)
         acc_cause = st.session_state.get("p1_acc_cause", "")
 
+    _picker_rows = list(st.session_state.get("parties") or [])
+    _editor_parties_now = st.session_state.get("p1_parties_editor")
+    if isinstance(_editor_parties_now, pd.DataFrame) and not _editor_parties_now.empty:
+        _picker_rows = _frame_records(_editor_parties_now)
+    elif isinstance(parties_df, pd.DataFrame) and not parties_df.empty:
+        _picker_rows = _frame_records(parties_df)
+    _render_companion_vehicle_pickers(_picker_rows)
+
     if st.session_state.pop("_p1_save_requested", False):
         perform_manual_save(show_toast=True)
     _vehicle_rows = list(st.session_state.get("vehicles") or [])
@@ -10268,18 +10367,13 @@ def _companion_count_for_party(party_index: int, parties=None) -> int:
     parties = list(parties if parties is not None else (st.session_state.get("parties") or []))
     if not parties or party_index < 1:
         return 0
-    anchor = _driver_party_for_slot(party_index, parties)
-    plabel = _canonical_party_label(anchor.get("الطرف")) or str((anchor or {}).get("الطرف") or f"الطرف {party_index}").strip()
-    n = 0
-    for p in parties:
-        if not isinstance(p, dict):
+    total = 0
+    for party in parties:
+        if not isinstance(party, dict) or not _is_companion_role(party.get("المشاركة")):
             continue
-        role = str(p.get("المشاركة") or "")
-        if not (_is_non_driver_role(role) and ("راكب" in role or "مرافق" in role)):
-            continue
-        if (_canonical_party_label(p.get("الطرف")) or str(p.get("الطرف") or "").strip()) == plabel:
-            n += 1
-    return max(0, n)
+        if _lookup_companion_vehicle_ordinal(party, parties) == int(party_index):
+            total += 1
+    return total
 
 def _describe_party_vehicle_intro(party_index: int, *, counterpart: bool = False) -> str:
     """وصف ميداني للمركبة/السائق دون لوحات أو سنوات صنع — الترقيم حسب ترتيب السائقين."""
@@ -10301,15 +10395,15 @@ def _describe_party_vehicle_intro(party_index: int, *, counterpart: bool = False
     driver = f"بقيادة / {name}" if name else "بقيادة قائدها"
     clause = f"{lead} المركبة {ord_ar} ({vtype}) {driver}"
     comps = []
-    plabel = _canonical_party_label((party or {}).get("الطرف")) or str((party or {}).get("الطرف") or "").strip()
-    for p in parties:
-        if not isinstance(p, dict) or p is party:
+    for companion in parties:
+        if not isinstance(companion, dict) or companion is party:
             continue
-        r = str(p.get("المشاركة") or "")
-        if "راكب" in r or "مرافق" in r:
-            if (_canonical_party_label(p.get("الطرف")) or str(p.get("الطرف") or "").strip()) == plabel:
-                cn = str(p.get("الاسم") or "").strip()
-                comps.append(cn or "مرافق")
+        if not _is_companion_role(companion.get("المشاركة")):
+            continue
+        if _lookup_companion_vehicle_ordinal(companion, parties) != int(party_index):
+            continue
+        companion_name = str(companion.get("الاسم") or "").strip()
+        comps.append(companion_name or "مرافق")
     if comps:
         clause += f"، وبصحبته ({len(comps)}) من المرافقين في المركبة {ord_ar}"
     return clause
@@ -12460,11 +12554,20 @@ def build_full_a4_report_html():
     for _, row in parties_df.iterrows():
         cells = []
         role_val = _page1_cell(row.get("المشاركة", ""))
+        printed_role = role_val
+        if _is_companion_role(role_val):
+            _veh_no = _vehicle_ordinal_for_party_row(row.to_dict(), _a4_party_records)
+            _ord = _VEHICLE_ORDINALS_AR.get(int(_veh_no) or 1, "الأولى")
+            _kind = "راكب" if "راكب" in role_val and "مرافق" not in role_val else "مرافق"
+            printed_role = f"{_kind} (المركبة {_ord})"
+        elif "مشاة" in role_val or "عابر" in role_val:
+            printed_role = "مشاة"
         for key, _label in _party_columns:
             if key == "التأهيل":
                 cells.append(f"<td style=\"text-align:center; vertical-align:middle;\">{_party_qualification_cell_html(role_val, row.get(key, ''))}</td>")
+            elif key == "المشاركة":
+                cells.append(f"<td>{html.escape(printed_role)}</td>")
             else:
-                # عمود الأطراف: الطرف الأول/الثاني فقط كما في جدول الإدخال (بدون قائد/نوع/اسم)
                 cells.append(f"<td>{html.escape(_page1_cell(row.get(key, '')))}</td>")
         parties_rows += "<tr>" + "".join(cells) + "</tr>"
     vehicles_rows = ""
