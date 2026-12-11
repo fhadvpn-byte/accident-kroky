@@ -3291,6 +3291,11 @@ def get_draft_file_path(
 
 
 DRAFT_FILE_PATH = str(_APP_DIR / "bayyinah_autosave_draft.json")
+
+ACTIVE_DRAFT_ARIDAH_PATH = _APP_DIR / "active_draft_aridah.json"
+URQ_ACCIDENT_NUMBER = "6003519812"
+URQ_RESTORE_BTN_LABEL = "🔄 استعادة حادث طريق عرق 6003519812"
+
 DEFAULT_REPORT_STATE = {
     "accident_results": "",
     "technical_description": "",
@@ -3338,6 +3343,521 @@ DEFAULT_REPORT_STATE = {
     "confirm_clear": False,
     "last_saved_time": "لم يتم الحفظ بعد",
 }
+
+def get_active_draft_aridah_path() -> Path:
+    """مسودة نشطة ثابتة لقسم العارضة على الخادم."""
+    return ACTIVE_DRAFT_ARIDAH_PATH
+
+
+def _session_core_accident_blank() -> bool:
+    """هل الجلسة بلا رقم/موقع/أطراف ذات معنى؟"""
+    try:
+        num = str(_read_core_accident_value("p1_acc_number") or st.session_state.get("p1_acc_number") or "").strip()
+    except Exception:
+        num = str(st.session_state.get("saved_acc_number") or st.session_state.get("p1_acc_number") or "").strip()
+    try:
+        loc = str(_read_core_accident_value("p1_acc_location") or st.session_state.get("p1_acc_location") or "").strip()
+    except Exception:
+        loc = str(st.session_state.get("saved_acc_location") or st.session_state.get("p1_acc_location") or "").strip()
+    parties = st.session_state.get("parties") or st.session_state.get("p1_parties_records") or []
+    has_party = any(
+        isinstance(row, dict) and str(row.get("الاسم") or "").strip()
+        for row in parties
+    )
+    has_articles = bool(st.session_state.get("selected_articles"))
+    has_tech = bool(str(st.session_state.get("technical_description") or st.session_state.get("saved_technical_description_text") or "").strip())
+    return not (num or loc or has_party or has_articles or has_tech)
+
+
+def _urq_seed_payload() -> dict:
+    """بيانات حادث طريق عرق 6003519812 — قيم القوائم مطابقة لـ app.py."""
+    p1_line_50 = (
+        "المادة (50) من نظام المرور، والتي تنص على: "
+        "( الطريق للجميع، وتجب مراعاة حقوق الآخرين من مستخدميه )."
+    )
+    p1_line_5010 = (
+        "المادة (50) من نظام المرور والفقرة (50/4/10) من لائحته التنفيذية والفقرة (16) "
+        "من جدول المخالفات رقم (4) الملحق بالنظام، والتي تنص على: "
+        "( عدم إعطاء أفضلية المرور للمركبات القادمة من طريق رئيسة في حالة تقاطعها مع طريق فرعية أو طريق ترابية )."
+    )
+    p1_line_8c = (
+        "المادة (8/ج) من نظام المرور والفقرة (8/1/4) من لائحته التنفيذية والفقرة (3) "
+        "من جدول المخالفات رقم (1) الملحق بالنظام، والتي تنص على: "
+        "( عدم وجود تأمين سارٍ للمركبة )."
+    )
+    p2_line_5024 = (
+        "المادة (50) من نظام المرور والفقرة (50/2/4) من لائحته التنفيذية، والتي تنص على: "
+        "( يلتزم سائق المركبة بالسيطرة على سير مركبته، وأن يقودها وفق السرعة النظامية، وعليه أن يكيف سيره "
+        "مع كافة الظروف الطبيعية وأحوال الطريق الذي يسير عليه بما يحقق السلامة العامة لبقية مستخدمي الطريق )."
+    )
+    p1_reasons = "\n".join([p1_line_50, p1_line_5010, p1_line_8c])
+    p2_reasons = "\n".join([p2_line_5024, p1_line_8c])
+    procedures = (
+        "1- تمت معاينة الموقع ونقل الجثمان إلى ثلاجة الموتى بالمستشفى، وتوقيف السائق المتسبب وحجز المركبات، "
+        "والرفع بملف القضية كاملاً إلى النيابة العامة بحكم الاختصاص للنظر في الحقين العام والخاص.\n"
+        "2- تم إسعاف المصابين عبر الهلال الأحمر إلى المستشفى، ومخاطبة المستشفى لتزويدنا بالتقرير الطبي الأولي "
+        "والنهائي موضحاً به مدة الشفاء، واتخاذ الإجراء النظامي بحق المتسبب (توقيف / كفالة نظامية).\n"
+        "3- لعدم وجود تأمين ساري وتعذر الصلح، تم توجيه المتضرر لمركز التقدير لتثبيت قيمة التلفيات، "
+        "واستكمال أوراق المعاملة لإحالتها إلى المحكمة المختصة (الدائرة المرورية) للفصل في الحق الخاص.\n"
+        "4- تم رفع المركبات المتضررة بواسطة السطحة وإيداعها حجز المرور لعدم صلاحيتها للسير أو لوجود مطالبة قائمة، "
+        "وإزالة مخلفات الحادث وإعادة فتح الحركة المرورية."
+    )
+    technical = (
+        "على طريق / موقع (طريق عرق)، كان قائد المركبة الأولى / يحي محمد علي خبراني يقود بكب غمارتين (هايلوكس)، "
+        "وفي المقابل كان قائد المركبة الثانية / ابراهيم عبده بن محمد سفياني يقود بكب غمارتين (هايلوكس)، "
+        "وبسبب عدم إعطاء أفضلية المرور للمركبات القادمة من طريق رئيسة في حالة تقاطعها مع طريق فرعية أو طريق ترابية، "
+        "وعدم سيطرة قائد المركبة الثانية على مركبته وفق السرعة النظامية وظروف الطريق بما يحقق السلامة العامة لمستخدمي الطريق.\n"
+        "وقد نتج عن ذلك اصطدام وجهاً لوجه.\n"
+        "وبعد التصادم استمرت حركة المركبات وفق زخم الارتطام ثم استقرت في مواضعها النهائية الموضحة في الرسم الكروكي المرفق."
+    )
+    results = (
+        "وفاة قائد المركبة الأولى (بكب غمارتين (هايلوكس)) / يحي محمد علي خبراني\n"
+        "إصابة قائد المركبة الثانية (بكب غمارتين (هايلوكس)) / ابراهيم عبده بن محمد سفياني\n"
+        "إصابة مرافق المركبة الأولى / معاذ محمد علي خبراني"
+    )
+    parties = [
+        {
+            "الطرف": "الطرف الأول",
+            "الاسم": "يحي محمد علي خبراني",
+            "الهوية": "",
+            "المشاركة": "سائق",
+            "الحالة": "متوفي",
+            "التأهيل": "مؤهل للقيادة",
+        },
+        {
+            "الطرف": "الطرف الثاني",
+            "الاسم": "ابراهيم عبده بن محمد سفياني",
+            "الهوية": "",
+            "المشاركة": "سائق",
+            "الحالة": "مصاب",
+            "التأهيل": "مؤهل للقيادة",
+        },
+        {
+            "الطرف": "الطرف الثالث",
+            "الاسم": "معاذ محمد علي خبراني",
+            "الهوية": "",
+            "المشاركة": "مرافق",
+            "الحالة": "مصاب",
+            "التأهيل": QUALIFICATION_EXEMPT,
+        },
+    ]
+    vehicles = [
+        {
+            "الطرف": "الطرف الأول",
+            "نوع المركبة": "بكب غمارتين (هايلوكس)",
+            "رقم اللوحة": "أ ب أ 7894",
+            "الرقم التسلسلي": "2008",
+            "نوع الترخيص": "خصوصي",
+            "التأمين": "غير مؤمنة",
+        },
+        {
+            "الطرف": "الطرف الثاني",
+            "نوع المركبة": "بكب غمارتين (هايلوكس)",
+            "رقم اللوحة": "أ ن و 7074",
+            "الرقم التسلسلي": "2014",
+            "نوع الترخيص": "خصوصي",
+            "التأمين": "غير مؤمنة",
+        },
+    ]
+    selected_actions = [
+        "5. حادث وفاة (إيداع الجثمان وتوقيف وإحالة للنيابة العامة)",
+        "4. حادث إصابات (إسعاف وطلب تقارير طبية)",
+        "3. عدم وجود تأمين / تعذر الصلح (إحالة للمحكمة المرورية)",
+        "16. حجز المركبات بالسطحة وإخلاء الطريق",
+    ]
+    selected_articles = [
+        "art_50_main_road_no_priority_sign",
+        "art_50_sub_to_main",
+        "art_8_c",
+        "art_50_2_4_vehicle_control",
+    ]
+    selected_article_parties = {
+        "art_50_main_road_no_priority_sign": "p1",
+        "art_50_sub_to_main": "p1",
+        "art_8_c": "both",
+        "art_50_2_4_vehicle_control": "p2",
+    }
+    ratio = "75% الطرف الأول | 25% الطرف الثاني"
+    nature = "حادث مروري جسيم (وفاة)"
+    rights = RIGHTS_BOTH_PUBLIC_PRIVATE
+    page1 = {
+        "p1_acc_number": URQ_ACCIDENT_NUMBER,
+        "p1_acc_location": "طريق عرق",
+        "p1_acc_weather": "صحو",
+        "p1_acc_weather_choice": "صحو",
+        "p1_acc_type": "تصادم مركبتين",
+        "p1_acc_type_choice": "تصادم مركبتين",
+        "p1_acc_injuries": 2,
+        "p1_acc_deaths": 1,
+        "p1_acc_cause": "عدم إعطاء أفضلية المرور من طريق فرعية/ترابية إلى طريق رئيسة",
+        "p1_parties_count": 3,
+        "p1_parties_records": parties,
+        "p1_vehicles_records": vehicles,
+        "hijri_date": "",
+        "p1_acc_date": "",
+        "p1_acc_time": "",
+    }
+    payload = {
+        **{k: v for k, v in DEFAULT_REPORT_STATE.items()},
+        "accident_results": results,
+        "technical_description": technical,
+        "legal_opinion": p1_reasons,
+        "liability_ratio_select": ratio,
+        "custom_p1_ratio": 75,
+        "p1_ratio": 75,
+        "p2_ratio": 25,
+        "p1_title_input": "قائد المركبة الأولى (الطرف الأول)",
+        "p2_role_select": "قائد المركبة الثانية (الطرف الثاني)",
+        "p2_custom_title": "الطرف الثاني",
+        "p1_reasons": p1_reasons,
+        "p2_reasons": p2_reasons,
+        "selected_articles": selected_articles,
+        "selected_article_parties": selected_article_parties,
+        "accident_nature": nature,
+        "rights_status": rights,
+        "acc_nature_sel": nature,
+        "acc_nature_custom": nature,
+        "rights_sel": rights,
+        "rights_custom": "",
+        "selected_actions_multi": selected_actions,
+        "actions_taken_editor": procedures,
+        "saved_accident_results_text": results,
+        "accident_results_is_manual": True,
+        "saved_technical_description_text": technical,
+        "technical_description_is_manual": True,
+        "saved_p1_reasons_text": p1_reasons,
+        "p1_reasons_is_manual": True,
+        "saved_p2_reasons_text": p2_reasons,
+        "p2_reasons_is_manual": True,
+        "saved_procedures_text": procedures,
+        "procedures_is_manual": True,
+        "actions_final_text": procedures,
+        "actions_manual_locked": True,
+        "saved_liability_ratio_select": ratio,
+        "liability_ratio_is_manual": True,
+        "narrative_maneuver_type": "تصادم أمامي / وجهاً لوجه",
+        "narrative_impact_point": "اصطدام بالمقدمة",
+        "sketch_road_name": "طريق عرق",
+        "parties": parties,
+        "vehicles": vehicles,
+        "page1_data": page1,
+        "saved_acc_number": URQ_ACCIDENT_NUMBER,
+        "saved_acc_location": "طريق عرق",
+        "saved_acc_cause": page1["p1_acc_cause"],
+        "p1_acc_number": URQ_ACCIDENT_NUMBER,
+        "p1_acc_location": "طريق عرق",
+        "p1_acc_cause": page1["p1_acc_cause"],
+        "p1_acc_weather": "صحو",
+        "p1_acc_weather_choice": "صحو",
+        "p1_acc_type": "تصادم مركبتين",
+        "p1_acc_type_choice": "تصادم مركبتين",
+        "p1_acc_injuries": 2,
+        "p1_acc_deaths": 1,
+        "p1_parties_records": parties,
+        "p1_vehicles_records": vehicles,
+        "last_saved_time": "مسودة نشطة — طريق عرق",
+        "draft_source": "urq_seed_6003519812",
+        "active_draft_kind": "aridah",
+    }
+    return payload
+
+
+def ensure_active_draft_aridah_seed_file() -> Path:
+    """أرجع مسار المسودة النشطة دون إعادة إنشائها بعد «حادث جديد».
+
+    الملف يُشحن مع المستودع كمسودة افتراضية. بعد المسح الصريح لا يُعاد بذره تلقائياً؛
+    زر الاستعادة فقط يعيد كتابته عبر restore_urq_accident_6003519812.
+    """
+    return get_active_draft_aridah_path()
+
+
+def find_saved_accident_records(accident_no: str) -> dict | None:
+    """ابحث عن رقم الحادث في المسودات/الخزن المحلية المتاحة."""
+    target = str(accident_no or "").strip()
+    if not target:
+        return None
+    candidates = []
+    try:
+        candidates.append(get_active_draft_aridah_path())
+    except Exception:
+        pass
+    try:
+        candidates.append(Path(get_draft_file_path()))
+        candidates.append(Path(get_draft_file_path(for_write=True)))
+    except Exception:
+        pass
+    try:
+        candidates.append(get_p1_autosave_path())
+        candidates.append(get_p1_autosave_path(for_write=True))
+    except Exception:
+        pass
+    try:
+        candidates.append(get_permanent_form_disk())
+    except Exception:
+        pass
+    try:
+        candidates.extend(sorted(_APP_DIR.glob("draft_*.json")))
+        candidates.extend(sorted(_APP_DIR.glob(".p1_autosave_draft*.json")))
+        candidates.extend(sorted(_APP_DIR.glob("*autosave*draft*.json")))
+    except Exception:
+        pass
+    seen = set()
+    for path in candidates:
+        try:
+            p = Path(path)
+        except Exception:
+            continue
+        try:
+            key = str(p.resolve()) if p.exists() else ""
+        except Exception:
+            key = str(p)
+        if not key or key in seen or not p.is_file():
+            continue
+        seen.add(key)
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(data, dict):
+            continue
+        hay = " ".join(
+            str(data.get(k) or "")
+            for k in (
+                "saved_acc_number",
+                "p1_acc_number",
+                "accident_number",
+                "acc_number",
+            )
+        )
+        page1 = data.get("page1_data") if isinstance(data.get("page1_data"), dict) else {}
+        hay += " " + str(page1.get("p1_acc_number") or "")
+        if target in hay:
+            return data
+    return None
+
+
+def apply_accident_payload_to_session(data: dict, *, mark_source: str = "restore") -> bool:
+    """حقن حمولة مسودة كاملة في الجلسة."""
+    if not isinstance(data, dict) or not data:
+        return False
+    st.session_state["_BAYYINAH_SKIP_AUTOSAVE_"] = False
+    page1 = data.get("page1_data") if isinstance(data.get("page1_data"), dict) else {}
+    merged_page1 = dict(page1)
+    for k in (
+        "p1_acc_number", "p1_acc_location", "p1_acc_cause", "p1_acc_type", "p1_acc_type_choice",
+        "p1_acc_weather", "p1_acc_weather_choice", "p1_acc_injuries", "p1_acc_deaths",
+        "p1_parties_records", "p1_vehicles_records", "p1_parties_count",
+        "hijri_date", "p1_acc_date", "p1_acc_time",
+    ):
+        if k in data and data.get(k) not in (None, ""):
+            merged_page1[k] = data.get(k)
+    st.session_state["_p1_pending_load"] = {**ALL_PAGE1_DEFAULTS, **merged_page1}
+    st.session_state["_p1_vault"] = {**ALL_PAGE1_DEFAULTS, **merged_page1}
+    st.session_state["_p1_loaded_keys"] = set(merged_page1.keys())
+    for widget_key, saved_key in WIDGET_TO_SAVED_ACC.items():
+        val = data.get(saved_key, data.get(widget_key, merged_page1.get(widget_key)))
+        if not _is_blank_p1_value(val):
+            st.session_state[saved_key] = val
+            st.session_state[widget_key] = val
+    for key in (
+        "p1_acc_type", "p1_acc_type_choice", "p1_acc_weather", "p1_acc_weather_choice",
+        "p1_acc_injuries", "p1_acc_deaths", "hijri_date", "p1_acc_date", "p1_acc_time",
+        "sketch_road_name", "narrative_maneuver_type", "narrative_impact_point",
+        "acc_loc_value",
+    ):
+        if key in data and data.get(key) is not None:
+            st.session_state[key] = data.get(key)
+        elif key in merged_page1 and merged_page1.get(key) is not None:
+            st.session_state[key] = merged_page1.get(key)
+    parties = data.get("parties") or merged_page1.get("p1_parties_records") or []
+    vehicles = data.get("vehicles") or merged_page1.get("p1_vehicles_records") or []
+    if isinstance(parties, list):
+        st.session_state["parties"] = [dict(r) if isinstance(r, dict) else r for r in parties]
+        st.session_state["p1_parties_records"] = list(st.session_state["parties"])
+    if isinstance(vehicles, list):
+        st.session_state["vehicles"] = [dict(r) if isinstance(r, dict) else r for r in vehicles]
+        st.session_state["p1_vehicles_records"] = list(st.session_state["vehicles"])
+    for key, default_val in DEFAULT_REPORT_STATE.items():
+        if key in data:
+            st.session_state[key] = data.get(key)
+        else:
+            st.session_state.setdefault(key, default_val)
+    for key in (
+        "selected_articles", "selected_article_parties", "selected_actions_multi",
+        "saved_accident_results_text", "saved_technical_description_text",
+        "saved_p1_reasons_text", "saved_p2_reasons_text", "saved_procedures_text",
+        "actions_final_text", "actions_manual_locked", "procedures_is_manual",
+        "accident_results_is_manual", "technical_description_is_manual",
+        "p1_reasons_is_manual", "p2_reasons_is_manual",
+        "saved_liability_ratio_select", "liability_ratio_is_manual",
+        "p1_ratio", "p2_ratio", "liability_ratio_select",
+        "acc_nature_sel", "rights_sel", "accident_nature", "rights_status",
+    ):
+        if key in data:
+            st.session_state[key] = data.get(key)
+    for field_id, saved_key in (
+        ("accident_results", "saved_accident_results_text"),
+        ("technical_description", "saved_technical_description_text"),
+        ("p1_reasons", "saved_p1_reasons_text"),
+        ("p2_reasons", "saved_p2_reasons_text"),
+    ):
+        text_val = data.get(saved_key) or data.get(field_id) or ""
+        if text_val:
+            st.session_state[field_id] = text_val
+            st.session_state[saved_key] = text_val
+    proc = data.get("saved_procedures_text") or data.get("actions_final_text") or data.get("actions_taken_editor") or ""
+    if proc:
+        st.session_state["saved_procedures_text"] = proc
+        st.session_state["actions_final_text"] = proc
+        st.session_state["actions_taken_editor"] = proc
+        st.session_state["actions_textarea_widget"] = proc
+        st.session_state["procedures_is_manual"] = True
+        st.session_state["actions_manual_locked"] = True
+    st.session_state["last_saved_time"] = data.get("last_saved_time") or "تم الاستعادة"
+    st.session_state["last_saved_at"] = st.session_state["last_saved_time"]
+    st.session_state["_active_draft_restored_from"] = mark_source
+    st.session_state.pop("state_initialized", None)
+    for key in list(st.session_state.keys()):
+        ks = str(key)
+        if ks.startswith("p1_parties_editor") or ks.startswith("p1_vehicles_editor"):
+            st.session_state.pop(ks, None)
+        if ks in (
+            "accident_results_rev", "technical_description_rev",
+            "p1_reasons_rev", "p2_reasons_rev", "procedures_rev", "proc_ta_ver",
+        ):
+            st.session_state[ks] = int(st.session_state.get(ks) or 0) + 1
+    return True
+
+
+def restore_urq_accident_6003519812(*, force_seed: bool = False) -> bool:
+    """ابحث عن الحادث أو احقن البذرة الافتراضية."""
+    found = None if force_seed else find_saved_accident_records(URQ_ACCIDENT_NUMBER)
+    data = found if isinstance(found, dict) else _urq_seed_payload()
+    ok = apply_accident_payload_to_session(
+        data,
+        mark_source="urq_restore_btn" if force_seed or not found else "urq_found",
+    )
+    if ok:
+        try:
+            persist_active_draft_aridah(reason="urq_restore")
+        except Exception:
+            pass
+        try:
+            import bayyinah_persistence as _bp
+            _bp.save_full_workspace(reason="urq_restore")
+        except Exception:
+            pass
+    return ok
+
+
+def persist_active_draft_aridah(reason: str = "autosave") -> bool:
+    """احفظ المسودة النشطة JSON للعارضة تلقائياً."""
+    dept = str(st.session_state.get("active_dept_id") or "ardah").strip() or "ardah"
+    if dept != "ardah":
+        return False
+    if st.session_state.get("_BAYYINAH_SKIP_AUTOSAVE_") and reason not in ("urq_restore", "seed"):
+        return False
+    if _session_core_accident_blank() and reason not in ("urq_restore", "seed", "manual_save"):
+        return False
+    try:
+        ensure_core_accident_fields_from_vault()
+    except Exception:
+        pass
+    data = {}
+    for key in DEFAULT_REPORT_STATE:
+        if key in st.session_state and key != "confirm_clear":
+            data[key] = st.session_state.get(key)
+    for key in (
+        "parties", "vehicles", "selected_article_parties",
+        "saved_accident_results_text", "saved_technical_description_text",
+        "saved_p1_reasons_text", "saved_p2_reasons_text", "saved_procedures_text",
+        "actions_final_text", "actions_manual_locked", "procedures_is_manual",
+        "accident_results_is_manual", "technical_description_is_manual",
+        "p1_reasons_is_manual", "p2_reasons_is_manual",
+        "saved_liability_ratio_select", "liability_ratio_is_manual",
+        "p1_ratio", "p2_ratio", "narrative_maneuver_type", "narrative_impact_point",
+        "sketch_road_name", "p1_acc_type_choice", "p1_acc_weather_choice",
+        "p1_parties_records", "p1_vehicles_records", "p1_acc_injuries", "p1_acc_deaths",
+        "p1_acc_type", "p1_acc_weather", "hijri_date", "p1_acc_date", "p1_acc_time",
+    ):
+        if key in st.session_state:
+            data[key] = st.session_state.get(key)
+    for widget_key, saved_key in WIDGET_TO_SAVED_ACC.items():
+        try:
+            val = _read_core_accident_value(widget_key)
+        except Exception:
+            val = st.session_state.get(saved_key) or st.session_state.get(widget_key)
+        if not _is_blank_p1_value(val):
+            data[saved_key] = val
+            data[widget_key] = val
+    try:
+        data["page1_data"] = export_page1_payload()
+    except Exception:
+        data["page1_data"] = dict(st.session_state.get("_p1_vault") or {})
+    data["active_draft_kind"] = "aridah"
+    data["active_draft_reason"] = reason
+    data["last_saved_time"] = st.session_state.get("last_saved_time") or datetime.now(
+        ZoneInfo("Asia/Riyadh")
+    ).strftime("%Y-%m-%d | %I:%M:%S %p")
+    for secret_key_name in (
+        "api_key_persist", "api_key_persistent", "widget_api_key_input",
+        "api_key_input", "api_key_widget", "analysis_api_key",
+    ):
+        data.pop(secret_key_name, None)
+    data.pop("aerial_sketch_data_url", None)
+    data.pop("sketch_data_url", None)
+    try:
+        path = get_active_draft_aridah_path()
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        return True
+    except OSError:
+        return False
+
+
+def clear_active_draft_aridah() -> None:
+    """امسح المسودة النشطة — يُستدعى فقط عند «حادث جديد»."""
+    try:
+        path = get_active_draft_aridah_path()
+        if path.exists():
+            path.unlink()
+    except OSError:
+        pass
+    st.session_state.pop("_active_draft_restored_from", None)
+    st.session_state.pop("_active_draft_loaded_ok", None)
+
+
+def maybe_load_active_draft_aridah() -> bool:
+    """عند جلسة فارغة: حمّل المسودة النشطة فوراً."""
+    if st.session_state.get("_active_draft_loaded_ok"):
+        return False
+    if st.session_state.get("_BAYYINAH_SKIP_AUTOSAVE_"):
+        st.session_state["_active_draft_loaded_ok"] = True
+        return False
+    dept = str(st.session_state.get("active_dept_id") or "ardah").strip() or "ardah"
+    if dept != "ardah":
+        st.session_state["_active_draft_loaded_ok"] = True
+        return False
+    ensure_active_draft_aridah_seed_file()
+    if not _session_core_accident_blank():
+        st.session_state["_active_draft_loaded_ok"] = True
+        return False
+    path = get_active_draft_aridah_path()
+    if not path.exists():
+        st.session_state["_active_draft_loaded_ok"] = True
+        return False
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        st.session_state["_active_draft_loaded_ok"] = True
+        return False
+    if not isinstance(data, dict):
+        st.session_state["_active_draft_loaded_ok"] = True
+        return False
+    ok = apply_accident_payload_to_session(data, mark_source="active_draft_aridah")
+    st.session_state["_active_draft_loaded_ok"] = True
+    return ok
+
+
 
 # مفاتيح تبويب 3 الثابتة (مواد / قرائن / نسب / نصوص) — لا تُمسَح عند مغادرة التبويب
 # حقول نص التبويب3 المقفلة: saved_*_text مصدر الحقيقة + *_is_manual + *_rev لمفتاح الودجت
@@ -4237,10 +4757,24 @@ def init_and_load_state():
     if "state_initialized" in st.session_state:
         return
     draft_path = get_draft_file_path()
+    saved_data = None
     if os.path.exists(draft_path):
         try:
             with open(draft_path, "r", encoding="utf-8") as draft_file:
                 saved_data = json.load(draft_file)
+        except (OSError, json.JSONDecodeError, TypeError):
+            saved_data = None
+    if not isinstance(saved_data, dict):
+        # مسار احتياطي: المسودة النشطة للعارضة
+        try:
+            ensure_active_draft_aridah_seed_file()
+            active_path = get_active_draft_aridah_path()
+            if active_path.exists():
+                saved_data = json.loads(active_path.read_text(encoding="utf-8"))
+        except Exception:
+            saved_data = None
+    if isinstance(saved_data, dict):
+        try:
             for key, default_val in DEFAULT_REPORT_STATE.items():
                 st.session_state[key] = saved_data.get(key, default_val)
             queue_load_page1_payload(saved_data)
@@ -4258,10 +4792,29 @@ def init_and_load_state():
                 _top = saved_data.get(_core_key)
                 if not _is_blank_p1_value(_top) and _is_blank_p1_value(st.session_state.get(_core_key)):
                     st.session_state[_core_key] = _top
+            for _extra_key in (
+                "selected_article_parties",
+                "saved_accident_results_text",
+                "saved_technical_description_text",
+                "saved_p1_reasons_text",
+                "saved_p2_reasons_text",
+                "saved_procedures_text",
+                "actions_final_text",
+                "p1_acc_type_choice",
+                "p1_acc_weather_choice",
+                "narrative_maneuver_type",
+                "narrative_impact_point",
+                "sketch_road_name",
+                "p1_ratio",
+                "p2_ratio",
+            ):
+                if _extra_key in saved_data and _extra_key not in st.session_state:
+                    st.session_state[_extra_key] = saved_data.get(_extra_key)
             if saved_data.get("last_saved_time"):
                 st.session_state["last_saved_time"] = saved_data.get("last_saved_time")
                 st.session_state["last_saved_at"] = saved_data.get("last_saved_time")
-        except (OSError, json.JSONDecodeError, TypeError):
+            st.session_state["_active_draft_loaded_ok"] = True
+        except Exception:
             for key, default_val in DEFAULT_REPORT_STATE.items():
                 st.session_state.setdefault(key, default_val)
     else:
@@ -4613,6 +5166,10 @@ def save_current_work():
         Path(draft_path).parent.mkdir(parents=True, exist_ok=True)
         with open(draft_path, "w", encoding="utf-8") as draft_file:
             json.dump(data_to_save, draft_file, ensure_ascii=False, indent=2, default=str)
+        try:
+            persist_active_draft_aridah(reason="draft_save")
+        except Exception:
+            pass
         return True
     except OSError as error:
         st.error(f"حدث خطأ أثناء حفظ المسودة: {error}")
@@ -4643,6 +5200,10 @@ def perform_manual_save(show_toast: bool = True) -> bool:
                 _bp.save_full_workspace(reason="manual_save")
             except Exception:
                 pass
+            try:
+                persist_active_draft_aridah(reason="manual_save")
+            except Exception:
+                pass
             st.session_state["_last_persisted_stamp"] = str(st.session_state.get("last_saved_at") or "")
             st.session_state["_save_success_banner"] = st.session_state.get("last_saved_time")
             if show_toast:
@@ -4660,6 +5221,10 @@ def clear_all_work():
                 os.remove(draft_candidate)
             except OSError:
                 pass
+    try:
+        clear_active_draft_aridah()
+    except Exception:
+        pass
     try:
         import bayyinah_persistence as _bp
         _bp.clear_full_workspace()
@@ -5111,7 +5676,7 @@ def render_compact_command_header(on_save_callback=None, on_reset_callback=None,
         """,
         unsafe_allow_html=True,
     )
-    col_brand, col_save, col_print, col_new = st.columns([3.4, 1, 1.15, 1])
+    col_brand, col_save, col_restore, col_print, col_new = st.columns([2.6, 1, 1.35, 1.05, 0.95])
     with col_brand:
         acc_no = str(_read_core_accident_value("p1_acc_number") or "").strip()
         acc_badge = f"رقم الحادث: {acc_no}" if acc_no else "معاملة قيد الإعداد"
@@ -5134,11 +5699,22 @@ def render_compact_command_header(on_save_callback=None, on_reset_callback=None,
                 on_save_callback()
             else:
                 perform_manual_save(show_toast=True)
+    with col_restore:
+        if st.button(URQ_RESTORE_BTN_LABEL, key="_top_cmd_restore_urq", use_container_width=True):
+            if restore_urq_accident_6003519812(force_seed=False):
+                st.toast("تم استعادة حادث طريق عرق 6003519812", icon="🔄")
+                st.rerun()
+            else:
+                st.error("تعذر استعادة حادث طريق عرق")
     with col_print:
         render_direct_print_button(report_html or "", label="🖨️ طباعة فورية A4", btn_id="top")
     with col_new:
         if st.button("🆕 حادث جديد", key="_top_cmd_reset", use_container_width=True):
             _clear_bayyinah_saved_state()
+            try:
+                clear_active_draft_aridah()
+            except Exception:
+                pass
             if callable(on_reset_callback):
                 on_reset_callback()
                 st.rerun()
@@ -5998,6 +6574,10 @@ def _reset_new_accident():
                 os.remove(draft_candidate)
             except OSError:
                 pass
+    try:
+        clear_active_draft_aridah()
+    except Exception:
+        pass
     try:
         import bayyinah_persistence as _bp
         _bp.clear_full_workspace()
@@ -8850,6 +9430,12 @@ st.markdown("""
 """, unsafe_allow_html=True)
 init_and_load_state()
 init_and_restore_page1_state()
+try:
+    maybe_load_active_draft_aridah()
+    if st.session_state.get("_p1_pending_load") is not None:
+        init_and_restore_page1_state()
+except Exception:
+    pass
 inject_bayyinah_blue_styles()
 if 'parties' not in st.session_state:
     st.session_state.parties = _clone_page1_value(st.session_state.get("p1_parties_records") or _blank_parties())
@@ -13436,6 +14022,10 @@ except Exception:
     pass
 try:
     _bayyinah_persist.finalize_run()
+except Exception:
+    pass
+try:
+    persist_active_draft_aridah(reason="autosave")
 except Exception:
     pass
 

@@ -780,6 +780,14 @@ def clear_full_workspace() -> None:
                 child.unlink()
         except Exception:
             pass
+    # امسح أيضاً المسودة النشطة للعارضة إن وُجدت (لا تُمسح إلا مع حادث جديد)
+    try:
+        if get_active_dept_id() == "ardah":
+            active_draft = _APP_ROOT / "active_draft_aridah.json"
+            if active_draft.is_file():
+                active_draft.unlink()
+    except Exception:
+        pass
     for key in list(MEDIA_KEYS) + list(TAB3_KEYS):
         st.session_state.pop(key, None)
     st.session_state["_BAYYINAH_CLEAR_BROWSER_SKETCH_"] = True
@@ -810,6 +818,31 @@ def finalize_run() -> None:
     ):
         return
     save_full_workspace(reason="autosave")
+    # مرآة JSON للمسودة النشطة (العارضة) بجانب خزنة pickle
+    try:
+        if get_active_dept_id() == "ardah":
+            mirror = {
+                "saved_acc_number": st.session_state.get("saved_acc_number") or st.session_state.get("p1_acc_number"),
+                "saved_acc_location": st.session_state.get("saved_acc_location") or st.session_state.get("p1_acc_location"),
+                "saved_acc_cause": st.session_state.get("saved_acc_cause") or st.session_state.get("p1_acc_cause"),
+                "parties": st.session_state.get("parties"),
+                "vehicles": st.session_state.get("vehicles"),
+                "selected_articles": st.session_state.get("selected_articles"),
+                "selected_article_parties": st.session_state.get("selected_article_parties"),
+                "accident_results": st.session_state.get("accident_results"),
+                "technical_description": st.session_state.get("technical_description"),
+                "p1_reasons": st.session_state.get("p1_reasons"),
+                "p2_reasons": st.session_state.get("p2_reasons"),
+                "liability_ratio_select": st.session_state.get("liability_ratio_select"),
+                "active_draft_kind": "aridah",
+                "active_draft_reason": "persistence_autosave",
+            }
+            # لا تستبدل ملف المسودة الكامل إن وُجدت آلية app.persist_active_draft_aridah
+            active_path = _APP_ROOT / "active_draft_aridah.json"
+            if not active_path.exists():
+                active_path.write_text(json.dumps(mirror, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    except Exception:
+        pass
 
 
 def on_tab_change() -> None:
