@@ -13750,19 +13750,19 @@ def build_full_a4_report_html():
             "</div>"
         )
     
-    _single_img = "width:100%; max-height:92mm; height:auto; object-fit:contain; display:block; margin:0 auto;"
+    _single_img = "width:100%; max-height:84mm; height:auto; object-fit:contain; display:block; margin:0 auto;"
     if safe_sketch_src and safe_aerial_src and st.session_state.get("aerial_place") == "beside":
         sketch_figure = (
             '<div style="display:flex; justify-content:space-between; width:100%; align-items:stretch; gap:3mm;">'
-            f'<div style="width:49%;">{_framed_shot("الكروكي التوضيحي", safe_sketch_src, "كروكي الحادث", "92mm", True)}</div>'
-            f'<div style="width:49%;">{_framed_shot("التصوير الجوي الفضائي", safe_aerial_src, "لقطة التصوير الجوي", "92mm", True)}</div>'
+            f'<div style="width:49%;">{_framed_shot("الكروكي التوضيحي", safe_sketch_src, "كروكي الحادث", "84mm", True)}</div>'
+            f'<div style="width:49%;">{_framed_shot("التصوير الجوي الفضائي", safe_aerial_src, "لقطة التصوير الجوي", "84mm", True)}</div>'
             "</div>"
         )
     elif safe_sketch_src and safe_aerial_src:
         sketch_figure = (
-            _framed_shot("الكروكي التوضيحي", safe_sketch_src, "كروكي الحادث", "92mm", True)
+            _framed_shot("الكروكي التوضيحي", safe_sketch_src, "كروكي الحادث", "84mm", True)
             + '<div style="height:2mm;"></div>'
-            + _framed_shot("التصوير الجوي الفضائي", safe_aerial_src, "لقطة التصوير الجوي", "92mm", True)
+            + _framed_shot("التصوير الجوي الفضائي", safe_aerial_src, "لقطة التصوير الجوي", "84mm", True)
         )
     elif safe_aerial_src:
         sketch_figure = (
@@ -13773,7 +13773,7 @@ def build_full_a4_report_html():
             f'<img src="{safe_sketch_src}" alt="كروكي الحادث" style="{_single_img}">'
         )
     else:
-        sketch_figure = '<div style="width:100%;height:92mm;border:1.5px solid #000;border-radius:4px;background:#fff;"></div>'
+        sketch_figure = '<div style="width:100%;height:84mm;border:1.5px solid #000;border-radius:4px;background:#fff;"></div>'
     logo_src = get_base64_image("traffic_logo.png")
     sig_officer = _signature_data_url("signature.png", "signature.jpg", "signature.jpeg")
     stored_sig = str(st.session_state.get("sig_base64") or "").strip()
@@ -14008,14 +14008,95 @@ def build_full_a4_report_html():
         st.session_state.get("p1_dept_region", dept_region),
         st.session_state.get("p1_dept_branch", dept_branch),
     )
-    # الرأي المفصّل (وفاة/تعدد بنود/خاتمة 62): ورقة A4 مستقلة بترويسة وتذييل كاملين
-    _liab_plain = re.sub(r"<[^>]+>", " ", str(liability_html or ""))
-    _liab_plain = re.sub(r"\s+", " ", _liab_plain).strip()
+    # الرأي والمسؤولية: ورقة مستقلة عند الطول؛ «تابع /» فقط إذا انقسم الصندوق فعلياً على ورقتين
+    def _wrap_liability_a4_section(inner_html: str, *, badge: str) -> str:
+        return (
+            '<div class="a4-keep-together liability-section">'
+            f'<div class="section-badge">{html.escape(badge)}</div>'
+            '<div class="box-content liability-box autofit-box section-box content-box report-box" '
+            f'data-autofit="liability">{inner_html}</div>'
+            "</div>"
+        )
+
+    def _extract_liability_inner_html(raw_html: str) -> str:
+        raw = str(raw_html or "")
+        m = re.search(
+            r'data-autofit=["\']liability["\']\s*>(.*)</div>\s*</div>\s*\Z',
+            raw,
+            flags=re.I | re.S,
+        )
+        if m:
+            return str(m.group(1) or "").strip()
+        return raw
+
+    def _partition_liability_inner(inner_html: str) -> tuple[str, str]:
+        """قسّم بنود الرأي قبل التذييل عند تجاوز سعة الورقة الواحدة."""
+        inner = str(inner_html or "").strip()
+        if not inner:
+            return "", ""
+        plain = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", inner)).strip()
+        # سعة ورقة رأي مستقلة بعد ضغط الخط 10.5px / 1.42 مع هامش 6mm فوق التذييل
+        own_page_capacity = 2600
+        if len(plain) <= own_page_capacity and inner.count("liability-block") <= 2:
+            return inner, ""
+        parts = re.split(
+            r"(<hr\s+class=['\"]liability-divider['\"]\s*/?>)",
+            inner,
+            flags=re.I,
+        )
+        if len(parts) >= 3:
+            first = (parts[0] or "").strip()
+            rest = "".join(parts[1:]).strip()
+            # أبقِ الخاتمة مع الجزء الثاني إن وُجدت في الأول بلا طرف ثانٍ
+            if first and rest:
+                return first, rest
+        # احتياطي: اقسم بعد أول كتلة طرف
+        m_block = re.search(
+            r"(.*?</div>)\s*(<div\s+class=['\"]liability-block\b.*)",
+            inner,
+            flags=re.I | re.S,
+        )
+        if m_block:
+            first = str(m_block.group(1) or "").strip()
+            rest = str(m_block.group(2) or "").strip()
+            if first and rest:
+                return first, rest
+        # لا تقسم إن تعذّر الفصل الآمن
+        return inner, ""
+
+    _liab_inner = _extract_liability_inner_html(liability_html)
+    _liab_plain = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", _liab_inner)).strip()
     _liab_reason_n = str(liability_html or "").count("liability-reason")
-    _split_liability_page = bool(str(liability_html or "").strip()) and (
-        len(_liab_plain) >= 1400
-        or _liab_reason_n >= 4
-        or (len(_liab_plain) >= 900 and ("المادة (62)" in _liab_plain or "مادة (62)" in _liab_plain))
+    _liab_has_content = bool(_liab_inner.strip())
+    # انقل الرأي لورقة مستقلة إذا طال عن مشاركة النتائج/الكيفية
+    _split_liability_page = _liab_has_content and (
+        len(_liab_plain) >= 1100
+        or _liab_reason_n >= 3
+        or ("المادة (62)" in _liab_plain or "مادة (62)" in _liab_plain)
+    )
+    _liab_first_inner, _liab_cont_inner = ("", "")
+    if _split_liability_page:
+        _liab_first_inner, _liab_cont_inner = _partition_liability_inner(_liab_inner)
+    elif _liab_has_content:
+        _liab_first_inner = _liab_inner
+    _liability_on_p2_html = (
+        ""
+        if _split_liability_page
+        else (
+            _wrap_liability_a4_section(_liab_first_inner, badge="الرأي والمسؤولية")
+            if _liab_first_inner
+            else ""
+        )
+    )
+    _liability_page1_html = (
+        _wrap_liability_a4_section(_liab_first_inner, badge="الرأي والمسؤولية")
+        if _split_liability_page and _liab_first_inner
+        else ""
+    )
+    _liability_page2_html = (
+        _wrap_liability_a4_section(_liab_cont_inner, badge="تابع / الرأي والمسؤولية")
+        if _split_liability_page and _liab_cont_inner
+        else ""
     )
     # صفحات ديناميكية بالكامل: 6 صور/صفحة حتى MAX_ACCIDENT_PHOTOS مع ترقيم متسلسل 1…N
     photos_list = list(st.session_state.get("gallery_photos") or [])[:MAX_ACCIDENT_PHOTOS]
@@ -14234,27 +14315,59 @@ def build_full_a4_report_html():
         .a4-sheet .liability-box,
         .page .liability-box,
         .a4-page .liability-box,
-        .box-content.liability-box {{
+        .box-content.liability-box,
+        .page-liability .liability-box {{
             text-align: justify !important;
             direction: rtl !important;
-            line-height: 1.5 !important;
-            font-size: 11.5px !important;
-            padding: 8px 10px !important;
-            overflow: hidden !important;
+            line-height: 1.42 !important;
+            font-size: 10.5px !important;
+            padding: 6px 10px !important;
+            overflow: visible !important;
             max-height: none !important;
             height: auto !important;
         }}
         .a4-sheet .liability-reason,
         .page .liability-reason,
-        .a4-page .liability-reason {{
-            font-size: 11.5px !important;
-            line-height: 1.5 !important;
-            margin-bottom: 3px;
+        .a4-page .liability-reason,
+        .page-liability .liability-reason {{
+            font-size: 10.5px !important;
+            line-height: 1.42 !important;
+            margin: 2px 0 !important;
+        }}
+        .page-liability .header-box {{
+            margin-bottom: 3mm !important;
+            min-height: 68px !important;
+        }}
+        .page-liability .header-Title {{
+            margin-bottom: 1.5mm !important;
+        }}
+        .page-liability .section-badge {{
+            margin: 2mm auto 3mm auto !important;
+        }}
+        .page-liability .a4-sheet-body {{
+            overflow: visible !important;
+            padding-bottom: 6mm !important; /* هامش أبيض آمن فوق التذييل */
+            margin-bottom: 0 !important;
+        }}
+        .a4-sheet.page-liability {{
+            overflow: visible !important; /* لا تقصّ نص الرأي؛ التقسيم في Python */
+        }}
+        .page-liability .liability-heading,
+        .page-liability .liability-admin-note,
+        .page-liability .liability-block,
+        .page-liability .liability-owner-solidarity,
+        .page-liability .liability-preamble,
+        .page-liability .liability-nonresp,
+        .page-liability p,
+        .page-liability .liability-box > div {{
+            margin: 2px 0 !important;
+            font-size: 10.5px !important;
+            line-height: 1.42 !important;
         }}
         .page .liability-admin-note,
         .a4-page .liability-admin-note {{
             font-weight: 600 !important;
-            margin: 6px 0 4px;
+            margin: 2px 0 !important;
             text-align: justify !important;
         }}
         .page .liability-heading,
@@ -14262,7 +14375,7 @@ def build_full_a4_report_html():
         .page .liability-nonresp,
         .a4-page .liability-nonresp {{
             font-weight: 700 !important;
-            margin-bottom: 4px;
+            margin: 2px 0 !important;
             color: #0f3d2e !important;
             text-align: justify !important;
         }}
@@ -14273,7 +14386,7 @@ def build_full_a4_report_html():
         }}
         .page .liability-preamble,
         .a4-page .liability-preamble {{
-            margin-bottom: 8px;
+            margin: 2px 0 4px 0 !important;
             font-weight: 600 !important;
             color: #1a1a1a !important;
         }}
@@ -14514,7 +14627,10 @@ def build_full_a4_report_html():
             min-height: 0;
             height: auto !important;
             flex-shrink: 0 !important;
-            padding-bottom: 10px !important;
+            padding: 6px 10px !important;
+            padding-bottom: 6px !important;
+            font-size: 10.5px !important;
+            line-height: 1.42 !important;
         }}
         .page-num {{ display: none !important; }}
         .footer-page-num {{
@@ -14785,6 +14901,38 @@ def build_full_a4_report_html():
                 max-height: 297mm !important;
                 overflow: hidden !important;
                 padding: 10mm 12mm 10mm 12mm !important;
+            }}
+            .a4-sheet.page-liability,
+            .page.page-liability {{
+                overflow: visible !important;
+                height: 297mm !important;
+                min-height: 297mm !important;
+                max-height: 297mm !important;
+                padding: 10mm 12mm 10mm 12mm !important;
+            }}
+            .page-liability .liability-box,
+            .page-liability .box-content.liability-box {{
+                font-size: 10.5px !important;
+                line-height: 1.42 !important;
+                padding: 6px 10px !important;
+                overflow: visible !important;
+            }}
+            .page-liability .header-box {{
+                margin-bottom: 3mm !important;
+            }}
+            .page-liability .a4-sheet-body {{
+                padding-bottom: 6mm !important;
+                overflow: visible !important;
+            }}
+            .page-liability .liability-heading,
+            .page-liability .liability-reason,
+            .page-liability .liability-admin-note,
+            .page-liability .liability-owner-solidarity,
+            .page-liability .liability-block,
+            .page-liability .liability-preamble {{
+                margin: 2px 0 !important;
+                font-size: 10.5px !important;
+                line-height: 1.42 !important;
             }}
             .header-Title {{
                 margin: 0 0 2mm 0 !important;
@@ -15338,6 +15486,7 @@ def build_full_a4_report_html():
         var page = pages[p];
         if (!page || page.classList.contains("photo-annex")) continue;
         if (page.classList.contains("report-sheet") || page.classList.contains("report-viewport")) continue;
+        var isLiabilityPage = page.classList.contains("page-liability");
         _a4UnlockTextBoxes(page);
         var footer = page.querySelector(".official-page-footer, .official-footer, .page-footer, .footer");
         if (footer) {{
@@ -15358,29 +15507,40 @@ def build_full_a4_report_html():
         page.style.setProperty("min-height", "297mm", "important");
         page.style.setProperty("max-height", "297mm", "important");
         page.style.setProperty("padding", "10mm 12mm", "important");
-        page.style.setProperty("overflow", "hidden", "important");
+        page.style.setProperty("overflow", isLiabilityPage ? "visible" : "hidden", "important");
         if (footer) footer.style.setProperty("margin-top", "auto", "important");
         var body = page.querySelector(".page-body, .page-body-flex, .autofit-page-body, .a4-sheet-body, .p1-body-flex, .p3-body-flex");
         var badges = page.querySelectorAll(".section-badge");
         function applyBalanceFont(fontPx) {{
           _a4SetLastBoxGrow(page, 0);
           _a4ApplySharedFont(page, fontPx, lineHeight);
-          if (body) body.style.setProperty("gap", "4px", "important");
+          if (body) {{
+            body.style.setProperty("gap", "4px", "important");
+            if (isLiabilityPage) {{
+              body.style.setProperty("padding-bottom", "6mm", "important");
+              body.style.setProperty("overflow", "visible", "important");
+            }}
+          }}
           for (var bi = 0; bi < boxes.length; bi++) {{
             var bx = boxes[bi];
             if (bx.closest && bx.closest(".sign-table")) continue;
-            bx.style.setProperty("font-size", fontPx.toFixed(2) + "px", "important");
-            bx.style.setProperty("line-height", String(lineHeight), "important");
+            var useFont = isLiabilityPage ? Math.min(fontPx, 10.5) : fontPx;
+            var useLh = isLiabilityPage ? 1.42 : lineHeight;
+            bx.style.setProperty("font-size", useFont.toFixed(2) + "px", "important");
+            bx.style.setProperty("line-height", String(useLh), "important");
             bx.style.setProperty("height", "auto", "important");
             bx.style.setProperty("max-height", "none", "important");
-            bx.style.setProperty("overflow", "hidden", "important");
+            bx.style.setProperty("overflow", "visible", "important");
             bx.style.setProperty("flex-shrink", "0", "important");
+            if (isLiabilityPage) {{
+              bx.style.setProperty("padding", "6px 10px", "important");
+            }}
           }}
           for (var b = 0; b < badges.length; b++) {{
             badges[b].style.setProperty("font-size", Math.max(11.5, fontPx).toFixed(2) + "px", "important");
           }}
         }}
-        var fontPx = initialBase;
+        var fontPx = isLiabilityPage ? 10.5 : initialBase;
         applyBalanceFont(fontPx);
         if (page.scrollHeight > maxH + 0.5) {{
           while (fontPx > minFont + 0.001) {{
@@ -15503,7 +15663,7 @@ def build_full_a4_report_html():
             <div class="section-badge">كيفية وقوع الحادث</div>
             <div class="box-content autofit-box section-box content-box report-box how-happened-box" data-autofit="how">{acc_how_html}</div>
             </div>
-            {"" if _split_liability_page else liability_html}
+            {_liability_on_p2_html}
             </div>
             {official_footer_html}
         </div>
@@ -15511,16 +15671,20 @@ def build_full_a4_report_html():
         <div class="a4-sheet page report-page page-flow page-liability">
             {build_header()}
             <div class="page-body page-body-flex autofit-page-body a4-sheet-body">
-                <div class="section-badge">تابع / الرأي والمسؤولية</div>
-                {liability_html.replace(
-                    '<div class="section-badge">الرأي والمسؤولية</div>',
-                    '',
-                    1,
-                )}
+                {_liability_page1_html}
             </div>
             {official_footer_html}
         </div>
-        ''' if _split_liability_page else "")}
+        ''' if _liability_page1_html else "")}
+        {(f'''
+        <div class="a4-sheet page report-page page-flow page-liability page-liability-cont">
+            {build_header()}
+            <div class="page-body page-body-flex autofit-page-body a4-sheet-body">
+                {_liability_page2_html}
+            </div>
+            {official_footer_html}
+        </div>
+        ''' if _liability_page2_html else "")}
             <div class="a4-sheet page report-page page-three page-flow page-p3">
             {build_header()}
             <div class="p3-body-flex page-body page-body-flex a4-sheet-body">
