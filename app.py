@@ -861,6 +861,49 @@ def _party_label_ar(code: str) -> str:
     return {"p1": "الطرف الأول", "p2": "الطرف الثاني", "both": "مشترك"}.get(str(code or "both"), "مشترك")
 
 
+def _normalize_liability_seen_key(text: str) -> str:
+    """تطبيع نص بند للإدانة لمقارنة التكرار (strip + توحيد المسافات)."""
+    return re.sub(r"\s+", " ", str(text or "").strip())
+
+
+def _liability_fingerprint(text: str) -> str:
+    """بصمة تكرار: النص الكامل أو (الإسناد + متن النص الرسمي)."""
+    ln = _normalize_liability_seen_key(text)
+    if not ln:
+        return ""
+    m = re.match(r"^(.*?)،\s*والتي تنص على:\s*\(\s*(.*?)\s*\)\.?\s*$", ln, flags=re.S)
+    if m:
+        cite = _normalize_liability_seen_key(m.group(1))
+        body = _normalize_liability_seen_key(m.group(2))
+        return f"{cite}||{body}"
+    return ln
+
+
+def _dedupe_liability_lines(lines, *, article_ids=None) -> list[str]:
+    """امنع تكرار البنود عبر تتبع المعرفات والنصوص المطبوعة بعد التطبيع."""
+    out: list[str] = []
+    seen: set[str] = set()
+    aliases = globals().get("_TRAFFIC_ARTICLE_ID_ALIASES") or {}
+    for raw_id in list(article_ids or []):
+        aid = str(aliases.get(str(raw_id or "").strip(), str(raw_id or "").strip()) or "").strip()
+        if aid:
+            seen.add(f"id:{aid}")
+            seen.add(f"id:{raw_id}")
+    for raw in list(lines or []):
+        ln = str(raw or "").strip()
+        if not ln or "|" in ln:
+            continue
+        fp = _liability_fingerprint(ln)
+        if not fp or fp in seen:
+            continue
+        seen.add(fp)
+        norm = _normalize_liability_seen_key(ln)
+        if norm:
+            seen.add(norm)
+        out.append(ln)
+    return out
+
+
 def sync_party_conviction_lines_from_selection(selected_ids=None) -> None:
     """اربط المواد المختارة مباشرة بأسباب الإدانة حسب طرف كل مادة."""
     raw_ids = list(selected_ids if selected_ids is not None else (st.session_state.get("selected_articles") or []))
@@ -882,9 +925,13 @@ def sync_party_conviction_lines_from_selection(selected_ids=None) -> None:
 
     def _lines_for(side: str) -> list[str]:
         out = []
-        seen = set()
+        seen_ids: set[str] = set()
+        seen_text: set[str] = set()
         for raw in ids:
             aid = aliases.get(raw, raw)
+            if not aid or aid in seen_ids:
+                continue
+            seen_ids.add(aid)
             side_code = parties.get(raw) or parties.get(aid) or "both"
             if side == "p1" and side_code not in {"p1", "both"}:
                 continue
@@ -902,12 +949,18 @@ def sync_party_conviction_lines_from_selection(selected_ids=None) -> None:
                 parts = [line]
             for part in parts:
                 part = str(part or "").strip()
-                if part and "|" not in part and part not in seen:
-                    seen.add(part)
-                    out.append(part)
+                if not part or "|" in part:
+                    continue
+                fp = _liability_fingerprint(part)
+                if not fp or fp in seen_text:
+                    continue
+                seen_text.add(fp)
+                seen_text.add(_normalize_liability_seen_key(part))
+                out.append(part)
         return out
 
     # لا تستبدل نصاً يدوياً بالكامل إن وُجدت أسطر غير نظامية؛ احرص على بنود المواد المختارة
+    # saved_articles_p1 / saved_articles_p2 = قوائم بنود أسباب كل طرف بعد إزالة التكرار
     for field_id, side in (("p1_reasons", "p1"), ("p2_reasons", "p2")):
         wanted = _lines_for(side)
         try:
@@ -917,17 +970,32 @@ def sync_party_conviction_lines_from_selection(selected_ids=None) -> None:
         current_lines = [ln.strip() for ln in str(current or "").splitlines() if ln.strip()]
         # أزل بنود الإدانة القديمة المعروفة لأي مادة ثم أعد المطلوب لهذا الطرف
         known = set()
+        known_fp = set()
         for raw in list(art_map.keys()) if isinstance(art_map, dict) else []:
             art = art_map.get(raw)
             if isinstance(art, dict):
                 ln = _literal_statute_line_for_article(art)
                 if ln:
                     known.add(ln)
-        kept_manual = [ln for ln in current_lines if ln not in known]
-        merged = list(kept_manual)
-        for ln in wanted:
-            if ln not in merged:
-                merged.append(ln)
+                    known.add(_normalize_liability_seen_key(ln))
+                    known_fp.add(_liability_fingerprint(ln))
+                    try:
+                        for part in split_pipe_conviction_text(ln):
+                            known.add(part)
+                            known.add(_normalize_liability_seen_key(part))
+                            known_fp.add(_liability_fingerprint(part))
+                    except Exception:
+                        pass
+        kept_manual = []
+        for ln in current_lines:
+            n = _normalize_liability_seen_key(ln)
+            fp = _liability_fingerprint(ln)
+            if ln in known or n in known or (fp and fp in known_fp):
+                continue
+            kept_manual.append(ln)
+        merged = _dedupe_liability_lines(list(kept_manual) + list(wanted), article_ids=ids)
+        # خزّن أيضاً كقائمة مواد محفوظة لكل طرف لمنع التكرار لاحقاً
+        st.session_state[f"saved_articles_{side}"] = list(merged)
         joined = "\n".join(merged)
         if joined != str(current or "").strip():
             try:
@@ -1106,10 +1174,16 @@ def render_legal_articles_inserter(selected_articles: list, p1_reasons_key: str 
             expanded = list(expand_article_ids(selected_articles))
         except Exception:
             expanded = list(selected_articles or [])
+        seen_ids: set[str] = set()
         for raw in expanded:
             art = _normalize_article_obj(raw)
             if not isinstance(art, dict):
                 continue
+            aid = str(art.get("id") or "").strip()
+            if aid and aid in seen_ids:
+                continue
+            if aid:
+                seen_ids.add(aid)
             line = _literal_statute_line_for_article(art)
             if not line:
                 continue
@@ -1119,8 +1193,9 @@ def render_legal_articles_inserter(selected_articles: list, p1_reasons_key: str 
                 parts = [line]
             for part in parts:
                 part = str(part or "").strip()
-                if part and "|" not in part and part not in existing_lines:
+                if part and "|" not in part:
                     existing_lines.append(part)
+        existing_lines = _dedupe_liability_lines(existing_lines, article_ids=list(seen_ids))
         joined = "\n".join(existing_lines)
         if target_key in TAB3_LOCKED_TEXT_BY_ID:
             _write_tab3_saved_text(target_key, joined, mark_manual=True)
@@ -6325,11 +6400,12 @@ def _literal_conviction_texts(selected_ids=None) -> list[str]:
                 ids.append(aid)
     art_map = globals().get("TRAFFIC_LAW_BY_ID") or {}
     out: list[str] = []
-    seen: set[str] = set()
+    seen_ids: set[str] = set()
+    seen_text: set[str] = set()
     for aid in ids:
-        if not aid or aid in seen:
+        if not aid or aid in seen_ids:
             continue
-        seen.add(aid)
+        seen_ids.add(aid)
         art = art_map.get(aid) if isinstance(art_map, dict) else None
         if not isinstance(art, dict):
             continue
@@ -6342,8 +6418,14 @@ def _literal_conviction_texts(selected_ids=None) -> list[str]:
             parts = [line]
         for part in parts:
             part = str(part or "").strip()
-            if part and "|" not in part and part not in out:
-                out.append(part)
+            if not part or "|" in part:
+                continue
+            fp = _liability_fingerprint(part)
+            if not fp or fp in seen_text:
+                continue
+            seen_text.add(fp)
+            seen_text.add(_normalize_liability_seen_key(part))
+            out.append(part)
     return out
 
 
@@ -6432,6 +6514,10 @@ def sanitize_liability_reason_lines(reasons_text: str) -> list[str]:
         ln = re.sub(r"^[-•*]+\s*", "", ln)
         ln = re.sub(r"^[أ-ي]\s*[.\)\-]\s*", "", ln)
         ln = re.sub(r"^\d+\s*[.\)\-]\s*", "", ln)
+        # صحّح مرجع اللائحة القديم 8/4 → 8/1/4 في المسودات المخزّنة
+        ln = re.sub(r"\(8/4\)", "(8/1/4)", ln)
+        ln = re.sub(r"اللائحة\s*\(8/4\)", "اللائحة (8/1/4)", ln)
+        ln = re.sub(r"الفقرة\s*\(8/4\)", "الفقرة (8/1/4)", ln)
         ln = ln.strip()
         if not ln or _is_liability_preamble_line(ln):
             continue
@@ -6495,10 +6581,13 @@ def _append_sanitized_line(out: list, seen: set, ln: str) -> None:
             ln = ln + "."
     elif not ln.endswith((".", "»", ")")):
         ln = ln + "."
-    key = re.sub(r"\s+", " ", ln)
-    if key in seen:
+    key = _normalize_liability_seen_key(ln)
+    fp = _liability_fingerprint(ln)
+    if key in seen or (fp and fp in seen):
         return
     seen.add(key)
+    if fp:
+        seen.add(fp)
     out.append(ln)
 
 
@@ -6521,10 +6610,14 @@ def sanitize_and_store_liability_reasons(field_id: str) -> str:
 
 
 def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ratio, p2_reasons):
-    # نظّف المسودات القديمة (ديباجة مكررة / إسناد أصم) قبل البناء
+    # نظّف المسودات القديمة (ديباجة مكررة / إسناد أصم) ثم أزل التكرار نهائياً قبل البناء
     try:
-        p1_reasons = "\n".join(sanitize_liability_reason_lines(p1_reasons))
-        p2_reasons = "\n".join(sanitize_liability_reason_lines(p2_reasons))
+        p1_reasons = "\n".join(
+            _dedupe_liability_lines(sanitize_liability_reason_lines(p1_reasons))
+        )
+        p2_reasons = "\n".join(
+            _dedupe_liability_lines(sanitize_liability_reason_lines(p2_reasons))
+        )
     except Exception:
         p1_reasons = str(p1_reasons or "")
         p2_reasons = str(p2_reasons or "")
@@ -6638,8 +6731,8 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         return ("متوف" in health) or health in ("وفاة", "متوفي")
 
     def _conviction_lis(reasons_text: str, unlic: bool, *, field_id: str = "", allow_article_fallback: bool = True) -> str:
-        # المصدر: نص حقل الأسباب بعد التنظيف (بدون ديباجة أو أسطر صمّاء)
-        texts = sanitize_liability_reason_lines(reasons_text)
+        # المصدر: نص حقل الأسباب بعد التنظيف وإزالة التكرار (بدون ديباجة أو أسطر صمّاء)
+        texts = _dedupe_liability_lines(sanitize_liability_reason_lines(reasons_text))
         if not texts:
             manual = bool(field_id) and _tab3_text_is_manual(field_id)
             saved_exists = bool(field_id) and (
@@ -6649,7 +6742,7 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
                 saved_exists and not str(reasons_text or "").strip()
             ):
                 texts = list(_literal_conviction_texts(st.session_state.get("selected_articles") or []))
-                texts = sanitize_liability_reason_lines("\n".join(texts))
+                texts = _dedupe_liability_lines(sanitize_liability_reason_lines("\n".join(texts)))
         if unlic:
             art32 = (globals().get("TRAFFIC_LAW_BY_ID") or {}).get("art_32")
             lic_line = _literal_statute_line_for_article(art32) if isinstance(art32, dict) else (
@@ -6658,6 +6751,7 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
             )
             if lic_line and not any("المادة (32)" in t for t in texts):
                 texts.append(lic_line if lic_line.endswith(".") else lic_line + ".")
+            texts = _dedupe_liability_lines(texts)
         li = []
         for i, tx in enumerate(texts):
             letter = letter_marks[i] if i < len(letter_marks) else str(i + 1)
@@ -9731,7 +9825,11 @@ def generate_full_accident_narrative(selected_article_ids=None, **_kwargs) -> st
         aid = aliases.get(aid, aid)
         if aid in TRAFFIC_LAW_BY_ID and aid not in norm_ids:
             norm_ids.append(aid)
-    selected_articles = [TRAFFIC_LAW_BY_ID[aid] for aid in norm_ids]
+    try:
+        norm_ids = list(expand_article_ids(norm_ids))
+    except Exception:
+        pass
+    selected_articles = [TRAFFIC_LAW_BY_ID[aid] for aid in norm_ids if aid in TRAFFIC_LAW_BY_ID]
 
     parties = [p for p in (st.session_state.get("parties") or []) if isinstance(p, dict)]
     drivers = [p for p in parties if not _is_non_driver_role(p.get("المشاركة"))]
@@ -9778,19 +9876,43 @@ def generate_full_accident_narrative(selected_article_ids=None, **_kwargs) -> st
         if quick.get("lane2"):
             p2_intro += f" في المسار ({quick['lane2']})"
         line1_extra = "، " + p2_intro
-    paragraphs.append(_strip_doubt_or(line1 + line1_extra + "."))
 
     # ب) الحركة/المناورة المسببة ونوع وموضع الالتقاء
     cause_parts = []
     maneuver = quick.get("maneuver") or ""
     actions = [_article_action_phrase(a) for a in selected_articles]
     actions = [a for a in actions if a]
+    # أزل تكرار عبارات الأفعال بعد التطبيع
+    _seen_actions: set[str] = set()
+    _uniq_actions = []
+    for _act in actions:
+        _ak = re.sub(r"\s+", " ", str(_act or "").strip())
+        if _ak and _ak not in _seen_actions:
+            _seen_actions.add(_ak)
+            _uniq_actions.append(_act)
+    actions = _uniq_actions
+    control_actions = [a for a in actions if "عدم سيطر" in a]
+    other_actions = [a for a in actions if a not in control_actions]
+
+    # الفاصلة بعد اسم/وصف الطرف الأول قبل «وعدم سيطرة...» بدل النقطة
+    if control_actions:
+        ctrl_joined = (
+            control_actions[0]
+            if len(control_actions) == 1
+            else "، و".join(control_actions[:-1]) + f"، و{control_actions[-1]}"
+        )
+        base = (line1 + line1_extra).rstrip(" .،")
+        paragraphs.append(_strip_doubt_or(f"{base}، و{ctrl_joined}."))
+        actions = other_actions
+    else:
+        paragraphs.append(_strip_doubt_or(line1 + line1_extra + "."))
+
     if maneuver and actions:
         joined = "، و".join(actions) if len(actions) > 1 else actions[0]
         cause_parts.append(
             f"وبسبب المناورة ({maneuver}) وما صاحبها من {joined}"
         )
-    elif maneuver:
+    elif maneuver and not control_actions:
         cause_parts.append(f"وبسبب المناورة ({maneuver})")
     elif actions:
         if len(actions) == 1:
@@ -9800,13 +9922,14 @@ def generate_full_accident_narrative(selected_article_ids=None, **_kwargs) -> st
         cause_parts.append(
             f"وبسبب عدم التزام قائد المركبة {_narrative_ordinal_ar(1)} بواجبات القيادة الآمنة، و{joined}"
         )
-    elif str(st.session_state.get("p1_acc_cause") or "").strip():
+    elif str(st.session_state.get("p1_acc_cause") or "").strip() and not control_actions:
         cause_parts.append(f"وبسبب {str(st.session_state.get('p1_acc_cause')).strip()}")
     if cause_parts:
         paragraphs.append(_strip_doubt_or(cause_parts[0].rstrip(".") + "."))
 
     collision = _collision_phrase()
     impact = quick.get("impact") or ""
+    head_on_hint = "وجهاً" in (maneuver or "") or "أمامي" in (maneuver or "") or "وجهاً" in (collision or "")
     if acc_type == "دهس مشاة":
         collide_line = "وقد نتج عن ذلك دهس عابر الطريق (المشاة)"
     elif impact:
@@ -9815,8 +9938,9 @@ def generate_full_accident_narrative(selected_article_ids=None, **_kwargs) -> st
         collide_line = "وقد نتج عن ذلك اصطدام من الخلف بالمركبة الأمامية"
     elif "جانبي" in collision or "يوتيرن" in collision:
         collide_line = "وقد نتج عن ذلك اصطدام جانبي بين المركبتين"
-    elif "أمامي" in collision:
-        collide_line = "وقد نتج عن ذلك اصطدام وجهاً لوجه بين المركبتين"
+    elif head_on_hint or "أمامي" in collision:
+        # نقطة في نهاية جملة نوع التصادم: «وجهاً لوجه.»
+        collide_line = "وقد نتج عن ذلك اصطدام وجهاً لوجه."
     elif "انقلاب" in collision:
         collide_line = "وقد نتج عن ذلك انقلاب المركبة عن مسارها"
     elif "جسم" in collision:
@@ -9841,6 +9965,8 @@ def generate_full_accident_narrative(selected_article_ids=None, **_kwargs) -> st
     narrative = re.sub(r"وحالة الطقس\s*\([^)]*\)", "", narrative)
     narrative = re.sub(r"لوحة\s+[^\s،.]+", "", narrative)
     narrative = re.sub(r"سنة\s*الصنع\s*[^\s،.]*", "", narrative)
+    # اضبط الترقيم: فاصلة قبل «وعدم سيطرة» لا نقطة
+    narrative = re.sub(r"([^\s])\.\s*وعدم\s+سيطر", r"\1، وعدم سيطر", narrative)
     narrative = re.sub(r"\s{2,}", " ", narrative)
     narrative = re.sub(r"\s+([،.])", r"\1", narrative)
     if not _accident_involves_pedestrians():
