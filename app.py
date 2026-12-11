@@ -2988,30 +2988,143 @@ def _records_from_dynamic_vehicles(vault):
             })
     return rows
 
+_HIJRI_TIME_VALUE_KEYS = frozenset({
+    "hijri_date",
+    "hijri_manual_date",
+    "p1_acc_date",
+    "p1_acc_time",
+})
+_WIDGET_CONTROL_EXACT = frozenset({
+    "_sidebar_save_perm_settings",
+    "_dept_logout_btn",
+    "_remove_aerial_sketch",
+    "_top_cmd_save",
+    "_top_cmd_print_build",
+    "_top_cmd_reset",
+    "btn_ins_art_p1",
+    "btn_ins_art_p2",
+    "taaddi_mode_auto",
+    "flee_unknown_party1_btn",
+    "restore_auto_liability_ratio",
+    "procedures_save_btn",
+    "procedures_restore_btn",
+    "p1_parties_editor",
+    "p1_vehicles_editor",
+    "video_bulk_files",
+    "mobile_gallery_uploader",
+})
+_WIDGET_CONTROL_PREFIXES = (
+    "FormSubmitter",
+    "law_remove_",
+    "restore_auto_",
+    "clear_text_",
+    "regen_full_narrative_",
+    "del_photo_",
+    "clip_file_",
+    "mobile_gallery_uploader",
+    "video_bulk_files",
+    "camera_input_",
+    "procedures_save_",
+    "procedures_restore_",
+    "_top_cmd_",
+    "_sidebar_save",
+    "_bw_",
+    "_bfu_",
+    "_bclear_",
+    "_bde_",
+)
+_PICKER_SUBKEY_SUFFIXES = (
+    "_btn_today",
+    "_btn_clear",
+    "_sel_month_ui",
+    "_sel_year_ui",
+    "_manual_in",
+    "_now_btn",
+    "_clr_btn",
+    "_apply_btn",
+    "_sync_parts",
+    "_pending_manual",
+)
+
+
+def _is_picker_subkey(key: str) -> bool:
+    """أي مفتاح فرعي لمنتقي الهجري/الوقت عدا القيمة النصية النهائية."""
+    name = str(key or "")
+    if not name or name in _HIJRI_TIME_VALUE_KEYS:
+        return False
+    if name.startswith("hijri_date_") or name.startswith("p1_acc_time_"):
+        return True
+    if name.endswith(_PICKER_SUBKEY_SUFFIXES):
+        return True
+    tail = name.rsplit("_d_", 1)
+    if len(tail) == 2 and tail[1].isdigit():
+        return True
+    if name.endswith(("_lux_y", "_lux_m", "_lux_d")):
+        return True
+    return False
+
+
 def _is_widget_control_key(key: str) -> bool:
-    """مفاتيح أزرار/رفع/جداول لا يجوز إسنادها في session_state."""
+    """مفاتيح أزرار/رفع/كاميرا/جداول/تقويم — لا يجوز إسنادها في session_state أبداً."""
     name = str(key or "")
     if not name:
         return False
+    if name in _HIJRI_TIME_VALUE_KEYS or name.startswith("_persisted_"):
+        return False
+    if name in _WIDGET_CONTROL_EXACT:
+        return True
+    if name.startswith(_WIDGET_CONTROL_PREFIXES):
+        return True
+    if _is_picker_subkey(name):
+        return True
     low = name.lower()
-    if name.startswith("FormSubmitter"):
+    if name.endswith("_editor") or "data_editor" in low:
         return True
-    if low.endswith("_editor") or "data_editor" in low:
-        return True
-    markers = ("_btn", "btn", "button", "uploader", "download", "formsubmitter", "camera", "data_editor")
+    markers = (
+        "_btn", "btn", "button", "uploader", "download",
+        "formsubmitter", "camera", "data_editor", "file_uploader", "camera_input",
+    )
     return any(token in low for token in markers)
 
 
-def _assign_session_if_allowed(key: str, value) -> bool:
-    """إسناد محمي: يتجاهل مفاتيح الأدوات ويرفض أي خطأ دون إيقاف التطبيق."""
+def _is_assignable_data_key(key: str) -> bool:
+    """يُسمح بالإسناد الجماعي فقط لمفاتيح الظل أو القائمة البيضاء الصريحة."""
     name = str(key or "")
     if not name or _is_widget_control_key(name):
+        return False
+    if name.startswith("_persisted_"):
+        return True
+    data_keys = globals().get("EXPLICIT_DATA_KEYS")
+    if isinstance(data_keys, (set, frozenset)):
+        return name in data_keys
+    return False
+
+
+def _assign_session_if_allowed(key: str, value) -> bool:
+    """إسناد محمي: القائمة البيضاء فقط. try/except لا يكفي وحده لأن Streamlit يرمي الخطأ لاحقاً عند st.button."""
+    name = str(key or "")
+    if not name or not _is_assignable_data_key(name):
         return False
     try:
         st.session_state[name] = value
         return True
     except Exception:
         return False
+
+
+def _filter_loaded_mapping(data):
+    """احذف مفاتيح الأزرار/الأدوات المتسربة من سجل محفوظ قبل أي كتابة في الجلسة."""
+    if not isinstance(data, dict):
+        return {}
+    out = {}
+    for raw_key, value in data.items():
+        key = str(raw_key)
+        if key == "page1_data" and isinstance(value, dict):
+            out[key] = _filter_loaded_mapping(value)
+            continue
+        if _is_assignable_data_key(key):
+            out[key] = value
+    return out
 
 
 def init_and_restore_page1_state():
@@ -3025,14 +3138,16 @@ def init_and_restore_page1_state():
                 loaded_draft = {}
         if not isinstance(loaded_draft, dict):
             loaded_draft = {}
+        loaded_draft = _filter_loaded_mapping(loaded_draft)
         st.session_state["_p1_loaded_keys"] = set(loaded_draft)
         st.session_state["_p1_vault"] = {**ALL_PAGE1_DEFAULTS, **loaded_draft}
     if st.session_state.get("_p1_pending_load") is not None:
         pending = st.session_state.pop("_p1_pending_load")
         if isinstance(pending, dict):
+            pending = _filter_loaded_mapping(pending)
             st.session_state["_p1_loaded_keys"] = set(pending)
             for key, value in pending.items():
-                if key in SIDEBAR_SESSION_KEYS or _is_widget_control_key(key):
+                if key in SIDEBAR_SESSION_KEYS or not _is_assignable_data_key(key):
                     continue
                 try:
                     cloned = _clone_page1_value(value)
@@ -3052,12 +3167,13 @@ def init_and_restore_page1_state():
     for key, default_val in ALL_PAGE1_DEFAULTS.items():
         if key in SIDEBAR_SESSION_KEYS and key in st.session_state:
             continue
-        if key not in st.session_state and not _is_widget_control_key(key):
+        if key not in st.session_state and _is_assignable_data_key(key):
             _assign_session_if_allowed(key, _clone_page1_value(st.session_state["_p1_vault"].get(key, default_val)))
     vault = st.session_state["_p1_vault"]
     for key in PAGE1_EXTRA_SYNC_KEYS:
         if key not in st.session_state and key in vault and vault.get(key) not in ("", None):
-            _assign_session_if_allowed(key, vault.get(key))
+            if _is_assignable_data_key(key):
+                _assign_session_if_allowed(key, vault.get(key))
     for count_key in ("p1_acc_injuries", "p1_acc_deaths", "p1_parties_count"):
         try:
             st.session_state[count_key] = max(0, int(st.session_state.get(count_key) or 0))
@@ -3311,9 +3427,13 @@ def queue_load_page1_payload(saved_dict: dict):
     p1_data = saved_dict.get("page1_data", saved_dict)
     if not isinstance(p1_data, dict):
         p1_data = {}
-    filtered = {key: p1_data[key] for key in ALL_PAGE1_DEFAULTS if key in p1_data}
+    filtered = {
+        key: p1_data[key]
+        for key in ALL_PAGE1_DEFAULTS
+        if key in p1_data and _is_assignable_data_key(key)
+    }
     for key in PAGE1_EXTRA_SYNC_KEYS:
-        if key in p1_data:
+        if key in p1_data and _is_assignable_data_key(key):
             filtered[key] = p1_data[key]
     # تطابق مفاتيح البيانات: saved_acc_* + p1_acc_* للتوافق
     for widget_key, saved_key in WIDGET_TO_SAVED_ACC.items():
@@ -3321,8 +3441,9 @@ def queue_load_page1_payload(saved_dict: dict):
         top_widget = saved_dict.get(widget_key)
         best = top_saved if not _is_blank_p1_value(top_saved) else top_widget
         if not _is_blank_p1_value(best):
-            filtered[widget_key] = best
-            st.session_state[saved_key] = best
+            if _is_assignable_data_key(widget_key):
+                filtered[widget_key] = best
+            _assign_session_if_allowed(saved_key, best)
     for key in ("hijri_date", "p1_acc_date", "p1_acc_time"):
         top_val = saved_dict.get(key)
         nested_val = filtered.get(key)
@@ -4999,7 +5120,7 @@ def reinject_permanent_form_data() -> int:
                 continue
         current = st.session_state.get(key) if key in st.session_state else None
         if key not in st.session_state or _is_blank_form_value(current):
-            if _is_widget_control_key(key):
+            if not _is_assignable_data_key(key):
                 continue
             try:
                 if _assign_session_if_allowed(key, _clone_form_value(stored)):
@@ -5134,16 +5255,62 @@ _PIN_EXACT_KEYS = frozenset({
     "technical_description", "accident_results", "p1_reasons", "p2_reasons",
     "parties", "vehicles", "active_tab", "liability_html",
 })
-_PIN_KEY_PREFIXES = (
-    "p1_", "saved_", "hijri_", "video_", "legend_", "acc_",
-    "results_", "criminal_", "party_role_",
-)
-_PIN_SKIP_PREFIXES = (
-    "mobile_gallery_uploader",
-    "video_bulk_files",
-    "clip_file_",
-    "camera_input_",
-    "FormSubmitter",
+EXPLICIT_DATA_KEYS = frozenset(
+    key for key in (
+        *ALL_PAGE1_DEFAULTS.keys(),
+        *DEFAULT_REPORT_STATE.keys(),
+        *TAB3_PERMANENT_KEYS,
+        *PAGE1_EXTRA_SYNC_KEYS,
+        *RESULTS_EXTRA_SAVED_KEYS,
+        *PROCEDURES_PERSIST_KEYS,
+        *_PIN_EXACT_KEYS,
+        SAVED_ACC_NUMBER,
+        SAVED_ACC_LOCATION,
+        SAVED_ACC_CAUSE,
+        "hijri_date",
+        "hijri_manual_date",
+        "p1_acc_date",
+        "p1_acc_time",
+        "parties",
+        "vehicles",
+        "active_tab",
+        "last_saved_time",
+        "last_saved_at",
+        "acc_loc_value",
+        "p1_ratio",
+        "p2_ratio",
+        COMPANION_VEHICLE_MAP_KEY,
+        DELETED_VEHICLE_LABELS_KEY,
+        "_p1_vault",
+        "page1_data",
+        "_PERMANENT_FORM_DATA_",
+        "officer_1_name",
+        "officer_1_rank",
+        "officer_2_name",
+        "officer_2_rank",
+        "manager_name",
+        "manager_rank",
+        "manager_title",
+        "aerial_data_url",
+        "aerial_sketch_data_url",
+        "sketch_data_url",
+        "saved_asphalt_state",
+        "_saved_asphalt_state",
+        "_saved_satellite_state",
+        "has_aerial_image",
+        "has_sketch_image",
+        "satellite_img_b64",
+        "uploaded_ids",
+        "processed_file_keys",
+        "sig_base64",
+        "sketch_road_name",
+        "gallery_photos",
+        "accident_photos_data",
+        SAVED_OPINION_TEXT,
+    )
+    if key
+    and key != "confirm_clear"
+    and not _is_widget_control_key(key)
 )
 _SKETCH_SHADOW_FIELDS = (
     "include_sketch", "include_aerial", "report_media_mode",
@@ -5156,37 +5323,25 @@ _VIDEO_SHADOW_FIELDS = (
     "video_timestamp", "video_findings", "video_custom_notes", "video_injected_text",
     "auto_analyze_video",
 )
+EXPLICIT_DATA_KEYS = EXPLICIT_DATA_KEYS | frozenset(
+    key for key in (*_SKETCH_SHADOW_FIELDS, *_VIDEO_SHADOW_FIELDS)
+    if key and not _is_widget_control_key(key)
+)
 
 
 def _actions_text_is_locked() -> bool:
     return bool(st.session_state.get(PERSISTED_ACTIONS_LOCKED)) or _procedures_is_manual()
 
 
-def _should_pin_tab_key(key: str) -> bool:
-    """قائمة بيضاء لحقول الإدخال والظل فقط — بلا أزرار أو رفع أو جداول."""
-    name = str(key)
-    if _is_widget_control_key(name):
-        return False
-    if name.startswith("_persisted_"):
-        return True
-    if name.startswith("_") and name not in ("_studio_layout_mode",):
-        return False
-    for skip in _PIN_SKIP_PREFIXES:
-        if name.startswith(skip):
-            return False
-    if name in _PIN_EXACT_KEYS:
-        return True
-    return name.startswith(_PIN_KEY_PREFIXES)
-
-
 def _pin_tab_widget_keys() -> None:
-    """ثبّت مفاتيح الظل وحقول الإدخال المسموحة فقط. لا تُعِد إسناد مفاتيح الأدوات."""
-    allowed = []
-    for key in list(st.session_state.keys()):
-        if _should_pin_tab_key(key):
-            allowed.append(key)
-    for key in allowed:
-        _assign_session_if_allowed(key, st.session_state.get(key))
+    """ثبّت القائمة البيضاء ومفاتيح الظل فقط. لا تمر على كل session_state لإعادة إسنادها."""
+    for key in EXPLICIT_DATA_KEYS:
+        if key in st.session_state:
+            _assign_session_if_allowed(key, st.session_state.get(key))
+    for key in tuple(st.session_state.keys()):
+        name = str(key)
+        if name.startswith("_persisted_") and _is_assignable_data_key(name):
+            _assign_session_if_allowed(name, st.session_state.get(name))
 
 
 def _capture_persisted_tab_fields() -> None:
@@ -5326,16 +5481,16 @@ def _restore_persisted_tab_fields() -> None:
     video = ss.get(PERSISTED_VIDEO_DOC)
     if isinstance(video, dict):
         for field, value in video.items():
-            if field not in ss and value is not None:
-                ss[field] = list(value) if isinstance(value, list) else value
+            if field not in ss and value is not None and _is_assignable_data_key(field):
+                _assign_session_if_allowed(field, list(value) if isinstance(value, list) else value)
     if "gallery_photos" not in ss and isinstance(ss.get(PERSISTED_GALLERY_PHOTOS), list):
-        ss["gallery_photos"] = list(ss.get(PERSISTED_GALLERY_PHOTOS) or [])
-        ss["accident_photos_data"] = list(ss["gallery_photos"])
+        _assign_session_if_allowed("gallery_photos", list(ss.get(PERSISTED_GALLERY_PHOTOS) or []))
+        _assign_session_if_allowed("accident_photos_data", list(ss.get("gallery_photos") or []))
     sketch = ss.get(PERSISTED_SKETCH_STATE)
     if isinstance(sketch, dict):
         for field, value in sketch.items():
-            if field not in ss and value is not None:
-                ss[field] = value
+            if field not in ss and value is not None and _is_assignable_data_key(field):
+                _assign_session_if_allowed(field, value)
 
 
 def _hold_tab_fields_across_pages() -> None:
@@ -5361,8 +5516,9 @@ def init_and_load_state():
         try:
             with open(draft_path, "r", encoding="utf-8") as draft_file:
                 saved_data = json.load(draft_file)
+            saved_data = _filter_loaded_mapping(saved_data)
             for key, default_val in DEFAULT_REPORT_STATE.items():
-                if _is_widget_control_key(key):
+                if not _is_assignable_data_key(key):
                     continue
                 _assign_session_if_allowed(key, saved_data.get(key, default_val))
             queue_load_page1_payload(saved_data)
@@ -5385,7 +5541,7 @@ def init_and_load_state():
                 _assign_session_if_allowed("last_saved_at", saved_data.get("last_saved_time"))
         except Exception:
             for key, default_val in DEFAULT_REPORT_STATE.items():
-                if _is_widget_control_key(key):
+                if not _is_assignable_data_key(key):
                     continue
                 try:
                     st.session_state.setdefault(key, default_val)
@@ -5393,7 +5549,7 @@ def init_and_load_state():
                     continue
     else:
         for key, default_val in DEFAULT_REPORT_STATE.items():
-            if _is_widget_control_key(key):
+            if not _is_assignable_data_key(key):
                 continue
             try:
                 st.session_state.setdefault(key, default_val)
@@ -5673,11 +5829,26 @@ def save_current_work():
         _assign_session_if_allowed("include_sketch", True)
         _assign_session_if_allowed("include_aerial", True)
         _assign_session_if_allowed("report_media_mode", "كلاهما")
-    for key in DEFAULT_REPORT_STATE:
-        if _is_widget_control_key(key):
+    for key in EXPLICIT_DATA_KEYS:
+        if key in ("confirm_clear", "page1_data"):
             continue
-        if key in st.session_state and key != "confirm_clear":
-            data_to_save[key] = st.session_state[key]
+        if key in st.session_state:
+            try:
+                json.dumps(st.session_state[key], ensure_ascii=False, default=str)
+                data_to_save[key] = st.session_state[key]
+            except Exception:
+                continue
+    for key in tuple(st.session_state.keys()):
+        name = str(key)
+        if not name.startswith("_persisted_") or name in data_to_save:
+            continue
+        if not _is_assignable_data_key(name):
+            continue
+        try:
+            json.dumps(st.session_state.get(name), ensure_ascii=False, default=str)
+            data_to_save[name] = st.session_state.get(name)
+        except Exception:
+            continue
     for secret_key_name in (
         "api_key_persist",
         "api_key_persistent",
@@ -5691,7 +5862,7 @@ def save_current_work():
     data_to_save.pop("aerial_sketch_data_url", None)
     data_to_save.pop("sketch_data_url", None)
     ensure_core_accident_fields_from_vault()
-    page1_payload = export_page1_payload()
+    page1_payload = _filter_loaded_mapping(export_page1_payload())
     data_to_save["page1_data"] = page1_payload
     # مفاتيح البيانات saved_acc_* + توافق خلفي مع p1_acc_*
     for widget_key, saved_key in WIDGET_TO_SAVED_ACC.items():
@@ -5699,8 +5870,10 @@ def save_current_work():
         if _is_blank_p1_value(val):
             val = page1_payload.get(widget_key)
         if not _is_blank_p1_value(val):
-            data_to_save[saved_key] = val
-            data_to_save[widget_key] = val
+            if _is_assignable_data_key(saved_key):
+                data_to_save[saved_key] = val
+            if _is_assignable_data_key(widget_key):
+                data_to_save[widget_key] = val
     for key in ("hijri_date", "p1_acc_date", "p1_acc_time"):
         val = st.session_state.get(key)
         if _is_blank_p1_value(val):
@@ -9330,10 +9503,14 @@ _BAYYINAH_JSON_DATA_WHITELIST = frozenset({
     *RESULTS_EXTRA_SAVED_KEYS,
     *PROCEDURES_PERSIST_KEYS,
 })
+EXPLICIT_DATA_KEYS = EXPLICIT_DATA_KEYS | frozenset(
+    key for key in _BAYYINAH_JSON_DATA_WHITELIST
+    if key and not _is_widget_control_key(key)
+)
 
 def _is_persist_ui_widget_key(key: str) -> bool:
     ks = str(key or "")
-    if _is_widget_control_key(ks) or _is_persist_file_camera_key(ks):
+    if _is_widget_control_key(ks) or _is_picker_subkey(ks) or _is_persist_file_camera_key(ks):
         return True
     if ks in WIDGET_TO_SAVED_ACC or ks in ("p1_acc_type_choice", "p1_acc_weather_choice"):
         return True
@@ -9404,6 +9581,7 @@ def _load_bayyinah_state_once():
             data = json.load(f)
         if not isinstance(data, dict):
             return
+        data = _filter_loaded_mapping(data)
         for k, v in data.items():
             ks = str(k)
             if ks not in _BAYYINAH_JSON_DATA_WHITELIST:

@@ -161,6 +161,15 @@ _EPHEMERAL_PREFIXES = (
     "_bfu_",
     "_bclear_",
     "_bde_",
+    "hijri_date_",
+    "p1_acc_time_",
+    "law_remove_",
+    "del_photo_",
+    "restore_auto_",
+    "clear_text_",
+    "regen_full_narrative_",
+    "clip_file_",
+    "mobile_gallery_uploader",
 )
 _EPHEMERAL_KEYS = frozenset({
     "confirm_clear",
@@ -293,6 +302,13 @@ def _is_ui_widget_key(key: str) -> bool:
     if key.endswith("_editor") or "data_editor" in kl:
         return True
     if "file_uploader" in kl or "camera_input" in kl:
+        return True
+    if key.startswith("hijri_date_") or key.startswith("p1_acc_time_"):
+        return True
+    _d_parts = key.rsplit("_d_", 1)
+    if len(_d_parts) == 2 and _d_parts[1].isdigit():
+        return True
+    if key.endswith(("_btn_today", "_btn_clear", "_sel_month_ui", "_sel_year_ui", "_manual_in", "_now_btn", "_clr_btn", "_apply_btn")):
         return True
     # مفاتيح منتقي الهجري الداخلية المرتبطة بودجات
     if key.endswith("_manual_in") or key.endswith("_sel_month_ui") or key.endswith("_sel_year_ui"):
@@ -681,10 +697,12 @@ def _force_restore_tab3(session: dict, tab3: dict | None = None) -> int:
     if isinstance(shadow, dict):
         for key, value in shadow.items():
             if key in TAB3_KEYS and key != FORM_SHADOW_KEY:
+                if _is_ui_widget_key(str(key)):
+                    continue
                 if key not in st.session_state or _is_blank_media(st.session_state.get(key)):
                     if not _is_blank_media(value):
-                        st.session_state[key] = value
-                        restored += 1
+                        if _safe_assign_session(key, value):
+                            restored += 1
     return restored
 
 
