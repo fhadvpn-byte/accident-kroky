@@ -488,10 +488,14 @@ def default_dept_staff_for(dept_id: str | None = None) -> dict:
         "officer_rank": "",
         "supervisor_name": "",
         "supervisor_rank": "",
+        "officer_report_title": "مباشر الحوادث",
         "supervisor_report_title": "مشرف الحوادث",
         "director_name": "",
         "director_rank": "",
         "manager_report_title": "مدير شعبة المرور",
+        "show_mubasher": True,
+        "show_mushrif": True,
+        "show_mudir": True,
         "saved_officers": [],
     }
 
@@ -503,6 +507,7 @@ SIDEBAR_FIELD_MAP = (
     ("manager_title", "manager_title"),
     ("officer_name", "officer_1_name"),
     ("officer_rank", "officer_1_rank"),
+    ("officer_report_title", "officer_report_title"),
     ("supervisor_name", "officer_2_name"),
     ("supervisor_rank", "officer_2_rank"),
     ("supervisor_report_title", "supervisor_report_title"),
@@ -511,6 +516,7 @@ SIDEBAR_FIELD_MAP = (
     ("manager_report_title", "manager_report_title"),
 )
 SIDEBAR_SESSION_KEYS = {widget_key for _storage_key, widget_key in SIDEBAR_FIELD_MAP}
+SIGNER_SHOW_KEYS = ("show_mubasher", "show_mushrif", "show_mudir")
 PARTY_SMART_DEFAULTS = {
     "المشاركة": "سائق",
     "الحالة": "سليم",
@@ -538,12 +544,19 @@ def load_permanent_dept_staff() -> dict:
         seeded = {**default_dept_staff_for(dept_id), **disk_data}
         if not str(seeded.get("manager_title") or "").strip():
             seeded["manager_title"] = default_dept_staff_for(dept_id)["manager_title"]
+        if not str(seeded.get("officer_report_title") or "").strip():
+            seeded["officer_report_title"] = "مباشر الحوادث"
         if not str(seeded.get("supervisor_report_title") or "").strip():
             seeded["supervisor_report_title"] = "مشرف الحوادث"
-        seeded["manager_report_title"] = _clean_report_title(
+        seeded["manager_report_title"] = _clean_manager_report_title(
             seeded.get("manager_report_title"),
-            "مدير شعبة المرور",
+            seeded.get("manager_title"),
         )
+        for show_key in ("show_mubasher", "show_mushrif", "show_mudir"):
+            if show_key not in seeded:
+                seeded[show_key] = True
+            else:
+                seeded[show_key] = bool(seeded.get(show_key))
         st.session_state[cache_key] = seeded
         st.session_state["_perm_dept_staff"] = seeded
     else:
@@ -574,6 +587,9 @@ def capture_sidebar_before_reset():
     for storage_key, widget_key in SIDEBAR_FIELD_MAP:
         if widget_key in st.session_state:
             data[storage_key] = str(st.session_state.get(widget_key) or "")
+    for show_key in SIGNER_SHOW_KEYS:
+        if show_key in st.session_state:
+            data[show_key] = bool(st.session_state.get(show_key))
     save_permanent_dept_staff(data)
 
 def _mirror_dept_staff_local_storage(data: dict):
@@ -618,6 +634,25 @@ def _clean_report_title(value, default: str) -> str:
     return text or default
 
 
+def _clean_manager_report_title(value, manager_title=None) -> str:
+    """مسمى مدير القسم داخل البطاقة، بلا شرطة مائلة زائدة في الافتراضي."""
+    fallback = str(manager_title or "").replace("/", " ")
+    fallback = re.sub(r"\s+", " ", fallback).strip() or "مدير شعبة المرور"
+    text = str(value or "").strip()
+    if not text:
+        text = fallback
+    text = text.replace("/", " ")
+    text = re.sub(r"\s+", " ", text).strip()
+    return text or "مدير شعبة المرور"
+
+
+def _signer_visible(show_key: str) -> bool:
+    value = st.session_state.get(show_key, True)
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() not in {"", "0", "false", "no", "off"}
+
+
 def render_signatory_card(
     card_key: str,
     title: str,
@@ -627,11 +662,14 @@ def render_signatory_card(
     on_commit,
     report_title_key: str | None = None,
     report_title_default: str = "",
+    show_key: str | None = None,
 ):
     """بطاقة صفة واحدة: قائمة اسم محفوظة، والكتابة اليدوية تظهر عند طلبها فقط."""
     default_rank = _ensure_role_rank(rank_key)
     if name_key not in st.session_state or st.session_state.get(name_key) is None:
         st.session_state[name_key] = ""
+    if show_key and show_key not in st.session_state:
+        st.session_state[show_key] = True
     if report_title_key:
         current_title = _clean_report_title(
             st.session_state.get(report_title_key),
@@ -665,6 +703,11 @@ def render_signatory_card(
         on_commit()
 
     with st.container(key=card_key):
+        if show_key:
+            if show_key in st.session_state:
+                st.checkbox("إظهار في التقرير", key=show_key)
+            else:
+                st.checkbox("إظهار في التقرير", value=True, key=show_key)
         st.markdown(
             f'<div class="officer-role-card"><div class="officer-role-title">{html.escape(title)}</div></div>',
             unsafe_allow_html=True,
@@ -700,6 +743,8 @@ def render_persistent_sidebar_settings():
     if force and file_exists:
         for storage_key, widget_key in SIDEBAR_FIELD_MAP:
             st.session_state[widget_key] = str(data.get(storage_key, "") or "")
+        for show_key in SIGNER_SHOW_KEYS:
+            st.session_state[show_key] = bool(data.get(show_key, True))
         st.session_state[seed_flag] = True
         st.session_state["_perm_sidebar_seeded"] = True
     elif not st.session_state.get(seed_flag):
@@ -708,12 +753,17 @@ def render_persistent_sidebar_settings():
             current = str(st.session_state.get(widget_key) or "").strip()
             if file_exists or not current:
                 st.session_state[widget_key] = stored
+        for show_key in SIGNER_SHOW_KEYS:
+            if show_key not in st.session_state:
+                st.session_state[show_key] = bool(data.get(show_key, True))
         st.session_state[seed_flag] = True
         st.session_state["_perm_sidebar_seeded"] = True
     def _commit_sidebar_settings():
         current = load_permanent_dept_staff()
         for storage_key, widget_key in SIDEBAR_FIELD_MAP:
             current[storage_key] = str(st.session_state.get(widget_key, "") or "")
+        for show_key in SIGNER_SHOW_KEYS:
+            current[show_key] = bool(st.session_state.get(show_key, True))
         presets = [item for item in list(current.get("saved_officers") or []) if isinstance(item, dict)]
         for name_field, rank_field in (
             ("officer_name", "officer_rank"),
@@ -745,46 +795,63 @@ def render_persistent_sidebar_settings():
         st.header("⚙️ الإعدادات الثابتة للقسم")
         dept_region = st.text_input("إدارة مرور منطقة", key="p1_dept_region")
         dept_branch = st.text_input("القسم / الشعبة", key="p1_dept_branch")
-        st.text_input("المسمى الوظيفي لمدير القسم (جدول التوقيع)", key="manager_title")
     with st.container(key="glow-officers"):
         st.subheader("👮‍♂️ بيانات معدي التقرير المعتمدين")
         presets = data.get("saved_officers") or []
-        # بطاقة مباشر الحوادث مخفية بالكامل؛ المفاتيح تبقى "" حتى لا ينكسر الحفظ أو الأرشيف
-        st.session_state["officer_1_name"] = ""
-        st.session_state["officer_1_rank"] = ""
-        st.session_state["officer_1_name_source"] = ""
         for rank_key in ROLE_RANK_DEFAULTS:
-            if rank_key == "officer_1_rank":
-                continue
             _ensure_role_rank(rank_key)
+        if "officer_report_title" not in st.session_state or not str(st.session_state.get("officer_report_title") or "").strip():
+            st.session_state["officer_report_title"] = str(
+                data.get("officer_report_title") or "مباشر الحوادث"
+            ).strip() or "مباشر الحوادث"
         if "supervisor_report_title" not in st.session_state or not str(st.session_state.get("supervisor_report_title") or "").strip():
             st.session_state["supervisor_report_title"] = str(
                 data.get("supervisor_report_title") or "مشرف الحوادث"
             ).strip() or "مشرف الحوادث"
-        if "manager_report_title" not in st.session_state or not str(st.session_state.get("manager_report_title") or "").strip():
-            st.session_state["manager_report_title"] = _clean_report_title(
-                data.get("manager_report_title"),
-                "مدير شعبة المرور",
+        current_manager_title = str(st.session_state.get("manager_report_title") or "").strip()
+        if (not current_manager_title) or ("/" in current_manager_title):
+            manager_title_inside = _clean_manager_report_title(
+                current_manager_title or data.get("manager_report_title"),
+                st.session_state.get("manager_title") or data.get("manager_title"),
             )
+            st.session_state["manager_report_title"] = manager_title_inside
+        else:
+            manager_title_inside = current_manager_title
+        for show_key in SIGNER_SHOW_KEYS:
+            if show_key not in st.session_state:
+                st.session_state[show_key] = bool(data.get(show_key, True))
+        render_signatory_card(
+            "officer_role_mubasher",
+            "1️⃣ مباشر الحوادث",
+            "officer_1_name",
+            "officer_1_rank",
+            presets,
+            _noop_commit,
+            report_title_key="officer_report_title",
+            report_title_default="مباشر الحوادث",
+            show_key="show_mubasher",
+        )
         render_signatory_card(
             "officer_role_supervisor",
-            "1️⃣ مشرف الحوادث",
+            "2️⃣ مشرف الحوادث",
             "officer_2_name",
             "officer_2_rank",
             presets,
             _noop_commit,
             report_title_key="supervisor_report_title",
             report_title_default="مشرف الحوادث",
+            show_key="show_mushrif",
         )
         render_signatory_card(
             "officer_role_manager",
-            "2️⃣ مدير القسم",
+            "3️⃣ مدير القسم",
             "manager_name",
             "manager_rank",
             presets,
             _noop_commit,
             report_title_key="manager_report_title",
-            report_title_default="مدير شعبة المرور",
+            report_title_default=manager_title_inside,
+            show_key="show_mudir",
         )
         officer_1_name = str(st.session_state.get("officer_1_name") or "")
         officer_1_rank = str(st.session_state.get("officer_1_rank") or "")
@@ -5766,8 +5833,12 @@ EXPLICIT_DATA_KEYS = frozenset(
         "manager_name",
         "manager_rank",
         "manager_title",
+        "officer_report_title",
         "supervisor_report_title",
         "manager_report_title",
+        "show_mubasher",
+        "show_mushrif",
+        "show_mudir",
         "aerial_data_url",
         "aerial_sketch_data_url",
         "sketch_data_url",
@@ -11110,6 +11181,7 @@ st.markdown("""
     .officer-role-card { background: rgba(8, 25, 48, 0.75); border: 1px solid rgba(56, 189, 248, 0.35); border-right: 3.5px solid #38bdf8; border-radius: 10px; padding: 8px 10px 4px 10px; margin: 10px 0 6px 0; }
     .officer-role-title { font-size: 13px; font-weight: 800; color: #7dd3fc; margin-bottom: 4px; }
     div[data-testid="stPopover"] > button p { font-size: 13px !important; white-space: nowrap !important; overflow: visible !important; }
+    .st-key-officer_role_mubasher,
     .st-key-officer_role_supervisor,
     .st-key-officer_role_manager {
         background: rgba(8, 25, 48, 0.75);
@@ -11119,6 +11191,7 @@ st.markdown("""
         padding: 8px 10px 4px 10px;
         margin: 10px 0 6px 0;
     }
+    .st-key-officer_role_mubasher .officer-role-card,
     .st-key-officer_role_supervisor .officer-role-card,
     .st-key-officer_role_manager .officer-role-card {
         background: transparent;
@@ -14235,37 +14308,81 @@ def build_full_a4_report_html():
     acc_results = _page1_cell(acc_results)
     acc_how = _page1_cell(acc_how)
     # dept_region/dept_branch/officer_*/manager_* مُهيَّأة أعلاه من session_state قبل build_header
-    # أعمدة جدول معد التقرير الفعلية فقط — بلا td/th فارغة يساراً؛ colspan = عدد الأعمدة
+    # جدول معد التقرير: الأعمدة المفعّلة فقط، وبالترتيب مباشر ثم مشرف ثم مدير
     _staff_titles = load_permanent_dept_staff() or {}
+    _mubasher_title = _clean_report_title(
+        st.session_state.get("officer_report_title")
+        or _staff_titles.get("officer_report_title")
+        or "مباشر الحوادث",
+        "مباشر الحوادث",
+    )
     _supervisor_title = _clean_report_title(
         st.session_state.get("supervisor_report_title")
         or _staff_titles.get("supervisor_report_title")
         or "مشرف الحوادث",
         "مشرف الحوادث",
     )
-    _mgr_title = _clean_report_title(
+    _mgr_title = _clean_manager_report_title(
         st.session_state.get("manager_report_title")
-        or _staff_titles.get("manager_report_title")
-        or "مدير شعبة المرور",
-        "مدير شعبة المرور",
+        or _staff_titles.get("manager_report_title"),
+        st.session_state.get("manager_title")
+        or _staff_titles.get("manager_title"),
     )
-    sign_headers = [
-        _supervisor_title,
-        _mgr_title,
-    ]
-    sign_names = [officer_2_name, manager_name]
-    sign_ranks = [officer_2_rank, manager_rank]
-    sign_sig_boxes = [
-        _signature_box(sig_supervisor),
-        _signature_box(sig_manager),
-    ]
-    sign_col_count = len(sign_headers)
-    sign_colgroup = "".join('<col style="width:50%">' for _ in range(sign_col_count))
-    sign_header_cells = "".join(f"<th>{html.escape(h)}</th>" for h in sign_headers)
-    sign_name_cells = "".join(f"<td>الاسم: {html.escape(str(n or ''))}</td>" for n in sign_names)
-    sign_rank_cells = "".join(f"<td>الرتبة: {html.escape(str(r or ''))}</td>" for r in sign_ranks)
-    sign_sig_cells = "".join(f"<td>{box}</td>" for box in sign_sig_boxes)
-    assert sign_col_count == len(sign_names) == len(sign_ranks) == len(sign_sig_boxes)
+    active_signers = []
+    if _signer_visible("show_mubasher"):
+        active_signers.append({
+            "title": _mubasher_title,
+            "name": officer_1_name,
+            "rank": officer_1_rank,
+            "sig": _signature_box(sig_officer),
+        })
+    if _signer_visible("show_mushrif"):
+        active_signers.append({
+            "title": _supervisor_title,
+            "name": officer_2_name,
+            "rank": officer_2_rank,
+            "sig": _signature_box(sig_supervisor),
+        })
+    if _signer_visible("show_mudir"):
+        active_signers.append({
+            "title": _mgr_title,
+            "name": manager_name,
+            "rank": manager_rank,
+            "sig": _signature_box(sig_manager),
+        })
+    sign_block_html = ""
+    if len(active_signers) > 0:
+        sign_col_count = len(active_signers)
+        sign_col_width = 100 / sign_col_count
+        sign_colgroup = "".join(
+            f'<col style="width:{sign_col_width}%">' for _ in active_signers
+        )
+        sign_header_cells = "".join(
+            f"<th>{html.escape(str(signer.get('title') or ''))}</th>" for signer in active_signers
+        )
+        sign_name_cells = "".join(
+            f"<td>الاسم: {html.escape(str(signer.get('name') or ''))}</td>" for signer in active_signers
+        )
+        sign_rank_cells = "".join(
+            f"<td>الرتبة: {html.escape(str(signer.get('rank') or ''))}</td>" for signer in active_signers
+        )
+        sign_sig_cells = "".join(f"<td>{signer.get('sig') or ''}</td>" for signer in active_signers)
+        sign_block_html = f"""
+                <div class="a4-keep-together sign-block">
+                <table class="sign-table" role="table">
+                    <colgroup>{sign_colgroup}</colgroup>
+                    <thead>
+                    <tr><th colspan="{sign_col_count}">معد التقرير</th></tr>
+                    <tr>{sign_header_cells}</tr>
+                    </thead>
+                    <tbody>
+                    <tr>{sign_name_cells}</tr>
+                    <tr>{sign_rank_cells}</tr>
+                    <tr class="sig-row">{sign_sig_cells}</tr>
+                    </tbody>
+                </table>
+                </div>
+        """
     accident_nature_val = _page1_cell(accident_nature_val)
     rights_status_val = _page1_cell(rights_status_val)
     participating_agency = _page1_cell(participating_agency)
@@ -16061,20 +16178,7 @@ def build_full_a4_report_html():
                     <tr><td class="actions-body autofit-box" data-autofit="actions">{final_actions_html}</td></tr>
                 </table></div>
                 {criminal_details_html}
-                <div class="a4-keep-together sign-block">
-                <table class="sign-table" role="table">
-                    <colgroup>{sign_colgroup}</colgroup>
-                    <thead>
-                    <tr><th colspan="{sign_col_count}">معد التقرير</th></tr>
-                    <tr>{sign_header_cells}</tr>
-                    </thead>
-                    <tbody>
-                    <tr>{sign_name_cells}</tr>
-                    <tr>{sign_rank_cells}</tr>
-                    <tr class="sig-row">{sign_sig_cells}</tr>
-                    </tbody>
-                </table>
-                </div>
+                {sign_block_html}
             </div>
             {official_footer_html}
         </div>
@@ -16089,30 +16193,36 @@ def build_full_a4_report_html():
         full_report_html = _bayyinah_a4.inject_into_report_html(full_report_html)
     except Exception:
         pass
-    # بعد محقّن A4: عمودان فقط بعرض 50% لكل من مشرف الحوادث ومدير القسم
+    # بعد محقّن A4: عرض أعمدة التوقيع بالتساوي حسب عدد المعدّين المفعّلين
     sign_half_assets = """
 <style id="BAYYINAH_SIGN_HALF">
-table.sign-table col,
-table.sign-table th:not([colspan]),
-table.sign-table td { width: 50% !important; }
+table.sign-table { width: 100% !important; }
 </style>
 <script>
 (function(){
-  function halfSignCols(){
+  function equalSignCols(){
     document.querySelectorAll("table.sign-table").forEach(function(table){
-      table.querySelectorAll("col").forEach(function(col){
-        col.style.setProperty("width", "50%", "important");
+      var cols = table.querySelectorAll("col");
+      var count = cols.length;
+      if (!count) {
+        var firstRow = table.querySelector("tbody tr");
+        count = firstRow ? firstRow.querySelectorAll("td").length : 0;
+      }
+      if (!count) return;
+      var width = (100 / count) + "%";
+      cols.forEach(function(col){
+        col.style.setProperty("width", width, "important");
       });
       table.querySelectorAll("th, td").forEach(function(cell){
         if (!cell.hasAttribute("colspan")) {
-          cell.style.setProperty("width", "50%", "important");
+          cell.style.setProperty("width", width, "important");
         }
       });
     });
   }
-  [60, 220, 520, 980, 1680, 2300].forEach(function(ms){ setTimeout(halfSignCols, ms); });
-  window.addEventListener("load", halfSignCols);
-  window.addEventListener("beforeprint", halfSignCols);
+  [60, 220, 520, 980, 1680, 2300].forEach(function(ms){ setTimeout(equalSignCols, ms); });
+  window.addEventListener("load", equalSignCols);
+  window.addEventListener("beforeprint", equalSignCols);
 })();
 </script>
 """
