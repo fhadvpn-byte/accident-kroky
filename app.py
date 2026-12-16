@@ -1724,29 +1724,113 @@ _OLD_ZERO_RATIO_OPINION_RE = re.compile(
 )
 
 
+def _liability_intro_text() -> str:
+    intro_text = (
+        "بعد المعاينة واستكمال إجراءات الاستدلال، واستناداً إلى المادة (60) من نظام المرور "
+        "والفقرة (60/2) من لائحته التنفيذية، تتحدد مسؤولية الحادث على النحو الآتي:"
+    )
+    return intro_text
+
+
+def _liability_party_first_line(ordinal, pct, party_info) -> str:
+    if int(pct) > 0:
+        party_first_line = (
+            f"{ordinal}: تحديد المسؤولية بنسبة ({pct}%) على {party_info}؛ "
+            f"وذلك للمخالفات النظامية الآتية:"
+        )
+    else:
+        party_first_line = (
+            f"{ordinal}: تحديد المسؤولية بنسبة (0%) على {party_info}، "
+            f"وإخلاء مسؤوليته من الحادث لعدم ثبوت خطأ أو إهمال من جانبه."
+        )
+    return party_first_line
+
+
+def _liability_zero_ratio_body(party_info) -> str:
+    return (
+        f"تحديد المسؤولية بنسبة (0%) على {party_info}، "
+        f"وإخلاء مسؤوليته من الحادث لعدم ثبوت خطأ أو إهمال من جانبه."
+    )
+
+
 def _migrate_old_zero_ratio_opinion_text(text: str) -> str:
-    """رحّل صياغة الإعفاء القديمة (المادة 50) إلى استناد المادة (60)."""
+    """رحّل صياغة الإعفاء القديمة (المادة 50) إلى صيغة تحديد المسؤولية 0%."""
     raw = str(text or "")
     if not raw or _OLD_ZERO_RATIO_ART50_PHRASE not in raw:
         return raw
     updated = _OLD_ZERO_RATIO_OPINION_RE.sub(
-        r"يُعفى \1 من أي مسؤولية تجاه الحادث المروري استناداً للمادة (60) من نظام المرور ولائحته التنفيذية.",
+        r"تحديد المسؤولية بنسبة (0%) على \1، وإخلاء مسؤوليته من الحادث لعدم ثبوت خطأ أو إهمال من جانبه.",
         raw,
     )
     updated = updated.replace(
         "ويُعفى قائد المركبة من المسؤولية لقاء استيفاء المادة (50) من نظام المرور.",
-        "يُعفى من أي مسؤولية تجاه الحادث المروري استناداً للمادة (60) من نظام المرور ولائحته التنفيذية.",
+        "تحديد المسؤولية بنسبة (0%) على قائد المركبة، وإخلاء مسؤوليته من الحادث لعدم ثبوت خطأ أو إهمال من جانبه.",
     )
     updated = updated.replace(
         "لقاء استيفاء المادة (50) من نظام المرور",
-        "استناداً للمادة (60) من نظام المرور ولائحته التنفيذية",
+        "وإخلاء مسؤوليته من الحادث لعدم ثبوت خطأ أو إهمال من جانبه",
+    )
+    return updated
+
+
+_OLD_LIABILITY_CONVICTED_HEADING_RE = re.compile(
+    r"(?:<strong>)?(أولاً|ثانياً):(?:</strong>)?\s*"
+    r"تقع مسؤولية الحادث على (.+?) بنسبة \((\d+)%\)؛ لمخالفته الأحكام النظامية الآتية:",
+    re.UNICODE,
+)
+_OLD_LIABILITY_INNOCENT_HEADING_RE = re.compile(
+    r"(?:<strong>)?(أولاً|ثانياً):(?:</strong>)?\s*"
+    r"يُعفى (.+?) من أي مسؤولية تجاه الحادث المروري\s*"
+    r"استناداً إلى المادة \(60\) من نظام المرور والفقرة \(60/2\) من لائحته التنفيذية\.",
+    re.UNICODE,
+)
+
+
+def _migrate_liability_print_formulas(text: str) -> str:
+    """رحّل ديباجة الرأي وأسطر الأطراف القديمة إلى الصيغ الحرفية المطبوعة."""
+    raw = str(text or "")
+    if not raw:
+        return raw
+    updated = _migrate_old_zero_ratio_opinion_text(raw)
+    updated = updated.replace(
+        "تتحدد المسؤولية على النحو الآتي:",
+        "تتحدد مسؤولية الحادث على النحو الآتي:",
+    )
+
+    def _conv_repl(match):
+        ordinal = match.group(1)
+        party_info = html.unescape(match.group(2))
+        pct = int(match.group(3) or 0)
+        return html.escape(_liability_party_first_line(ordinal, pct, party_info)) if "<" in raw else (
+            _liability_party_first_line(ordinal, pct, party_info)
+        )
+
+    def _inn_repl(match):
+        ordinal = match.group(1)
+        party_info = html.unescape(match.group(2))
+        line = _liability_party_first_line(ordinal, 0, party_info)
+        return html.escape(line) if "<" in raw else line
+
+    updated = _OLD_LIABILITY_CONVICTED_HEADING_RE.sub(_conv_repl, updated)
+    updated = _OLD_LIABILITY_INNOCENT_HEADING_RE.sub(_inn_repl, updated)
+    # صيغة يُعفى بلا ترقيم أولاً/ثانياً
+    def _bare_inn_repl(match):
+        party_info = html.unescape(match.group(1))
+        body = _liability_zero_ratio_body(party_info)
+        return html.escape(body) if "<" in raw else body
+
+    updated = re.sub(
+        r"يُعفى (.+?) من أي مسؤولية تجاه الحادث المروري\s*"
+        r"استناداً إلى المادة \(60\) من نظام المرور والفقرة \(60/2\) من لائحته التنفيذية\.",
+        _bare_inn_repl,
+        updated,
     )
     return updated
 
 
 def _refresh_saved_opinion_text(html_out: str) -> str:
     """حدّث liability_html وsaved_opinion_text بعد ترحيل الصياغة القديمة."""
-    migrated = _migrate_old_zero_ratio_opinion_text(html_out)
+    migrated = _migrate_liability_print_formulas(html_out)
     st.session_state["liability_html"] = migrated
     st.session_state[SAVED_OPINION_TEXT] = migrated
     return migrated
@@ -1760,7 +1844,7 @@ def _migrate_saved_opinion_texts_in_session() -> None:
         cur = st.session_state.get(key)
         if not isinstance(cur, str) or not cur:
             continue
-        migrated = _migrate_old_zero_ratio_opinion_text(cur)
+        migrated = _migrate_liability_print_formulas(cur)
         if migrated != cur:
             st.session_state[key] = migrated
     # مزامنة المرآة
@@ -1775,7 +1859,7 @@ def _migrate_saved_opinion_texts_in_session() -> None:
             cur = shadow.get(key)
             if not isinstance(cur, str) or not cur:
                 continue
-            migrated = _migrate_old_zero_ratio_opinion_text(cur)
+            migrated = _migrate_liability_print_formulas(cur)
             if migrated != cur:
                 shadow[key] = migrated
                 changed = True
@@ -7994,7 +8078,18 @@ def _is_liability_preamble_line(raw: str) -> bool:
             return True
     if text.startswith("استناداً إلى") and "القرائن الفنية" in text:
         return True
-    if text.startswith("تتحدد المسؤولية على النحو"):
+    if text.startswith("تتحدد المسؤولية على النحو") or "تتحدد مسؤولية الحادث على النحو" in text:
+        return True
+    # سطر الطرف الأول في الرأي — قديم أو الصيغة المطبوعة الجديدة
+    if re.search(r"(?:أولاً|ثانياً)\s*:\s*تحديد المسؤولية بنسبة\s*\(", text):
+        return True
+    if "تحديد المسؤولية بنسبة" in text and (
+        "وذلك للمخالفات النظامية الآتية" in text or "وإخلاء مسؤوليته من الحادث" in text
+    ):
+        return True
+    if "تقع مسؤولية الحادث على" in text and "لمخالفته الأحكام النظامية الآتية" in text:
+        return True
+    if "يُعفى" in text and "من أي مسؤولية تجاه الحادث المروري" in text:
         return True
     return False
 
@@ -8739,10 +8834,22 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
                 "</div>"
             )
         solidarity = _owner_solidarity_html(party_idx, unlic)
+        ordinal = ord_label
+        pct = int(ratio or 0)
+        party_info = html.unescape(str(ts or ""))
+        if int(pct) > 0:
+            party_first_line = (
+                f"{ordinal}: تحديد المسؤولية بنسبة ({pct}%) على {party_info}؛ "
+                f"وذلك للمخالفات النظامية الآتية:"
+            )
+        else:
+            party_first_line = (
+                f"{ordinal}: تحديد المسؤولية بنسبة (0%) على {party_info}، "
+                f"وإخلاء مسؤوليته من الحادث لعدم ثبوت خطأ أو إهمال من جانبه."
+            )
         return (
             "<div class='liability-block'>"
-            f"<div class='liability-heading'><strong>{html.escape(ord_label)}:</strong> "
-            f"تقع مسؤولية الحادث على {ts} بنسبة ({ratio}%)؛ لمخالفته الأحكام النظامية الآتية:</div>"
+            f"<div class='liability-heading'>{html.escape(party_first_line)}</div>"
             f"{ul}{deceased_note}{solidarity}</div>"
         )
 
@@ -8779,11 +8886,22 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
             )
         adm = "".join(adm_bits)
         solidarity = _owner_solidarity_html(party_idx, unlic)
+        ordinal = ord_label
+        pct = 0
+        party_info = html.unescape(str(ts or ""))
+        if int(pct) > 0:
+            party_first_line = (
+                f"{ordinal}: تحديد المسؤولية بنسبة ({pct}%) على {party_info}؛ "
+                f"وذلك للمخالفات النظامية الآتية:"
+            )
+        else:
+            party_first_line = (
+                f"{ordinal}: تحديد المسؤولية بنسبة (0%) على {party_info}، "
+                f"وإخلاء مسؤوليته من الحادث لعدم ثبوت خطأ أو إهمال من جانبه."
+            )
         return (
             "<div class='liability-block liability-innocent-wrap'>"
-            f"<div class='liability-heading liability-innocent'><strong>{html.escape(ord_label)}:</strong> "
-            f"يُعفى {ts} من أي مسؤولية تجاه الحادث المروري "
-            "استناداً إلى المادة (60) من نظام المرور والفقرة (60/2) من لائحته التنفيذية.</div>"
+            f"<div class='liability-heading liability-innocent'>{html.escape(party_first_line)}</div>"
             f"{adm}{solidarity}</div>"
         )
 
@@ -8804,10 +8922,13 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         if _nm or _idv:
             _actual_party_count += 1
     _solo_single_party = (_actual_party_count <= 1) and (p2_ratio == 0)
+    intro_text = (
+        "بعد المعاينة واستكمال إجراءات الاستدلال، واستناداً إلى المادة (60) من نظام المرور "
+        "والفقرة (60/2) من لائحته التنفيذية، تتحدد مسؤولية الحادث على النحو الآتي:"
+    )
     preamble = (
         "<div class='liability-heading liability-preamble'>"
-        "بعد المعاينة واستكمال إجراءات الاستدلال، واستناداً إلى المادة (60) من نظام المرور والفقرة (60/2) من لائحته التنفيذية، "
-        "تتحدد المسؤولية على النحو الآتي:"
+        f"{html.escape(intro_text)}"
         "</div>"
     )
     party_blocks = []
