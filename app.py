@@ -6696,6 +6696,47 @@ def render_direct_print_button(
                 padding: 4px 8px !important;
                 overflow: hidden !important;
             }
+            .a4-sheet.page-p1, .page.page-p1 {
+                display: flex !important;
+                flex-direction: column !important;
+                justify-content: space-between !important;
+            }
+            .page-p1 .page-1-content,
+            .page-p1 .p1-body-flex {
+                flex: 1 1 auto !important;
+                display: flex !important;
+                flex-direction: column !important;
+                justify-content: space-evenly !important;
+                min-height: 0 !important;
+                overflow: hidden !important;
+            }
+            .page-p1.p1-expand-comfort table:not(.sign-table) th,
+            .page-p1.p1-expand-comfort table:not(.sign-table) td {
+                padding: 14px 8px !important;
+                line-height: 1.75 !important;
+                font-size: 13.75px !important;
+            }
+            .page-p1.p1-expand-comfort .section-badge {
+                padding: 7px 24px !important;
+                margin-bottom: 10px !important;
+                font-size: 13px !important;
+            }
+            .page-p1.p1-expand-mid table:not(.sign-table) th,
+            .page-p1.p1-expand-mid table:not(.sign-table) td {
+                padding: 9px 6px !important;
+                line-height: 1.5 !important;
+                font-size: 12.5px !important;
+            }
+            .page-p1.p1-expand-tight .page-1-content,
+            .page-p1.p1-expand-tight .p1-body-flex {
+                justify-content: flex-start !important;
+            }
+            .page-p1.p1-expand-tight table:not(.sign-table) th,
+            .page-p1.p1-expand-tight table:not(.sign-table) td {
+                padding: 5px 5px !important;
+                line-height: 1.35 !important;
+                font-size: 11px !important;
+            }
             .section-badge {
                 page-break-after: avoid !important;
                 break-after: avoid !important;
@@ -14171,9 +14212,17 @@ def build_full_a4_report_html():
         ) + "</tr>"
     _p1_party_count = int(parties_df.shape[0]) if isinstance(parties_df, pd.DataFrame) else 0
     _p1_vehicle_count = len([r for r in (_a4_vehicles_records or []) if isinstance(r, dict)])
-    p1_page_class = "a4-sheet page report-page page-flow page-p1 compact-rows"
     # الحوادث الاستثنائية الضخمة فقط: فصل جدول المركبات لورقة A4 مستقلة بترويسة وتذييل
     _split_vehicles_page = bool(vehicles_rows.strip()) and (_p1_party_count > 5 or _p1_vehicle_count > 4)
+    _p1_onpage_vehicle_count = 0 if _split_vehicles_page else int(_p1_vehicle_count or 0)
+    _p1_total_rows = int(_p1_party_count or 0) + _p1_onpage_vehicle_count
+    if _p1_total_rows >= 10:
+        _p1_density = "p1-expand-tight"
+    elif _p1_total_rows >= 7:
+        _p1_density = "p1-expand-mid"
+    else:
+        _p1_density = "p1-expand-comfort"
+    p1_page_class = f"a4-sheet page report-page page-flow page-p1 {_p1_density}"
     acc_num = _page1_cell(acc_num)
     acc_date = _page1_cell(acc_date)
     acc_time = _page1_cell(acc_time)
@@ -14859,37 +14908,70 @@ def build_full_a4_report_html():
             border-radius: 8px; padding: 10px 18px; font-weight: bold; font-size: 15px; display: inline-block; margin-bottom: 25px;
         }}
         .table-scroll {{ width: 100%; max-width: 100%; }}
-        /* === الصفحة الأولى: حشوة مضغوطة تتسع في ورقة 297mm واحدة === */
+        /* === الصفحة الأولى فقط: توزيع رأسي مرن وتوسعة الجداول حسب الكثافة === */
+        .page-p1 {{
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
+        }}
+        .page-p1 .page-1-content,
         .page-p1 .p1-body-flex {{
             flex: 1 1 auto !important;
             display: flex !important;
             flex-direction: column !important;
-            justify-content: flex-start !important;
-            gap: 2mm !important;
-            padding: 0 0 2mm 0 !important;
+            justify-content: space-evenly !important;
+            gap: 0 !important;
+            padding: 0 !important;
             min-height: 0 !important;
             overflow: hidden !important;
         }}
-        .page-p1 .p1-section-group th,
-        .page-p1 .p1-section-group td,
-        .page-p1:not(.compact-rows) .p1-section-group th,
-        .page-p1:not(.compact-rows) .p1-section-group td,
-        .page-p1.compact-rows .p1-section-group th,
-        .page-p1.compact-rows .p1-section-group td {{
-            padding: 4px 6px !important;
-            font-size: 11px !important;
+        .page-p1 .p1-section-group {{
+            flex: 0 0 auto !important;
+            min-height: 0 !important;
+        }}
+        .page-p1.p1-expand-comfort table:not(.sign-table) th,
+        .page-p1.p1-expand-comfort table:not(.sign-table) td,
+        .page-p1.p1-expand-comfort .p1-section-group th,
+        .page-p1.p1-expand-comfort .p1-section-group td {{
+            padding: 14px 8px !important;
+            line-height: 1.75 !important;
+            font-size: 13.75px !important;
+        }}
+        .page-p1.p1-expand-comfort .section-badge {{
+            padding: 7px 24px !important;
+            margin-bottom: 10px !important;
+            font-size: 13px !important;
+        }}
+        .page-p1.p1-expand-mid table:not(.sign-table) th,
+        .page-p1.p1-expand-mid table:not(.sign-table) td,
+        .page-p1.p1-expand-mid .p1-section-group th,
+        .page-p1.p1-expand-mid .p1-section-group td {{
+            padding: 9px 6px !important;
+            line-height: 1.5 !important;
+            font-size: 12.5px !important;
+        }}
+        .page-p1.p1-expand-mid .section-badge {{
+            padding: 5px 18px !important;
+            margin-bottom: 6px !important;
+            font-size: 12.5px !important;
+        }}
+        .page-p1.p1-expand-tight .page-1-content,
+        .page-p1.p1-expand-tight .p1-body-flex {{
+            justify-content: flex-start !important;
+            gap: 2mm !important;
+        }}
+        .page-p1.p1-expand-tight table:not(.sign-table) th,
+        .page-p1.p1-expand-tight table:not(.sign-table) td,
+        .page-p1.p1-expand-tight .p1-section-group th,
+        .page-p1.p1-expand-tight .p1-section-group td {{
+            padding: 5px 5px !important;
             line-height: 1.35 !important;
+            font-size: 11px !important;
         }}
-        .page-p1 .section-badge,
-        .page-p1:not(.compact-rows) .section-badge,
-        .page-p1.compact-rows .section-badge {{
-            margin: 3mm auto !important;
+        .page-p1.p1-expand-tight .section-badge {{
             padding: 3px 14px !important;
+            margin-bottom: 4px !important;
             font-size: 12px !important;
-        }}
-        .page-p1 .section-badge.badge-sub {{
-            margin-top: 2mm !important;
-            margin-bottom: 2mm !important;
         }}
         /* === توزيع الصفحة الثالثة ومساحة التوقيع والختم الرسمي === */
         .page-p3 .p3-body-flex {{
@@ -15278,11 +15360,6 @@ def build_full_a4_report_html():
                 width: 100% !important; max-width: 100% !important; min-width: 0 !important;
                 box-sizing: border-box !important; border-collapse: collapse;
             }}
-            .page-p1 table:not(.sign-table) th,
-            .page-p1 table:not(.sign-table) td {{
-                font-size: 11px !important;
-                padding: 4px 6px !important;
-            }}
             table:not(.sign-table), .table-scroll table:not(.sign-table) {{ border: 1px solid #000; }}
             th, td {{ border: 1px solid #000 !important; }}
             .report-sheet .header-Title,
@@ -15411,29 +15488,44 @@ def build_full_a4_report_html():
             .photo-annex .photo-card, .photo-annex .photo-meta {{ overflow: hidden; }}
             .photo-annex .header-logo img {{ height: 64px; max-width: 72px; }}
             .header-logo img {{ height: 64px; max-width: 72px; }}
+            .page-p1 .page-1-content,
             .page-p1 .p1-body-flex {{
                 flex: 1 1 auto !important;
                 display: flex !important;
                 flex-direction: column !important;
-                justify-content: flex-start !important;
-                gap: 2mm !important;
-                padding: 0 0 2mm 0 !important;
+                justify-content: space-evenly !important;
+                gap: 0 !important;
+                padding: 0 !important;
                 min-height: 0 !important;
                 overflow: hidden !important;
             }}
-            .page-p1 .p1-section-group th,
-            .page-p1 .p1-section-group td,
-            .page-p1:not(.compact-rows) .p1-section-group th,
-            .page-p1:not(.compact-rows) .p1-section-group td,
-            .page-p1.compact-rows .p1-section-group th,
-            .page-p1.compact-rows .p1-section-group td {{
-                padding: 4px 6px !important;
-                font-size: 11px !important;
+            .page-p1.p1-expand-comfort table:not(.sign-table) th,
+            .page-p1.p1-expand-comfort table:not(.sign-table) td {{
+                padding: 14px 8px !important;
+                line-height: 1.75 !important;
+                font-size: 13.75px !important;
             }}
-            .page-p1 .section-badge,
-            .page-p1:not(.compact-rows) .section-badge {{
-                margin: 3mm auto !important;
-                padding: 3px 14px !important;
+            .page-p1.p1-expand-comfort .section-badge {{
+                padding: 7px 24px !important;
+                margin-bottom: 10px !important;
+                font-size: 13px !important;
+            }}
+            .page-p1.p1-expand-mid table:not(.sign-table) th,
+            .page-p1.p1-expand-mid table:not(.sign-table) td {{
+                padding: 9px 6px !important;
+                line-height: 1.5 !important;
+                font-size: 12.5px !important;
+            }}
+            .page-p1.p1-expand-tight .page-1-content,
+            .page-p1.p1-expand-tight .p1-body-flex {{
+                justify-content: flex-start !important;
+                gap: 2mm !important;
+            }}
+            .page-p1.p1-expand-tight table:not(.sign-table) th,
+            .page-p1.p1-expand-tight table:not(.sign-table) td {{
+                padding: 5px 5px !important;
+                line-height: 1.35 !important;
+                font-size: 11px !important;
             }}
             .page-p3 .p3-body-flex {{
                 flex: 1 1 auto !important;
@@ -15502,6 +15594,81 @@ def build_full_a4_report_html():
         }}
         {page_number_css}
         {OFFICIAL_A4_HIGH_CONTRAST_CSS}
+        /* PAGE-1 ONLY: يتفوق على OFFICIAL دون لمس الصفحة 2 وما بعدها */
+        .a4-sheet.page-p1 .page-1-content,
+        .a4-sheet.page-p1 .p1-body-flex {{
+            flex: 1 1 auto !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-evenly !important;
+            min-height: 0 !important;
+            overflow: hidden !important;
+        }}
+        .a4-sheet.page-p1.p1-expand-comfort table:not(.sign-table) th,
+        .a4-sheet.page-p1.p1-expand-comfort table:not(.sign-table) td {{
+            padding: 14px 8px !important;
+            line-height: 1.75 !important;
+            font-size: 13.75px !important;
+        }}
+        .a4-sheet.page-p1.p1-expand-comfort .section-badge {{
+            padding: 7px 24px !important;
+            margin-bottom: 10px !important;
+            font-size: 13px !important;
+        }}
+        .a4-sheet.page-p1.p1-expand-mid table:not(.sign-table) th,
+        .a4-sheet.page-p1.p1-expand-mid table:not(.sign-table) td {{
+            padding: 9px 6px !important;
+            line-height: 1.5 !important;
+            font-size: 12.5px !important;
+        }}
+        .a4-sheet.page-p1.p1-expand-tight .page-1-content,
+        .a4-sheet.page-p1.p1-expand-tight .p1-body-flex {{
+            justify-content: flex-start !important;
+        }}
+        .a4-sheet.page-p1.p1-expand-tight table:not(.sign-table) th,
+        .a4-sheet.page-p1.p1-expand-tight table:not(.sign-table) td {{
+            padding: 5px 5px !important;
+            line-height: 1.35 !important;
+            font-size: 11px !important;
+        }}
+        @media print {{
+            .a4-sheet.page-p1 .page-1-content,
+            .a4-sheet.page-p1 .p1-body-flex {{
+                flex: 1 1 auto !important;
+                display: flex !important;
+                flex-direction: column !important;
+                justify-content: space-evenly !important;
+                min-height: 0 !important;
+                overflow: hidden !important;
+            }}
+            .a4-sheet.page-p1.p1-expand-comfort table:not(.sign-table) th,
+            .a4-sheet.page-p1.p1-expand-comfort table:not(.sign-table) td {{
+                padding: 14px 8px !important;
+                line-height: 1.75 !important;
+                font-size: 13.75px !important;
+            }}
+            .a4-sheet.page-p1.p1-expand-comfort .section-badge {{
+                padding: 7px 24px !important;
+                margin-bottom: 10px !important;
+                font-size: 13px !important;
+            }}
+            .a4-sheet.page-p1.p1-expand-mid table:not(.sign-table) th,
+            .a4-sheet.page-p1.p1-expand-mid table:not(.sign-table) td {{
+                padding: 9px 6px !important;
+                line-height: 1.5 !important;
+                font-size: 12.5px !important;
+            }}
+            .a4-sheet.page-p1.p1-expand-tight .page-1-content,
+            .a4-sheet.page-p1.p1-expand-tight .p1-body-flex {{
+                justify-content: flex-start !important;
+            }}
+            .a4-sheet.page-p1.p1-expand-tight table:not(.sign-table) th,
+            .a4-sheet.page-p1.p1-expand-tight table:not(.sign-table) td {{
+                padding: 5px 5px !important;
+                line-height: 1.35 !important;
+                font-size: 11px !important;
+            }}
+        }}
         /* === SIGN_TABLE_FINAL: يتفوق على page-p3 / page-flow / OFFICIAL لمنع فراغ يسار وإطار مزدوج === */
         table.sign-table {{
             display: table !important;
@@ -15692,6 +15859,7 @@ def build_full_a4_report_html():
         var page = pages[p];
         if (!page || page.classList.contains("photo-annex")) continue;
         if (page.classList.contains("report-sheet") || page.classList.contains("report-viewport")) continue;
+        if (page.classList.contains("page-p1")) continue;
         var isP2Page = page.classList.contains("page-p2");
         _a4UnlockTextBoxes(page);
         var footer = page.querySelector(".official-page-footer, .official-footer, .page-footer, .footer");
@@ -15814,7 +15982,7 @@ def build_full_a4_report_html():
         <div class="report-sheet">
         <div class="{p1_page_class}">
             {build_header()}
-            <div class="p1-body-flex a4-sheet-body">
+            <div class="page-1-content a4-sheet-body">
                 <div class="p1-section-group">
                     <div class="section-badge">تقرير حادث مروري</div>
                     <div class="section-badge badge-sub">معلومات الحادث</div>
@@ -15958,6 +16126,158 @@ table.sign-table td { width: 50% !important; }
         )
     else:
         full_report_html = full_report_html + sign_half_assets
+    # تجاوز قواعد fitter اللاحقة على الصفحة الأولى فقط: توزيع space-evenly داخل 295mm
+    _page1_layout_assets = """<!-- PAGE1_LAYOUT_OVERRIDE -->
+<style id="PAGE1_LAYOUT_OVERRIDE_STYLE">
+.page.report-page.page-p1, .a4-sheet.page-p1 {
+  height: 295mm !important;
+  min-height: 295mm !important;
+  max-height: 295mm !important;
+  overflow: hidden !important;
+  padding: 7mm 11mm 6mm 11mm !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between !important;
+  box-sizing: border-box !important;
+}
+.page.report-page.page-p1 .page-1-content {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: auto !important;
+  max-height: none !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-evenly !important;
+  gap: 0 !important;
+  overflow: hidden !important;
+}
+.page.report-page.page-p1.p1-expand-tight .page-1-content {
+  justify-content: flex-start !important;
+  gap: 2mm !important;
+}
+.page.report-page.page-p1.p1-expand-comfort table:not(.sign-table) th,
+.page.report-page.page-p1.p1-expand-comfort table:not(.sign-table) td {
+  padding: 14px 8px !important;
+  line-height: 1.75 !important;
+  font-size: 13.75px !important;
+}
+.page.report-page.page-p1.p1-expand-comfort .section-badge {
+  padding: 7px 24px !important;
+  margin-bottom: 10px !important;
+  font-size: 13px !important;
+}
+.page.report-page.page-p1.p1-expand-mid table:not(.sign-table) th,
+.page.report-page.page-p1.p1-expand-mid table:not(.sign-table) td {
+  padding: 9px 6px !important;
+  line-height: 1.5 !important;
+  font-size: 12.5px !important;
+}
+.page.report-page.page-p1.p1-expand-tight table:not(.sign-table) th,
+.page.report-page.page-p1.p1-expand-tight table:not(.sign-table) td {
+  padding: 5px 5px !important;
+  line-height: 1.35 !important;
+  font-size: 11px !important;
+}
+@media print {
+  .page.report-page.page-p1, .a4-sheet.page-p1 {
+    height: 295mm !important;
+    min-height: 295mm !important;
+    max-height: 295mm !important;
+    overflow: hidden !important;
+    padding: 7mm 11mm 6mm 11mm !important;
+  }
+  .page.report-page.page-p1 .page-1-content {
+    justify-content: space-evenly !important;
+  }
+  .page.report-page.page-p1.p1-expand-tight .page-1-content {
+    justify-content: flex-start !important;
+  }
+  .page.report-page.page-p1.p1-expand-comfort table:not(.sign-table) th,
+  .page.report-page.page-p1.p1-expand-comfort table:not(.sign-table) td {
+    padding: 14px 8px !important;
+    line-height: 1.75 !important;
+    font-size: 13.75px !important;
+  }
+  .page.report-page.page-p1.p1-expand-mid table:not(.sign-table) th,
+  .page.report-page.page-p1.p1-expand-mid table:not(.sign-table) td {
+    padding: 9px 6px !important;
+    line-height: 1.5 !important;
+  }
+  .page.report-page.page-p1.p1-expand-tight table:not(.sign-table) th,
+  .page.report-page.page-p1.p1-expand-tight table:not(.sign-table) td {
+    padding: 5px 5px !important;
+  }
+}
+</style>
+<script>
+(function(){
+  function applyPage1Density(page, body, level){
+    var pad = level === "tight" ? "5px 5px" : (level === "mid" ? "9px 6px" : "14px 8px");
+    var lh = level === "tight" ? "1.35" : (level === "mid" ? "1.5" : "1.75");
+    var font = level === "tight" ? "11px" : (level === "mid" ? "12.5px" : "13.75px");
+    var badgePad = level === "tight" ? "3px 14px" : (level === "mid" ? "5px 18px" : "7px 24px");
+    var badgeMb = level === "tight" ? "4px" : (level === "mid" ? "6px" : "10px");
+    var cells = body.querySelectorAll("table:not(.sign-table) th, table:not(.sign-table) td");
+    for (var c = 0; c < cells.length; c++) {
+      cells[c].style.setProperty("padding", pad, "important");
+      cells[c].style.setProperty("line-height", lh, "important");
+      cells[c].style.setProperty("font-size", font, "important");
+    }
+    var badges = body.querySelectorAll(".section-badge");
+    for (var b = 0; b < badges.length; b++) {
+      badges[b].style.setProperty("padding", badgePad, "important");
+      badges[b].style.setProperty("margin-bottom", badgeMb, "important");
+    }
+    var keepStart = page.classList.contains("p1-expand-tight");
+    body.style.setProperty("justify-content", keepStart ? "flex-start" : "space-evenly", "important");
+  }
+  function lockPage1(){
+    var pages = document.querySelectorAll(".page-p1");
+    for (var i = 0; i < pages.length; i++) {
+      var page = pages[i];
+      page.style.setProperty("height", "295mm", "important");
+      page.style.setProperty("min-height", "295mm", "important");
+      page.style.setProperty("max-height", "295mm", "important");
+      page.style.setProperty("overflow", "hidden", "important");
+      page.style.setProperty("padding", "7mm 11mm 6mm 11mm", "important");
+      page.style.setProperty("display", "flex", "important");
+      page.style.setProperty("flex-direction", "column", "important");
+      page.style.setProperty("justify-content", "space-between", "important");
+      var body = page.querySelector(".page-1-content");
+      if (!body) continue;
+      body.style.setProperty("flex", "1 1 auto", "important");
+      body.style.setProperty("display", "flex", "important");
+      body.style.setProperty("flex-direction", "column", "important");
+      body.style.setProperty("min-height", "0", "important");
+      body.style.setProperty("overflow", "hidden", "important");
+      var level = page.classList.contains("p1-expand-tight") ? "tight" : (page.classList.contains("p1-expand-mid") ? "mid" : "comfort");
+      applyPage1Density(page, body, level);
+      if (level === "comfort" && body.scrollHeight > body.clientHeight + 1) {
+        level = "mid";
+        applyPage1Density(page, body, level);
+      }
+      if ((level === "mid" || level === "comfort") && body.scrollHeight > body.clientHeight + 1) {
+        applyPage1Density(page, body, "tight");
+      }
+    }
+  }
+  [60, 220, 500, 1000, 1800].forEach(function(ms){ setTimeout(lockPage1, ms); });
+  window.addEventListener("load", lockPage1);
+  window.addEventListener("beforeprint", lockPage1);
+  window.addEventListener("resize", lockPage1);
+  if (window.matchMedia) {
+    var mq = window.matchMedia("print");
+    if (mq.addEventListener) mq.addEventListener("change", lockPage1);
+    else if (mq.addListener) mq.addListener(lockPage1);
+  }
+  window.__lockPage1Layout = lockPage1;
+})();
+</script>
+"""
+    if "</body>" in full_report_html:
+        full_report_html = full_report_html.replace("</body>", _page1_layout_assets + "</body>", 1)
+    else:
+        full_report_html += _page1_layout_assets
     st.session_state["_cached_full_report_html"] = full_report_html
     return full_report_html
 
