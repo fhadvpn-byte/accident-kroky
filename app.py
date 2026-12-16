@@ -711,13 +711,10 @@ def render_persistent_sidebar_settings():
     with st.container(key="glow-officers"):
         st.subheader("👮‍♂️ بيانات معدي التقرير المعتمدين")
         presets = data.get("saved_officers") or []
-        # واجهة مباشر الحوادث مخفية؛ المفاتيح تبقى معرّفة حتى لا ينكسر الحفظ أو الأرشيف
-        if "officer_1_name" not in st.session_state or st.session_state.get("officer_1_name") is None:
-            st.session_state["officer_1_name"] = ""
-        if "officer_1_rank" not in st.session_state or st.session_state.get("officer_1_rank") is None:
-            st.session_state["officer_1_rank"] = ""
-        if "officer_1_name_source" not in st.session_state or st.session_state.get("officer_1_name_source") is None:
-            st.session_state["officer_1_name_source"] = ""
+        # بطاقة مباشر الحوادث مخفية بالكامل؛ المفاتيح تبقى "" حتى لا ينكسر الحفظ أو الأرشيف
+        st.session_state["officer_1_name"] = ""
+        st.session_state["officer_1_rank"] = ""
+        st.session_state["officer_1_name_source"] = ""
         for rank_key in ROLE_RANK_DEFAULTS:
             if rank_key == "officer_1_rank":
                 continue
@@ -732,7 +729,7 @@ def render_persistent_sidebar_settings():
         )
         render_signatory_card(
             "officer_role_manager",
-            f"2️⃣ {str(st.session_state.get('manager_title') or manager_title_default)}",
+            "2️⃣ مدير القسم",
             "manager_name",
             "manager_rank",
             presets,
@@ -11019,7 +11016,6 @@ st.markdown("""
     .officer-role-card { background: rgba(8, 25, 48, 0.75); border: 1px solid rgba(56, 189, 248, 0.35); border-right: 3.5px solid #38bdf8; border-radius: 10px; padding: 8px 10px 4px 10px; margin: 10px 0 6px 0; }
     .officer-role-title { font-size: 13px; font-weight: 800; color: #7dd3fc; margin-bottom: 4px; }
     div[data-testid="stPopover"] > button p { font-size: 13px !important; white-space: nowrap !important; overflow: visible !important; }
-    .st-key-officer_role_direct,
     .st-key-officer_role_supervisor,
     .st-key-officer_role_manager {
         background: rgba(8, 25, 48, 0.75);
@@ -11029,7 +11025,6 @@ st.markdown("""
         padding: 8px 10px 4px 10px;
         margin: 10px 0 6px 0;
     }
-    .st-key-officer_role_direct .officer-role-card,
     .st-key-officer_role_supervisor .officer-role-card,
     .st-key-officer_role_manager .officer-role-card {
         background: transparent;
