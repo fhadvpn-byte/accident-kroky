@@ -711,19 +711,20 @@ def render_persistent_sidebar_settings():
     with st.container(key="glow-officers"):
         st.subheader("👮‍♂️ بيانات معدي التقرير المعتمدين")
         presets = data.get("saved_officers") or []
+        # واجهة مباشر الحوادث مخفية؛ المفاتيح تبقى معرّفة حتى لا ينكسر الحفظ أو الأرشيف
+        if "officer_1_name" not in st.session_state or st.session_state.get("officer_1_name") is None:
+            st.session_state["officer_1_name"] = ""
+        if "officer_1_rank" not in st.session_state or st.session_state.get("officer_1_rank") is None:
+            st.session_state["officer_1_rank"] = ""
+        if "officer_1_name_source" not in st.session_state or st.session_state.get("officer_1_name_source") is None:
+            st.session_state["officer_1_name_source"] = ""
         for rank_key in ROLE_RANK_DEFAULTS:
+            if rank_key == "officer_1_rank":
+                continue
             _ensure_role_rank(rank_key)
         render_signatory_card(
-            "officer_role_direct",
-            "1️⃣ مباشر الحوادث (إجراءات الحوادث)",
-            "officer_1_name",
-            "officer_1_rank",
-            presets,
-            _noop_commit,
-        )
-        render_signatory_card(
             "officer_role_supervisor",
-            "2️⃣ مشرف الحوادث",
+            "1️⃣ مشرف الحوادث",
             "officer_2_name",
             "officer_2_rank",
             presets,
@@ -731,7 +732,7 @@ def render_persistent_sidebar_settings():
         )
         render_signatory_card(
             "officer_role_manager",
-            f"3️⃣ {str(st.session_state.get('manager_title') or manager_title_default)}",
+            f"2️⃣ {str(st.session_state.get('manager_title') or manager_title_default)}",
             "manager_name",
             "manager_rank",
             presets,
@@ -6704,12 +6705,12 @@ def render_direct_print_button(
                 padding: 0 !important;
                 direction: rtl !important;
             }
-            table.sign-table col { width: 33.33% !important; }
+            table.sign-table col { width: 50% !important; }
             table.sign-table thead, table.sign-table tbody { display: table-row-group !important; }
             table.sign-table tr { display: table-row !important; }
             table.sign-table th, table.sign-table td {
                 display: table-cell !important;
-                width: 33.33% !important;
+                width: 50% !important;
                 padding: 8px 6px !important;
                 border: 1px solid #000 !important;
                 vertical-align: top !important;
@@ -14145,19 +14146,17 @@ def build_full_a4_report_html():
         or f"مدير {dept_branch}"
     ).strip()
     sign_headers = [
-        "إجراءات الحوادث",
         "مشرف الحوادث",
         _mgr_title,
     ]
-    sign_names = [officer_1_name, officer_2_name, manager_name]
-    sign_ranks = [officer_1_rank, officer_2_rank, manager_rank]
+    sign_names = [officer_2_name, manager_name]
+    sign_ranks = [officer_2_rank, manager_rank]
     sign_sig_boxes = [
-        _signature_box(sig_officer),
         _signature_box(sig_supervisor),
         _signature_box(sig_manager),
     ]
     sign_col_count = len(sign_headers)
-    sign_colgroup = "".join('<col style="width:33.33%">' for _ in range(sign_col_count))
+    sign_colgroup = "".join('<col style="width:50%">' for _ in range(sign_col_count))
     sign_header_cells = "".join(f"<th>{html.escape(h)}</th>" for h in sign_headers)
     sign_name_cells = "".join(f"<td>الاسم: {html.escape(str(n or ''))}</td>" for n in sign_names)
     sign_rank_cells = "".join(f"<td>الرتبة: {html.escape(str(r or ''))}</td>" for r in sign_ranks)
@@ -14579,7 +14578,7 @@ def build_full_a4_report_html():
         .page-flow table.sign-table th,
         .page-flow table.sign-table td {{
             display: table-cell !important;
-            width: 33.33% !important;
+            width: 50% !important;
             padding: 8px 6px !important;
         }}
         .page-body,
@@ -14688,14 +14687,14 @@ def build_full_a4_report_html():
             direction: rtl !important;
             flex-shrink: 0 !important;
         }}
-        table.sign-table col {{ width: 33.33% !important; }}
+        table.sign-table col {{ width: 50% !important; }}
         table.sign-table thead,
         table.sign-table tbody {{ display: table-row-group !important; }}
         table.sign-table tr {{ display: table-row !important; }}
         table.sign-table th,
         table.sign-table td {{
             display: table-cell !important;
-            width: 33.33% !important;
+            width: 50% !important;
             padding: 8px 6px !important;
             box-sizing: border-box !important;
             vertical-align: top !important;
@@ -15294,7 +15293,7 @@ def build_full_a4_report_html():
                 page-break-inside: avoid !important;
                 break-inside: avoid !important;
             }}
-            table.sign-table col {{ width: 33.33% !important; }}
+            table.sign-table col {{ width: 50% !important; }}
             table.sign-table thead,
             table.sign-table tbody {{ display: table-row-group !important; }}
             table.sign-table tr {{
@@ -15305,7 +15304,7 @@ def build_full_a4_report_html():
             table.sign-table th,
             table.sign-table td {{
                 display: table-cell !important;
-                width: 33.33% !important;
+                width: 50% !important;
                 padding: 8px 6px !important;
                 border: 1px solid #000 !important;
                 vertical-align: top !important;
@@ -15329,7 +15328,7 @@ def build_full_a4_report_html():
             .page-flow table.sign-table th,
             .page-flow table.sign-table td {{
                 display: table-cell !important;
-                width: 33.33% !important;
+                width: 50% !important;
                 padding: 8px 6px !important;
             }}
             .official-page-footer, .official-footer, .page-footer, .footer {{
@@ -15470,14 +15469,14 @@ def build_full_a4_report_html():
             overflow: visible !important;
             transform: none !important;
         }}
-        table.sign-table col {{ width: 33.33% !important; }}
+        table.sign-table col {{ width: 50% !important; }}
         table.sign-table thead,
         table.sign-table tbody {{ display: table-row-group !important; width: auto !important; }}
         table.sign-table tr {{ display: table-row !important; width: auto !important; }}
         table.sign-table th,
         table.sign-table td {{
             display: table-cell !important;
-            width: 33.33% !important;
+            width: 50% !important;
             padding: 8px 6px !important;
             box-sizing: border-box !important;
             vertical-align: top !important;
@@ -15867,6 +15866,43 @@ def build_full_a4_report_html():
         full_report_html = _bayyinah_a4.inject_into_report_html(full_report_html)
     except Exception:
         pass
+    # بعد محقّن A4: عمودان فقط بعرض 50% لكل من مشرف الحوادث ومدير القسم
+    sign_half_assets = """
+<style id="BAYYINAH_SIGN_HALF">
+table.sign-table col,
+table.sign-table th:not([colspan]),
+table.sign-table td { width: 50% !important; }
+</style>
+<script>
+(function(){
+  function halfSignCols(){
+    document.querySelectorAll("table.sign-table").forEach(function(table){
+      table.querySelectorAll("col").forEach(function(col){
+        col.style.setProperty("width", "50%", "important");
+      });
+      table.querySelectorAll("th, td").forEach(function(cell){
+        if (!cell.hasAttribute("colspan")) {
+          cell.style.setProperty("width", "50%", "important");
+        }
+      });
+    });
+  }
+  [60, 220, 520, 980, 1680, 2300].forEach(function(ms){ setTimeout(halfSignCols, ms); });
+  window.addEventListener("load", halfSignCols);
+  window.addEventListener("beforeprint", halfSignCols);
+})();
+</script>
+"""
+    if re.search(r"</body\s*>", full_report_html, flags=re.I):
+        full_report_html = re.sub(
+            r"(</body\s*>)",
+            sign_half_assets + r"\1",
+            full_report_html,
+            count=1,
+            flags=re.I,
+        )
+    else:
+        full_report_html = full_report_html + sign_half_assets
     st.session_state["_cached_full_report_html"] = full_report_html
     return full_report_html
 
