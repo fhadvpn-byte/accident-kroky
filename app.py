@@ -34,6 +34,14 @@ DEPARTMENTS_CONFIG = {
         "default_dept": "إدارة مرور محافظة الطائف - شعبة الحوادث",
         "manager_title": "مدير شعبة الحوادث / مدير القسم",
     },
+    "ahad_masarihah": {
+        "name": "شعبة مرور أحد المسارحة",
+        "pin": "9999",
+        "default_region": "إدارة مرور منطقة جازان",
+        "default_dept": "شعبة مرور أحد المسارحة",
+        "manager_title": "مدير شعبة مرور أحد المسارحة",
+        "manager_report_title": "مدير شعبة مرور أحد المسارحة",
+    },
 }
 # سر توقيع جلسة الدخول (ليس PIN) — يُفضَّل من البيئة، وإلا ثابت محلي مستقر.
 _BAYYINAH_AUTH_SECRET = (
@@ -70,6 +78,86 @@ def _tenant_root(dept_id: str | None = None) -> Path:
     except OSError:
         pass
     return root
+
+
+def get_dept_archive_db_path(dept_id: str | None = None) -> Path:
+    """ملف SQLite مستقل لكل قسم. العارضة تبقى على مساراتها القديمة بلا نقل أرشيف."""
+    dept = str(dept_id or "ardah").strip() or "ardah"
+    if dept == "ardah":
+        return _APP_DIR / "bayyinah_ardah.db"
+    return _tenant_root(dept) / f"bayyinah_{dept}.db"
+
+
+def _reserve_ahad_login_pin() -> None:
+    """الرمز 9999 حصري لشعبة أحد المسارحة. أي صلاحية قديمة تستخدمه تنتقل إلى 8888."""
+    reserved = "9999"
+    replacement = "8888"
+    for dept_id, cfg in DEPARTMENTS_CONFIG.items():
+        if dept_id == "ahad_masarihah":
+            cfg["pin"] = reserved
+            continue
+        if str(cfg.get("pin") or "") == reserved:
+            cfg["pin"] = replacement
+
+
+def _upsert_department_row(db_path: Path, dept_id: str, cfg: dict) -> None:
+    import sqlite3
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS departments (
+                dept_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                pin TEXT NOT NULL,
+                default_region TEXT NOT NULL,
+                default_dept TEXT NOT NULL,
+                manager_title TEXT NOT NULL,
+                archive_db TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO departments (
+                dept_id, name, pin, default_region, default_dept, manager_title, archive_db
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(dept_id) DO UPDATE SET
+                name = excluded.name,
+                pin = excluded.pin,
+                default_region = excluded.default_region,
+                default_dept = excluded.default_dept,
+                manager_title = excluded.manager_title,
+                archive_db = excluded.archive_db
+            """,
+            (
+                dept_id,
+                str(cfg.get("name") or dept_id),
+                str(cfg.get("pin") or ""),
+                str(cfg.get("default_region") or ""),
+                str(cfg.get("default_dept") or ""),
+                str(cfg.get("manager_report_title") or cfg.get("manager_title") or ""),
+                str(get_dept_archive_db_path(dept_id)),
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def sync_department_databases() -> None:
+    """يدرج الأقسام في SQLite عند التشغيل دون مسح أرشيف قائم."""
+    _reserve_ahad_login_pin()
+    registry = _APP_DIR / ".bayyinah_departments.db"
+    try:
+        for dept_id, cfg in DEPARTMENTS_CONFIG.items():
+            _upsert_department_row(registry, dept_id, cfg)
+            if dept_id != "ardah":
+                _upsert_department_row(get_dept_archive_db_path(dept_id), dept_id, cfg)
+    except Exception:
+        pass
 
 
 def _select_images_dir(dept_id: str | None = None):
@@ -492,7 +580,7 @@ def default_dept_staff_for(dept_id: str | None = None) -> dict:
         "supervisor_report_title": "مشرف الحوادث",
         "director_name": "",
         "director_rank": "",
-        "manager_report_title": "مدير شعبة المرور",
+        "manager_report_title": str(cfg.get("manager_report_title") or "مدير شعبة المرور"),
         "show_mubasher": True,
         "show_mushrif": True,
         "show_mudir": True,
@@ -10106,6 +10194,7 @@ def _render_department_login_gate() -> None:
                 "01234567890123456789",
             )
             entered = str(pin_value or "").strip().translate(_pin_digits_map)
+            entered = entered.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
             matched = None
             for dept_id, cfg in DEPARTMENTS_CONFIG.items():
                 expected_pin = str(cfg.get("pin") or "")
@@ -10160,6 +10249,7 @@ def render_department_sidebar_badge() -> None:
         st.rerun()
 
 
+sync_department_databases()
 _active_login_dept = _resolve_logged_in_dept()
 if not _active_login_dept:
     _render_department_login_gate()

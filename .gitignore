@@ -17,3 +17,5 @@ UXZJaanG.py
 .bayyinah_persistence/
 .bayyinah_saved_state.json
 bayyinah_saved_state.json
+*.db
+.bayyinah_departments.db
