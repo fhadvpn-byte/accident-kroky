@@ -488,8 +488,10 @@ def default_dept_staff_for(dept_id: str | None = None) -> dict:
         "officer_rank": "",
         "supervisor_name": "",
         "supervisor_rank": "",
+        "supervisor_report_title": "مشرف الحوادث",
         "director_name": "",
         "director_rank": "",
+        "manager_report_title": "مدير شعبة المرور",
         "saved_officers": [],
     }
 
@@ -503,8 +505,10 @@ SIDEBAR_FIELD_MAP = (
     ("officer_rank", "officer_1_rank"),
     ("supervisor_name", "officer_2_name"),
     ("supervisor_rank", "officer_2_rank"),
+    ("supervisor_report_title", "supervisor_report_title"),
     ("director_name", "manager_name"),
     ("director_rank", "manager_rank"),
+    ("manager_report_title", "manager_report_title"),
 )
 SIDEBAR_SESSION_KEYS = {widget_key for _storage_key, widget_key in SIDEBAR_FIELD_MAP}
 PARTY_SMART_DEFAULTS = {
@@ -534,6 +538,12 @@ def load_permanent_dept_staff() -> dict:
         seeded = {**default_dept_staff_for(dept_id), **disk_data}
         if not str(seeded.get("manager_title") or "").strip():
             seeded["manager_title"] = default_dept_staff_for(dept_id)["manager_title"]
+        if not str(seeded.get("supervisor_report_title") or "").strip():
+            seeded["supervisor_report_title"] = "مشرف الحوادث"
+        seeded["manager_report_title"] = _clean_report_title(
+            seeded.get("manager_report_title"),
+            "مدير شعبة المرور",
+        )
         st.session_state[cache_key] = seeded
         st.session_state["_perm_dept_staff"] = seeded
     else:
@@ -602,11 +612,33 @@ def _ensure_role_rank(rank_key: str) -> str:
         st.session_state[rank_key] = default_rank
     return default_rank
 
-def render_signatory_card(card_key: str, title: str, name_key: str, rank_key: str, presets, on_commit):
+def _clean_report_title(value, default: str) -> str:
+    text = str(value or "").strip()
+    text = text.rstrip("/").strip()
+    return text or default
+
+
+def render_signatory_card(
+    card_key: str,
+    title: str,
+    name_key: str,
+    rank_key: str,
+    presets,
+    on_commit,
+    report_title_key: str | None = None,
+    report_title_default: str = "",
+):
     """بطاقة صفة واحدة: قائمة اسم محفوظة، والكتابة اليدوية تظهر عند طلبها فقط."""
     default_rank = _ensure_role_rank(rank_key)
     if name_key not in st.session_state or st.session_state.get(name_key) is None:
         st.session_state[name_key] = ""
+    if report_title_key:
+        current_title = _clean_report_title(
+            st.session_state.get(report_title_key),
+            report_title_default,
+        )
+        if str(st.session_state.get(report_title_key) or "") != current_title:
+            st.session_state[report_title_key] = current_title
     saved = _clean_saved_officers(presets)
     options = [item["label"] for item in saved] + [MANUAL_OFFICER_OPTION]
     pick_key = f"{name_key}_source"
@@ -649,6 +681,12 @@ def render_signatory_card(card_key: str, title: str, name_key: str, rank_key: st
                 key=name_key,
                 on_change=on_commit,
                 placeholder="اكتب الاسم المعتمد",
+            )
+        if report_title_key:
+            st.text_input(
+                "المسمى في التقرير",
+                key=report_title_key,
+                on_change=on_commit,
             )
         st.selectbox("الرتبة", options=list(RANKS_LIST), key=rank_key, on_change=on_commit)
 
@@ -719,6 +757,15 @@ def render_persistent_sidebar_settings():
             if rank_key == "officer_1_rank":
                 continue
             _ensure_role_rank(rank_key)
+        if "supervisor_report_title" not in st.session_state or not str(st.session_state.get("supervisor_report_title") or "").strip():
+            st.session_state["supervisor_report_title"] = str(
+                data.get("supervisor_report_title") or "مشرف الحوادث"
+            ).strip() or "مشرف الحوادث"
+        if "manager_report_title" not in st.session_state or not str(st.session_state.get("manager_report_title") or "").strip():
+            st.session_state["manager_report_title"] = _clean_report_title(
+                data.get("manager_report_title"),
+                "مدير شعبة المرور",
+            )
         render_signatory_card(
             "officer_role_supervisor",
             "1️⃣ مشرف الحوادث",
@@ -726,6 +773,8 @@ def render_persistent_sidebar_settings():
             "officer_2_rank",
             presets,
             _noop_commit,
+            report_title_key="supervisor_report_title",
+            report_title_default="مشرف الحوادث",
         )
         render_signatory_card(
             "officer_role_manager",
@@ -734,6 +783,8 @@ def render_persistent_sidebar_settings():
             "manager_rank",
             presets,
             _noop_commit,
+            report_title_key="manager_report_title",
+            report_title_default="مدير شعبة المرور",
         )
         officer_1_name = str(st.session_state.get("officer_1_name") or "")
         officer_1_rank = str(st.session_state.get("officer_1_rank") or "")
@@ -5715,6 +5766,8 @@ EXPLICIT_DATA_KEYS = frozenset(
         "manager_name",
         "manager_rank",
         "manager_title",
+        "supervisor_report_title",
+        "manager_report_title",
         "aerial_data_url",
         "aerial_sketch_data_url",
         "sketch_data_url",
@@ -14134,14 +14187,21 @@ def build_full_a4_report_html():
     acc_how = _page1_cell(acc_how)
     # dept_region/dept_branch/officer_*/manager_* مُهيَّأة أعلاه من session_state قبل build_header
     # أعمدة جدول معد التقرير الفعلية فقط — بلا td/th فارغة يساراً؛ colspan = عدد الأعمدة
-    _mgr_title = str(
-        st.session_state.get("manager_title")
-        or (load_permanent_dept_staff() or {}).get("manager_title")
-        or default_dept_staff_for().get("manager_title")
-        or f"مدير {dept_branch}"
-    ).strip()
-    sign_headers = [
+    _staff_titles = load_permanent_dept_staff() or {}
+    _supervisor_title = _clean_report_title(
+        st.session_state.get("supervisor_report_title")
+        or _staff_titles.get("supervisor_report_title")
+        or "مشرف الحوادث",
         "مشرف الحوادث",
+    )
+    _mgr_title = _clean_report_title(
+        st.session_state.get("manager_report_title")
+        or _staff_titles.get("manager_report_title")
+        or "مدير شعبة المرور",
+        "مدير شعبة المرور",
+    )
+    sign_headers = [
+        _supervisor_title,
         _mgr_title,
     ]
     sign_names = [officer_2_name, manager_name]
