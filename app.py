@@ -10042,8 +10042,7 @@ _ui_icon_path = Path(__file__).resolve().parent / "static" / "icon.ico"
 if not _ui_icon_path.is_file():
     _ui_icon_path = Path(__file__).resolve().parent / "bayyinah_logo.jpg"
 _page_icon = str(_ui_icon_path) if _ui_icon_path.is_file() else "🚨"
-_BAYYINAH_WEB_APP_URL = "https://accident-kroky.streamlit.app/?embed=true"
-_BAYYINAH_SHELL_URL = "https://accident-kroky.streamlit.app/app/static/index.html"
+_BAYYINAH_APP_URL = "https://accident-kroky.streamlit.app/"
 st.set_page_config(
     page_title="منظومة بينة الذكي للحوادث المرورية",
     page_icon=_page_icon,
@@ -10683,51 +10682,74 @@ def _bayyinah_apk_download_url() -> str:
     return _github_https_repo_url() + "/releases/latest/download/Bayyinah.apk"
 
 
+def _windows_desktop_icon_b64() -> str:
+    """أيقونة 64x64 خفيفة مضمّنة داخل مشغّل ويندوز دون تنزيل من Streamlit Cloud."""
+    source = _APP_DIR / "static" / "icon.ico"
+    if not source.is_file():
+        source = _APP_DIR / "static" / "icon-192.png"
+    with Image.open(source) as image:
+        frame = image.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
+        buffer = io.BytesIO()
+        frame.save(buffer, format="ICO", sizes=[(64, 64)])
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
 def _windows_desktop_bat_bytes() -> bytes:
-    """ملف Windows ينشئ اختصار منظومة بينة ويفتحها بنافذة مستقلة."""
-    icon_url = "https://raw.githubusercontent.com/fhadvpn-byte/accident-kroky/main/static/icon.ico"
-    bat = f"""@echo off
-chcp 65001 >nul
-setlocal EnableExtensions
-set "APP_NAME=منظومة بينة"
-set "APP_URL={_BAYYINAH_SHELL_URL}"
-set "INSTALL_DIR=%LOCALAPPDATA%\\Bayyinah"
-set "ICON_PATH=%INSTALL_DIR%\\icon.ico"
-if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$ProgressPreference='SilentlyContinue';" ^
-  "$dir=$env:LOCALAPPDATA + '\\Bayyinah';" ^
-  "New-Item -ItemType Directory -Force -Path $dir | Out-Null;" ^
-  "$icon=Join-Path $dir 'icon.ico';" ^
-  "$urls=@('https://accident-kroky.streamlit.app/app/static/icon.ico','{icon_url}');" ^
-  "foreach($u in $urls){{ try {{ Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $icon; if((Test-Path $icon) -and ((Get-Item $icon).Length -gt 0)){{ break }} }} catch {{}} }};" ^
-  "$browser=$null;" ^
-  "$edge86=[Environment]::GetEnvironmentVariable('ProgramFiles(x86)') + '\\Microsoft\\Edge\\Application\\msedge.exe';" ^
-  "$edge=$env:ProgramFiles + '\\Microsoft\\Edge\\Application\\msedge.exe';" ^
-  "$chrome=$env:ProgramFiles + '\\Google\\Chrome\\Application\\chrome.exe';" ^
-  "$chrome86=[Environment]::GetEnvironmentVariable('ProgramFiles(x86)') + '\\Google\\Chrome\\Application\\chrome.exe';" ^
-  "$chromeLocal=$env:LOCALAPPDATA + '\\Google\\Chrome\\Application\\chrome.exe';" ^
-  "foreach($c in @($edge,$edge86,$chrome,$chrome86,$chromeLocal)){{ if($c -and (Test-Path $c)){{ $browser=$c; break }} }};" ^
-  "if(-not $browser){{ Write-Host 'Edge or Chrome was not found.'; exit 1 }};" ^
-  "$desktop=[Environment]::GetFolderPath('Desktop');" ^
-  "$start=Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs';" ^
-  "$w=New-Object -ComObject WScript.Shell;" ^
-  "foreach($folder in @($desktop,$start)){{" ^
-  "  $lnk=Join-Path $folder ($env:APP_NAME + '.lnk');" ^
-  "  $s=$w.CreateShortcut($lnk);" ^
-  "  $s.TargetPath=$browser;" ^
-  "  $s.Arguments='--app=' + $env:APP_URL;" ^
-  "  $s.WorkingDirectory=$dir;" ^
-  "  $s.WindowStyle=1;" ^
-  "  $s.Description='منظومة بينة';" ^
-  "  if(Test-Path $icon){{ $s.IconLocation=$icon }};" ^
-  "  $s.Save();" ^
-  "}};" ^
-  "Start-Process -FilePath $browser -ArgumentList @('--app=' + $env:APP_URL);"
-echo تم إنشاء اختصار منظومة بينة على سطح المكتب وقائمة ابدأ.
-endlocal
-"""
-    return bat.replace("\n", "\r\n").encode("utf-8-sig")
+    """ملف Windows ASCII ينشئ اختصار منظومة بينة ويفتح الرابط الرئيسي كنافذة مستقلة."""
+    icon_b64 = _windows_desktop_icon_b64()
+    chunks = [icon_b64[index:index + 900] for index in range(0, len(icon_b64), 900)]
+    write_lines = []
+    for index, chunk in enumerate(chunks):
+        redirect = ">" if index == 0 else ">>"
+        write_lines.append(f'{redirect}"%INSTALL_DIR%\\bayyinah.b64" echo {chunk}')
+    writes = "\r\n".join(write_lines)
+    bat = (
+        "@echo off\r\n"
+        "setlocal EnableExtensions\r\n"
+        f'set "APP_URL={_BAYYINAH_APP_URL}"\r\n'
+        'set "INSTALL_DIR=%LOCALAPPDATA%\\Bayyinah"\r\n'
+        'if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"\r\n'
+        f"{writes}\r\n"
+        "powershell -NoProfile -ExecutionPolicy Bypass -Command "
+        "\"$dir=Join-Path $env:LOCALAPPDATA 'Bayyinah'; "
+        "$icon=Join-Path $dir 'bayyinah.ico'; "
+        "$b64File=Join-Path $dir 'bayyinah.b64'; "
+        "$b64=((Get-Content $b64File) -join '').Trim(); "
+        "[IO.File]::WriteAllBytes($icon,[Convert]::FromBase64String($b64)); "
+        "Remove-Item -Force $b64File -ErrorAction SilentlyContinue; "
+        "$name=-join ([char[]](0x0645,0x0646,0x0638,0x0648,0x0645,0x0629,0x0020,0x0628,0x064A,0x0646,0x0629)); "
+        "$browser=$null; "
+        "$candidates=@("
+        "(Join-Path $env:ProgramFiles 'Microsoft\\Edge\\Application\\msedge.exe'), "
+        "(Join-Path ${env:ProgramFiles(x86)} 'Microsoft\\Edge\\Application\\msedge.exe'), "
+        "(Join-Path $env:ProgramFiles 'Google\\Chrome\\Application\\chrome.exe'), "
+        "(Join-Path ${env:ProgramFiles(x86)} 'Google\\Chrome\\Application\\chrome.exe'), "
+        "(Join-Path $env:LOCALAPPDATA 'Google\\Chrome\\Application\\chrome.exe')"
+        "); "
+        "foreach($c in $candidates){ if($c -and (Test-Path $c)){ $browser=$c; break } }; "
+        "if(-not $browser){ exit 1 }; "
+        "$desktop=[Environment]::GetFolderPath('Desktop'); "
+        "$start=Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs'; "
+        "$shell=New-Object -ComObject WScript.Shell; "
+        "foreach($folder in @($desktop,$start)){ "
+        "$lnk=Join-Path $folder ($name + '.lnk'); "
+        "$s=$shell.CreateShortcut($lnk); "
+        "$s.TargetPath=$browser; "
+        "$s.Arguments='--app=' + $env:APP_URL; "
+        "$s.WorkingDirectory=$dir; "
+        "$s.WindowStyle=1; "
+        "$s.Description=$name; "
+        "if(Test-Path $icon){ $s.IconLocation=$icon + ',0' }; "
+        "$s.Save() "
+        "}; "
+        "Start-Process -FilePath $browser -ArgumentList @('--app=' + $env:APP_URL)\"\r\n"
+        "echo Bayyinah shortcut created.\r\n"
+        "endlocal\r\n"
+    )
+    data = bat.encode("ascii")
+    if data.startswith(b"\xef\xbb\xbf"):
+        raise RuntimeError("desktop launcher must not include a UTF-8 BOM")
+    return data
 
 
 def render_bayyinah_install_sidebar() -> None:
@@ -10735,49 +10757,18 @@ def render_bayyinah_install_sidebar() -> None:
     with st.container(key="glow-install-bayyinah"):
         st.subheader("تثبيت تطبيق بينة (أندرويد + كمبيوتر)")
         st.link_button(
-            "⬇️ تحميل Bayyinah.apk",
+            "تحميل تطبيق الأندرويد (Bayyinah.apk)",
             apk_url,
             use_container_width=True,
         )
         st.download_button(
-            "💻 تحميل اختصار سطح المكتب (Windows)",
+            "تثبيت نسخة الكمبيوتر (Windows)",
             data=_windows_desktop_bat_bytes(),
             file_name="Bayyinah-Desktop.bat",
             mime="application/x-bat",
             use_container_width=True,
             key="_download_bayyinah_desktop_bat",
         )
-
-
-def render_bayyinah_install_bar() -> None:
-    apk_url = html.escape(_bayyinah_apk_download_url(), quote=True)
-    st.markdown(
-        f"""
-<style id="bayyinah-install-bar-css">
-.bayyinah-install-bar {{
-  display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
-  margin: 0 0 12px 0; padding: 10px 14px; border-radius: 12px;
-  background: #000926; border: 1px solid #38bdf8; color: #e8f7ff;
-  direction: rtl;
-}}
-.bayyinah-install-bar strong {{ color: #7dd3fc; font-weight: 800; }}
-.bayyinah-install-bar a {{
-  color: #000926 !important; background: #38bdf8; text-decoration: none !important;
-  font-weight: 800; border-radius: 8px; padding: 6px 12px;
-}}
-@media print {{
-  .bayyinah-install-bar {{ display: none !important; }}
-}}
-</style>
-<div class="bayyinah-install-bar">
-  <strong>تثبيت تطبيق بينة (أندرويد + كمبيوتر)</strong>
-  <span>
-    <a href="{apk_url}" target="_blank" rel="noopener">تحميل Bayyinah.apk</a>
-  </span>
-</div>
-        """,
-        unsafe_allow_html=True,
-    )
 
 
 # قائمة جانبية يمنى ثابتة (مفتوحة دائماً في DOM) + زر طي مخصص عبر body.bayanah-sb-closed
@@ -11501,7 +11492,6 @@ with st.sidebar:
     ) = render_persistent_sidebar_settings()
     render_bayyinah_install_sidebar()
 header_slot = st.container()
-render_bayyinah_install_bar()
 if "active_tab" not in st.session_state:
     st.session_state.active_tab = MAIN_TAB_OPTIONS[0]
 if st.session_state.get("active_tab") not in MAIN_TAB_OPTIONS:

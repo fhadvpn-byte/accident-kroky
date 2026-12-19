@@ -51,7 +51,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
-    private static final String APP_URL = "https://accident-kroky.streamlit.app/?embed=true";
+    private static final String APP_URL = "https://accident-kroky.streamlit.app/";
     private static final int REQ_PERMS = 41;
     private static final int REQ_FILE = 42;
     private static final int BG = Color.parseColor("#000926");
