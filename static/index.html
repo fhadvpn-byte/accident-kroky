@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0B1F17" />
+  <meta name="theme-color" content="#000926" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="بينة" />
@@ -19,7 +19,7 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #0B1F17;
+      background: #000926;
       font-family: Tahoma, "Segoe UI", sans-serif;
     }
     #appFrame {
@@ -28,7 +28,7 @@
       width: 100%;
       height: 100%;
       border: 0;
-      background: #0B1F17;
+      background: #000926;
     }
     #splash {
       position: fixed;
@@ -38,9 +38,9 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 18px;
-      background: #0B1F17;
-      color: #F7F3E8;
+      gap: 14px;
+      background: #000926;
+      color: #e8f7ff;
       transition: opacity 0.45s ease, visibility 0.45s ease;
     }
     #splash.hide {
@@ -49,32 +49,37 @@
       pointer-events: none;
     }
     #splash img {
-      width: 132px;
-      height: 132px;
-      border-radius: 28px;
-      border: 2px solid #D4AF37;
-      background: #0B1F17;
+      width: 148px;
+      height: 148px;
+      object-fit: contain;
+      background: #000926;
+    }
+    #splash h1 {
+      margin: 0;
+      font-size: 1.45rem;
+      font-weight: 800;
+      color: #7dd3fc;
     }
     #splash p {
       margin: 0;
-      font-size: 1.15rem;
-      font-weight: 800;
-      color: #D4AF37;
+      font-size: 1rem;
+      font-weight: 700;
+      color: #dbeafe;
     }
     .track {
       width: min(420px, 78vw);
       height: 10px;
       border-radius: 999px;
-      background: #143528;
+      background: #0a1a3a;
       overflow: hidden;
       direction: ltr;
-      border: 1px solid rgba(212, 175, 55, 0.45);
+      border: 1px solid rgba(56, 189, 248, 0.45);
     }
     .fill {
-      width: 8%;
+      width: 5%;
       height: 100%;
       border-radius: inherit;
-      background: linear-gradient(90deg, #0F7A4A 0%, #1FA971 42%, #D4AF37 100%);
+      background: linear-gradient(90deg, #0284c7 0%, #38bdf8 55%, #67e8f9 100%);
       transition: width 0.25s ease;
     }
   </style>
@@ -83,14 +88,15 @@
   <iframe id="appFrame" title="منظومة بينة" src="about:blank" allow="camera; microphone; geolocation; clipboard-read; clipboard-write"></iframe>
   <div id="splash" role="status" aria-live="polite">
     <img src="icon-512.png" alt="شعار منظومة بينة" />
-    <p>جاري تهيئة منظومة بينة...</p>
+    <h1>منظومة بينة</h1>
+    <p>جاري تهيئة المنظومة...</p>
     <div class="track"><div class="fill" id="progressFill"></div></div>
   </div>
   <script>
     (function () {
       var splash = document.getElementById("splash");
       var fill = document.getElementById("progressFill");
-      var progress = 8;
+      var progress = 5;
       var done = false;
       var tick = setInterval(function () {
         if (done) return;

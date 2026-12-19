@@ -1,5 +1,5 @@
 /* Service Worker — منظومة بينة */
-const CACHE_NAME = "bayyinah-pwa-v2";
+const CACHE_NAME = "bayyinah-pwa-v3";
 const PRECACHE = [
   "./",
   "./index.html",

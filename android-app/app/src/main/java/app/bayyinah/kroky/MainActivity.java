@@ -54,8 +54,9 @@ public class MainActivity extends Activity {
     private static final String APP_URL = "https://accident-kroky.streamlit.app/?embed=true";
     private static final int REQ_PERMS = 41;
     private static final int REQ_FILE = 42;
-    private static final int BG = Color.parseColor("#0B1F17");
-    private static final int GOLD = Color.parseColor("#D4AF37");
+    private static final int BG = Color.parseColor("#000926");
+    private static final int ACCENT = Color.parseColor("#7DD3FC");
+    private static final int TEXT = Color.parseColor("#DBEAFE");
     private static final long SPLASH_SAFETY_MS = 28000L;
     private static final String READY_JS =
             "(function(){"
@@ -83,7 +84,7 @@ public class MainActivity extends Activity {
     private ProgressBar splashProgress;
     private final Handler splashHandler = new Handler(Looper.getMainLooper());
     private boolean splashHidden;
-    private int splashProgressValue = 8;
+    private int splashProgressValue = 5;
     private final Runnable splashProgressTick = new Runnable() {
         @Override
         public void run() {
@@ -191,14 +192,28 @@ public class MainActivity extends Activity {
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.bayyinah_splash_logo);
         logo.setAdjustViewBounds(true);
-        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(132), dp(132));
-        logoLp.bottomMargin = dp(18);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(148), dp(148));
+        logoLp.bottomMargin = dp(16);
         overlay.addView(logo, logoLp);
 
+        TextView title = new TextView(this);
+        title.setText("منظومة بينة");
+        title.setTextColor(ACCENT);
+        title.setTextSize(22);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(android.view.Gravity.CENTER);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        titleLp.bottomMargin = dp(8);
+        overlay.addView(title, titleLp);
+
         TextView label = new TextView(this);
-        label.setText("جاري تهيئة منظومة بينة...");
-        label.setTextColor(GOLD);
-        label.setTextSize(18);
+        label.setText("جاري تهيئة المنظومة...");
+        label.setTextColor(TEXT);
+        label.setTextSize(16);
         label.setTypeface(Typeface.DEFAULT_BOLD);
         label.setGravity(android.view.Gravity.CENTER);
         LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(

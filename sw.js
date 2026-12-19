@@ -1,5 +1,5 @@
 /* Service Worker — منظومة بينة (PWA) */
-const CACHE_NAME = "bayyinah-pwa-v2";
+const CACHE_NAME = "bayyinah-pwa-v3";
 const PRECACHE = [
   "./",
   "./manifest.json",

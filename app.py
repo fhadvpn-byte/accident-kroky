@@ -10757,12 +10757,12 @@ def render_bayyinah_install_bar() -> None:
 .bayyinah-install-bar {{
   display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
   margin: 0 0 12px 0; padding: 10px 14px; border-radius: 12px;
-  background: #0B1F17; border: 1px solid #D4AF37; color: #F7F3E8;
+  background: #000926; border: 1px solid #38bdf8; color: #e8f7ff;
   direction: rtl;
 }}
-.bayyinah-install-bar strong {{ color: #D4AF37; font-weight: 800; }}
+.bayyinah-install-bar strong {{ color: #7dd3fc; font-weight: 800; }}
 .bayyinah-install-bar a {{
-  color: #0B1F17 !important; background: #D4AF37; text-decoration: none !important;
+  color: #000926 !important; background: #38bdf8; text-decoration: none !important;
   font-weight: 800; border-radius: 8px; padding: 6px 12px;
 }}
 @media print {{
