@@ -10,104 +10,123 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" href="icon-192.png" />
-  <title>تثبيت منظومة بينة</title>
+  <title>منظومة بينة</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
-    body {
+    html, body {
       margin: 0;
-      min-height: 100vh;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0B1F17;
       font-family: Tahoma, "Segoe UI", sans-serif;
+    }
+    #appFrame {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #0B1F17;
+    }
+    #splash {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
       background: #0B1F17;
       color: #F7F3E8;
+      transition: opacity 0.45s ease, visibility 0.45s ease;
     }
-    .install-bar {
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 16px;
-      background: #0B1F17;
-      border-bottom: 2px solid #D4AF37;
+    #splash.hide {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
     }
-    .install-bar strong { color: #D4AF37; }
-    button, a.btn {
-      appearance: none;
-      border: 1px solid #D4AF37;
-      background: #D4AF37;
-      color: #0B1F17;
-      font-weight: 800;
-      border-radius: 10px;
-      padding: 10px 14px;
-      text-decoration: none;
-      cursor: pointer;
-    }
-    a.btn.secondary, button.secondary {
-      background: transparent;
-      color: #D4AF37;
-    }
-    main {
-      max-width: 720px;
-      margin: 0 auto;
-      padding: 28px 18px 48px;
-      text-align: center;
-    }
-    img.logo {
+    #splash img {
       width: 132px;
       height: 132px;
       border-radius: 28px;
       border: 2px solid #D4AF37;
       background: #0B1F17;
     }
-    h1 { margin: 16px 0 8px; font-size: 1.6rem; }
-    p { color: #d7e4d8; line-height: 1.8; }
-    .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 18px; }
+    #splash p {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 800;
+      color: #D4AF37;
+    }
+    .track {
+      width: min(420px, 78vw);
+      height: 10px;
+      border-radius: 999px;
+      background: #143528;
+      overflow: hidden;
+      direction: ltr;
+      border: 1px solid rgba(212, 175, 55, 0.45);
+    }
+    .fill {
+      width: 8%;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, #0F7A4A 0%, #1FA971 42%, #D4AF37 100%);
+      transition: width 0.25s ease;
+    }
   </style>
 </head>
 <body>
-  <div class="install-bar" id="installBar">
-    <strong>تثبيت تطبيق بينة</strong>
-    <div>
-      <button type="button" id="installBtn">تثبيت على الجهاز</button>
-      <button type="button" class="secondary" id="dismissBtn">إخفاء</button>
-    </div>
+  <iframe id="appFrame" title="منظومة بينة" src="about:blank" allow="camera; microphone; geolocation; clipboard-read; clipboard-write"></iframe>
+  <div id="splash" role="status" aria-live="polite">
+    <img src="icon-512.png" alt="شعار منظومة بينة" />
+    <p>جاري تهيئة منظومة بينة...</p>
+    <div class="track"><div class="fill" id="progressFill"></div></div>
   </div>
-  <main>
-    <img class="logo" src="icon-512.png" alt="شعار بينة" />
-    <h1>منظومة بينة</h1>
-    <p>ثبّت التطبيق على أندرويد أو الكمبيوتر، ثم افتح منظومة الحوادث مباشرة.</p>
-    <div class="actions">
-      <a class="btn" href="https://accident-kroky.streamlit.app/?embed=true">فتح المنظومة</a>
-      <a class="btn secondary" href="https://github.com/fhadvpn-byte/accident-kroky/releases/latest/download/Bayyinah.apk">تحميل Bayyinah.apk</a>
-    </div>
-  </main>
   <script>
-    var deferredPrompt = null;
-    var installBtn = document.getElementById("installBtn");
-    var dismissBtn = document.getElementById("dismissBtn");
-    var installBar = document.getElementById("installBar");
-    window.addEventListener("beforeinstallprompt", function (event) {
-      event.preventDefault();
-      deferredPrompt = event;
-      installBar.style.display = "flex";
-    });
-    installBtn.addEventListener("click", function () {
-      if (!deferredPrompt) {
-        window.location.href = "https://accident-kroky.streamlit.app/?embed=true";
-        return;
+    (function () {
+      var splash = document.getElementById("splash");
+      var fill = document.getElementById("progressFill");
+      var progress = 8;
+      var done = false;
+      var tick = setInterval(function () {
+        if (done) return;
+        progress = Math.min(90, progress + Math.max(0.6, (90 - progress) * 0.045));
+        fill.style.width = progress + "%";
+      }, 180);
+
+      function finishSplash() {
+        if (done) return;
+        done = true;
+        clearInterval(tick);
+        fill.style.width = "100%";
+        setTimeout(function () {
+          splash.classList.add("hide");
+        }, 220);
       }
-      deferredPrompt.prompt();
-      deferredPrompt.userChoice.finally(function () { deferredPrompt = null; });
-    });
-    dismissBtn.addEventListener("click", function () {
-      installBar.style.display = "none";
-    });
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("sw.js").catch(function () {});
-    }
+
+      function isReadyMessage(data) {
+        if (data === "BAYYINAH_READY") return true;
+        return !!(data && typeof data === "object" && data.type === "BAYYINAH_READY");
+      }
+
+      window.addEventListener("message", function (event) {
+        if (isReadyMessage(event.data)) finishSplash();
+      });
+
+      setTimeout(finishSplash, 28000);
+
+      var frame = document.getElementById("appFrame");
+      var localHost = location.hostname === "127.0.0.1" || location.hostname === "localhost";
+      frame.src = localHost ? "/?embed=true" : "https://accident-kroky.streamlit.app/?embed=true";
+
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("sw.js").catch(function () {});
+      }
+    })();
   </script>
 </body>
 </html>

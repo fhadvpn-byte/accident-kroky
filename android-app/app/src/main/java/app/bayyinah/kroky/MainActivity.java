@@ -8,10 +8,13 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
@@ -33,6 +36,10 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
@@ -48,10 +55,58 @@ public class MainActivity extends Activity {
     private static final int REQ_PERMS = 41;
     private static final int REQ_FILE = 42;
     private static final int BG = Color.parseColor("#0B1F17");
+    private static final int GOLD = Color.parseColor("#D4AF37");
+    private static final long SPLASH_SAFETY_MS = 28000L;
+    private static final String READY_JS =
+            "(function(){"
+                    + "function ovenGone(doc){"
+                    + "try{"
+                    + "var t=(doc.body&&(doc.body.innerText||doc.body.textContent))||'';"
+                    + "if(t.indexOf('Your app is in the oven')!==-1) return false;"
+                    + "if(t.indexOf('is in the oven')!==-1) return false;"
+                    + "return true;"
+                    + "}catch(e){return false;}"
+                    + "}"
+                    + "try{"
+                    + "var app=document.querySelector('[data-testid=\"stAppViewContainer\"]');"
+                    + "if(!app) return false;"
+                    + "var style=window.getComputedStyle(app);"
+                    + "if(style && (style.display==='none'||style.visibility==='hidden')) return false;"
+                    + "return ovenGone(document);"
+                    + "}catch(e){return false;}"
+                    + "})();";
 
     private FrameLayout root;
     private WebView webView;
     private WebView popupView;
+    private LinearLayout splashOverlay;
+    private ProgressBar splashProgress;
+    private final Handler splashHandler = new Handler(Looper.getMainLooper());
+    private boolean splashHidden;
+    private int splashProgressValue = 8;
+    private final Runnable splashProgressTick = new Runnable() {
+        @Override
+        public void run() {
+            if (splashHidden || splashProgress == null) {
+                return;
+            }
+            splashProgressValue = Math.min(90, splashProgressValue + Math.max(1, (90 - splashProgressValue) / 18));
+            splashProgress.setProgress(splashProgressValue);
+            splashHandler.postDelayed(this, 180);
+        }
+    };
+    private final Runnable splashReadyPoll = new Runnable() {
+        @Override
+        public void run() {
+            pollStreamlitReady();
+        }
+    };
+    private final Runnable splashSafetyHide = new Runnable() {
+        @Override
+        public void run() {
+            hideSplashOverlay();
+        }
+    };
     private ValueCallback<Uri[]> filePathCallback;
     private Uri cameraImageUri;
     private PermissionRequest pendingWebPermission;
@@ -70,7 +125,10 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(BG);
         webView = createWebView(false);
         root.addView(webView, matchParent());
+        splashOverlay = createSplashOverlay();
+        root.addView(splashOverlay, matchParent());
         setContentView(root);
+        startSplashProgress();
 
         requestRuntimePermissions();
         if (savedInstanceState != null) {
@@ -111,12 +169,105 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        splashHandler.removeCallbacksAndMessages(null);
         closePopup();
         if (webView != null) {
             webView.destroy();
             webView = null;
         }
         super.onDestroy();
+    }
+
+    private LinearLayout createSplashOverlay() {
+        LinearLayout overlay = new LinearLayout(this);
+        overlay.setOrientation(LinearLayout.VERTICAL);
+        overlay.setGravity(android.view.Gravity.CENTER);
+        overlay.setBackgroundColor(BG);
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        int pad = dp(24);
+        overlay.setPadding(pad, pad, pad, pad);
+
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.bayyinah_splash_logo);
+        logo.setAdjustViewBounds(true);
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(132), dp(132));
+        logoLp.bottomMargin = dp(18);
+        overlay.addView(logo, logoLp);
+
+        TextView label = new TextView(this);
+        label.setText("جاري تهيئة منظومة بينة...");
+        label.setTextColor(GOLD);
+        label.setTextSize(18);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setGravity(android.view.Gravity.CENTER);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        labelLp.bottomMargin = dp(18);
+        overlay.addView(label, labelLp);
+
+        splashProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        splashProgress.setMax(100);
+        splashProgress.setProgress(splashProgressValue);
+        splashProgress.setProgressDrawable(getResources().getDrawable(R.drawable.splash_progress));
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(280), dp(10));
+        overlay.addView(splashProgress, barLp);
+        return overlay;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void startSplashProgress() {
+        splashHidden = false;
+        splashHandler.removeCallbacks(splashProgressTick);
+        splashHandler.removeCallbacks(splashReadyPoll);
+        splashHandler.removeCallbacks(splashSafetyHide);
+        splashHandler.post(splashProgressTick);
+        splashHandler.post(splashReadyPoll);
+        splashHandler.postDelayed(splashSafetyHide, SPLASH_SAFETY_MS);
+    }
+
+    private void pollStreamlitReady() {
+        if (splashHidden || webView == null) {
+            return;
+        }
+        webView.evaluateJavascript(READY_JS, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String value) {
+                if ("true".equals(value)) {
+                    hideSplashOverlay();
+                } else if (!splashHidden) {
+                    splashHandler.postDelayed(splashReadyPoll, 280);
+                }
+            }
+        });
+    }
+
+    private void hideSplashOverlay() {
+        if (splashHidden) {
+            return;
+        }
+        splashHidden = true;
+        splashHandler.removeCallbacks(splashProgressTick);
+        splashHandler.removeCallbacks(splashReadyPoll);
+        splashHandler.removeCallbacks(splashSafetyHide);
+        if (splashProgress != null) {
+            splashProgress.setProgress(100);
+        }
+        if (splashOverlay != null) {
+            splashOverlay.animate().alpha(0f).setDuration(420).withEndAction(new Runnable() {
+                @Override
+                public void run() {
+                    if (splashOverlay != null) {
+                        splashOverlay.setVisibility(View.GONE);
+                    }
+                }
+            }).start();
+        }
     }
 
     private FrameLayout.LayoutParams matchParent() {
@@ -185,6 +336,8 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView v, String url) {
                 injectPrintAndBlobHooks(v);
+                injectReadyListener(v);
+                pollStreamlitReady();
             }
         });
         view.setWebChromeClient(new WebChromeClient() {
@@ -356,6 +509,20 @@ public class MainActivity extends Activity {
                         + "var b64=comma>=0?data.slice(comma+1):data;"
                         + "BayyinahAndroid.saveBase64(b64,'" + safeName + "', b.type||'application/octet-stream');};"
                         + "reader.readAsDataURL(b);}).catch(function(){});})();";
+        view.evaluateJavascript(js, null);
+    }
+
+    private void injectReadyListener(WebView view) {
+        String js =
+                "(function(){"
+                        + "if(window.__bayyinahReadyBound) return; window.__bayyinahReadyBound=true;"
+                        + "window.addEventListener('message', function(ev){"
+                        + "var d=ev&&ev.data;"
+                        + "if(d==='BAYYINAH_READY'||(d&&d.type==='BAYYINAH_READY')){"
+                        + "try{BayyinahAndroid.onAppReady();}catch(e){}"
+                        + "}"
+                        + "});"
+                        + "})();";
         view.evaluateJavascript(js, null);
     }
 
@@ -599,6 +766,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void printPage() {
             printWebView(popupView != null ? popupView : owner);
+        }
+
+        @JavascriptInterface
+        public void onAppReady() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    pollStreamlitReady();
+                }
+            });
         }
 
         @JavascriptInterface

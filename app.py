@@ -10043,6 +10043,7 @@ if not _ui_icon_path.is_file():
     _ui_icon_path = Path(__file__).resolve().parent / "bayyinah_logo.jpg"
 _page_icon = str(_ui_icon_path) if _ui_icon_path.is_file() else "🚨"
 _BAYYINAH_WEB_APP_URL = "https://accident-kroky.streamlit.app/?embed=true"
+_BAYYINAH_SHELL_URL = "https://accident-kroky.streamlit.app/app/static/index.html"
 st.set_page_config(
     page_title="منظومة بينة الذكي للحوادث المرورية",
     page_icon=_page_icon,
@@ -10152,6 +10153,44 @@ def _resolve_logged_in_dept() -> str | None:
     return None
 
 
+def notify_bayyinah_ready() -> None:
+    """إشارة جاهزية خفيفة إلى النافذة العليا بعد اكتمال واجهة التطبيق الفعلية."""
+    components.html(
+        """
+<script>
+(function () {
+  function sendReady() {
+    var payload = { type: "BAYYINAH_READY", source: "bayyinah" };
+    try { window.top.postMessage("BAYYINAH_READY", "*"); } catch (e1) {}
+    try { window.top.postMessage(payload, "*"); } catch (e2) {}
+    try { window.parent.postMessage("BAYYINAH_READY", "*"); } catch (e3) {}
+    try { window.parent.postMessage(payload, "*"); } catch (e4) {}
+  }
+  function uiReady() {
+    try {
+      var doc = window.parent && window.parent.document ? window.parent.document : document;
+      return !!doc.querySelector('[data-testid="stAppViewContainer"]');
+    } catch (err) {
+      return true;
+    }
+  }
+  var tries = 0;
+  var timer = setInterval(function () {
+    tries += 1;
+    if (uiReady() || tries > 40) {
+      clearInterval(timer);
+      sendReady();
+    }
+  }, 120);
+  sendReady();
+})();
+</script>
+        """,
+        height=0,
+        width=0,
+    )
+
+
 def _render_department_login_gate() -> None:
     traffic_logo = _APP_DIR / "traffic_logo.png"
     st.markdown(
@@ -10256,6 +10295,7 @@ sync_department_databases()
 _active_login_dept = _resolve_logged_in_dept()
 if not _active_login_dept:
     _render_department_login_gate()
+    notify_bayyinah_ready()
     st.stop()
 configure_department_workspace(_active_login_dept, ensure_browser_cid())
 # ثبّت auth+cid في الرابط لدعم F5 — لا تجدّد التوقيع إن كان صالحاً (تفادي تغيّر exp كل دورة)
@@ -10650,7 +10690,7 @@ def _windows_desktop_bat_bytes() -> bytes:
 chcp 65001 >nul
 setlocal EnableExtensions
 set "APP_NAME=منظومة بينة"
-set "APP_URL={_BAYYINAH_WEB_APP_URL}"
+set "APP_URL={_BAYYINAH_SHELL_URL}"
 set "INSTALL_DIR=%LOCALAPPDATA%\\Bayyinah"
 set "ICON_PATH=%INSTALL_DIR%\\icon.ico"
 if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
@@ -16750,4 +16790,5 @@ try:
 except Exception:
     pass
 # لا finalize_run / autosave — الحفظ فقط بزر 💾
+notify_bayyinah_ready()
 
