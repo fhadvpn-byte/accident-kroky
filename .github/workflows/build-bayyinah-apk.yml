@@ -73,7 +73,17 @@ jobs:
 
       - name: Build release APK
         working-directory: android-app
-        run: gradle assembleRelease --no-daemon
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            if gradle assembleRelease --no-daemon --refresh-dependencies; then
+              exit 0
+            fi
+            echo "Gradle attempt ${attempt} failed; retrying after backoff."
+            sleep $((attempt * 20))
+          done
+          exit 1
+
 
       - name: Collect Bayyinah.apk
         run: |
