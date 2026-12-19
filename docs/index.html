@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B1F17" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="بينة" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <link rel="icon" href="icon-192.png" />
+  <title>تثبيت منظومة بينة</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Tahoma, "Segoe UI", sans-serif;
+      background: #0B1F17;
+      color: #F7F3E8;
+    }
+    .install-bar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: #0B1F17;
+      border-bottom: 2px solid #D4AF37;
+    }
+    .install-bar strong { color: #D4AF37; }
+    button, a.btn {
+      appearance: none;
+      border: 1px solid #D4AF37;
+      background: #D4AF37;
+      color: #0B1F17;
+      font-weight: 800;
+      border-radius: 10px;
+      padding: 10px 14px;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    a.btn.secondary, button.secondary {
+      background: transparent;
+      color: #D4AF37;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 28px 18px 48px;
+      text-align: center;
+    }
+    img.logo {
+      width: 132px;
+      height: 132px;
+      border-radius: 28px;
+      border: 2px solid #D4AF37;
+      background: #0B1F17;
+    }
+    h1 { margin: 16px 0 8px; font-size: 1.6rem; }
+    p { color: #d7e4d8; line-height: 1.8; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 18px; }
+  </style>
+</head>
+<body>
+  <div class="install-bar" id="installBar">
+    <strong>تثبيت تطبيق بينة</strong>
+    <div>
+      <button type="button" id="installBtn">تثبيت على الجهاز</button>
+      <button type="button" class="secondary" id="dismissBtn">إخفاء</button>
+    </div>
+  </div>
+  <main>
+    <img class="logo" src="icon-512.png" alt="شعار بينة" />
+    <h1>منظومة بينة</h1>
+    <p>ثبّت التطبيق على أندرويد أو الكمبيوتر، ثم افتح منظومة الحوادث مباشرة.</p>
+    <div class="actions">
+      <a class="btn" href="https://accident-kroky.streamlit.app/?embed=true">فتح المنظومة</a>
+      <a class="btn secondary" href="https://github.com/fhadvpn-byte/accident-kroky/releases/latest/download/Bayyinah.apk">تحميل Bayyinah.apk</a>
+    </div>
+  </main>
+  <script>
+    var deferredPrompt = null;
+    var installBtn = document.getElementById("installBtn");
+    var dismissBtn = document.getElementById("dismissBtn");
+    var installBar = document.getElementById("installBar");
+    window.addEventListener("beforeinstallprompt", function (event) {
+      event.preventDefault();
+      deferredPrompt = event;
+      installBar.style.display = "flex";
+    });
+    installBtn.addEventListener("click", function () {
+      if (!deferredPrompt) {
+        window.location.href = "https://accident-kroky.streamlit.app/?embed=true";
+        return;
+      }
+      deferredPrompt.prompt();
+      deferredPrompt.userChoice.finally(function () { deferredPrompt = null; });
+    });
+    dismissBtn.addEventListener("click", function () {
+      installBar.style.display = "none";
+    });
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(function () {});
+    }
+  </script>
+</body>
+</html>

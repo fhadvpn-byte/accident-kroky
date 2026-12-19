@@ -1,0 +1,102 @@
+name: Build Bayyinah APK
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "android-app/**"
+      - ".github/workflows/build-bayyinah-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Prepare signing key
+        env:
+          SECRET_KEYSTORE_PATH: ${{ secrets.KEYSTORE_PATH }}
+          SECRET_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${SECRET_KEYSTORE_PATH}" ] && [ -f "${SECRET_KEYSTORE_PATH}" ] \
+            && [ -n "${SECRET_KEYSTORE_PASSWORD}" ] && [ -n "${SECRET_KEY_ALIAS}" ] \
+            && [ -n "${SECRET_KEY_PASSWORD}" ]; then
+            echo "KEYSTORE_PATH=${SECRET_KEYSTORE_PATH}" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=${SECRET_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=${SECRET_KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${SECRET_KEY_PASSWORD}" >> "$GITHUB_ENV"
+            echo "Using repository signing secrets."
+          else
+            STORE="${RUNNER_TEMP}/bayyinah-ci.jks"
+            PASS="$(openssl rand -hex 16)"
+            ALIAS="bayyinah"
+            keytool -genkeypair -noprompt \
+              -keystore "$STORE" \
+              -alias "$ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$PASS" \
+              -keypass "$PASS" \
+              -dname "CN=Bayyinah CI, OU=Bayyinah, O=Bayyinah, C=SA"
+            echo "KEYSTORE_PATH=${STORE}" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=${PASS}" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=${ALIAS}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${PASS}" >> "$GITHUB_ENV"
+            echo "Generated a temporary signing key outside Git."
+          fi
+
+      - name: Build release APK
+        working-directory: android-app
+        run: gradle assembleRelease --no-daemon
+
+      - name: Collect Bayyinah.apk
+        run: |
+          set -euo pipefail
+          APK="$(find android-app/app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          cp "$APK" Bayyinah.apk
+          ls -lh Bayyinah.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bayyinah.apk
+          path: Bayyinah.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk
+          name: Bayyinah APK
+          files: Bayyinah.apk
+          fail_on_unmatched_files: true
+          make_latest: true
+          generate_release_notes: false
+          body: |
+            تطبيق أندرويد لمنظومة بينة.
+            التحميل المباشر: Bayyinah.apk

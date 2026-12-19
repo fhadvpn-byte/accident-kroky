@@ -1,0 +1,59 @@
+plugins {
+    id "com.android.application"
+}
+
+def envOrEmpty = { String name ->
+    def value = System.getenv(name)
+    return value == null ? "" : value.trim()
+}
+
+def keystorePath = envOrEmpty("KEYSTORE_PATH")
+def keystorePassword = envOrEmpty("KEYSTORE_PASSWORD")
+def keyAliasName = envOrEmpty("KEY_ALIAS")
+def keyPasswordValue = envOrEmpty("KEY_PASSWORD")
+def releaseStoreFile = keystorePath ? file(keystorePath) : null
+def hasReleaseSigning = releaseStoreFile != null && releaseStoreFile.exists() && keystorePassword && keyAliasName && keyPasswordValue
+
+android {
+    namespace "app.bayyinah.kroky"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "app.bayyinah.kroky"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile releaseStoreFile
+                storePassword keystorePassword
+                keyAlias keyAliasName
+                keyPassword keyPasswordValue
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "androidx.core:core:1.13.1"
+}

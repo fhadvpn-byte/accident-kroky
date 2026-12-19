@@ -1,0 +1,624 @@
+package app.bayyinah.kroky;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
+import android.provider.MediaStore;
+import android.util.Base64;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.DownloadListener;
+import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import androidx.core.content.FileProvider;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+public class MainActivity extends Activity {
+    private static final String APP_URL = "https://accident-kroky.streamlit.app/?embed=true";
+    private static final int REQ_PERMS = 41;
+    private static final int REQ_FILE = 42;
+    private static final int BG = Color.parseColor("#0B1F17");
+
+    private FrameLayout root;
+    private WebView webView;
+    private WebView popupView;
+    private ValueCallback<Uri[]> filePathCallback;
+    private Uri cameraImageUri;
+    private PermissionRequest pendingWebPermission;
+    private GeolocationPermissions.Callback pendingGeoCallback;
+    private String pendingGeoOrigin;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        hideSystemUi();
+
+        root = new FrameLayout(this);
+        root.setBackgroundColor(BG);
+        webView = createWebView(false);
+        root.addView(webView, matchParent());
+        setContentView(root);
+
+        requestRuntimePermissions();
+        if (savedInstanceState != null) {
+            webView.restoreState(savedInstanceState);
+        } else {
+            webView.loadUrl(APP_URL);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            hideSystemUi();
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (webView != null) {
+            webView.saveState(outState);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (popupView != null) {
+            closePopup();
+            return;
+        }
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        closePopup();
+        if (webView != null) {
+            webView.destroy();
+            webView = null;
+        }
+        super.onDestroy();
+    }
+
+    private FrameLayout.LayoutParams matchParent() {
+        return new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        );
+    }
+
+    private void hideSystemUi() {
+        View decor = getWindow().getDecorView();
+        decor.setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        );
+    }
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    private WebView createWebView(boolean popup) {
+        WebView view = new WebView(this);
+        view.setBackgroundColor(BG);
+        WebSettings settings = view.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setSupportZoom(true);
+        settings.setBuiltInZoomControls(true);
+        settings.setDisplayZoomControls(false);
+        settings.setAllowFileAccess(true);
+        settings.setAllowContentAccess(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        settings.setSupportMultipleWindows(true);
+        settings.setGeolocationEnabled(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            settings.setSafeBrowsingEnabled(true);
+        }
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(view, true);
+
+        view.addJavascriptInterface(new BayyinahBridge(view), "BayyinahAndroid");
+        view.setDownloadListener(new BayyinahDownloadListener());
+        view.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
+                return handleUri(v, request.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                return handleUri(v, Uri.parse(url));
+            }
+
+            @Override
+            public void onPageStarted(WebView v, String url, android.graphics.Bitmap favicon) {
+                injectPrintAndBlobHooks(v);
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                injectPrintAndBlobHooks(v);
+            }
+        });
+        view.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                if (hasLocationPermission()) {
+                    callback.invoke(origin, true, false);
+                } else {
+                    pendingGeoCallback = callback;
+                    pendingGeoOrigin = origin;
+                    requestRuntimePermissions();
+                }
+            }
+
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                pendingWebPermission = request;
+                if (hasCameraPermission()) {
+                    grantWebPermission(request);
+                } else {
+                    requestRuntimePermissions();
+                }
+            }
+
+            @Override
+            public boolean onShowFileChooser(
+                    WebView webView,
+                    ValueCallback<Uri[]> filePathCallback,
+                    FileChooserParams fileChooserParams
+            ) {
+                if (MainActivity.this.filePathCallback != null) {
+                    MainActivity.this.filePathCallback.onReceiveValue(null);
+                }
+                MainActivity.this.filePathCallback = filePathCallback;
+                Intent content = fileChooserParams.createIntent();
+                content.addCategory(Intent.CATEGORY_OPENABLE);
+                Intent chooser = Intent.createChooser(content, "اختيار ملف");
+                Intent camera = buildCameraIntent();
+                if (camera != null) {
+                    chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{camera});
+                }
+                try {
+                    startActivityForResult(chooser, REQ_FILE);
+                } catch (Exception err) {
+                    MainActivity.this.filePathCallback = null;
+                    filePathCallback.onReceiveValue(null);
+                    return false;
+                }
+                return true;
+            }
+
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
+                WebView child = createWebView(true);
+                popupView = child;
+                root.addView(child, matchParent());
+                WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                transport.setWebView(child);
+                resultMsg.sendToTarget();
+                return true;
+            }
+
+            @Override
+            public void onCloseWindow(WebView window) {
+                if (window == popupView) {
+                    closePopup();
+                }
+            }
+        });
+        if (popup) {
+            view.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
+                    return handleUri(v, request.getUrl());
+                }
+
+                @Override
+                public void onPageStarted(WebView v, String url, android.graphics.Bitmap favicon) {
+                    injectPrintAndBlobHooks(v);
+                }
+
+                @Override
+                public void onPageFinished(WebView v, String url) {
+                    injectPrintAndBlobHooks(v);
+                    v.evaluateJavascript(
+                            "(function(){return !!document.querySelector('.bayyinah-print-bar, .a4-sheet, .report-page');})();",
+                            new ValueCallback<String>() {
+                                @Override
+                                public void onReceiveValue(String value) {
+                                    if ("true".equals(value)) {
+                                        v.postDelayed(new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                printWebView(v);
+                                            }
+                                        }, 900);
+                                    }
+                                }
+                            }
+                    );
+                }
+            });
+        }
+        return view;
+    }
+
+    private boolean handleUri(WebView view, Uri uri) {
+        if (uri == null) {
+            return false;
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme();
+        if ("blob".equalsIgnoreCase(scheme)) {
+            fetchBlobUrl(view, uri.toString(), guessFileName(uri.toString(), null, null));
+            return true;
+        }
+        if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+            return false;
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+        } catch (Exception ignored) {
+        }
+        return true;
+    }
+
+    private void injectPrintAndBlobHooks(WebView view) {
+        String js =
+                "(function(){"
+                        + "if(window.__bayyinahNativeHooked){return;} window.__bayyinahNativeHooked=true;"
+                        + "function notifyPrint(){try{BayyinahAndroid.printPage();}catch(e){}}"
+                        + "try{window.print=function(){notifyPrint();};}catch(e){}"
+                        + "function hookFrame(win){try{win.print=function(){notifyPrint();};"
+                        + "var fs=win.frames; for(var i=0;i<fs.length;i++){hookFrame(fs[i]);}}catch(e){}}"
+                        + "hookFrame(window);"
+                        + "setInterval(function(){hookFrame(window);},900);"
+                        + "function sendBlob(blob,name){var reader=new FileReader();"
+                        + "reader.onloadend=function(){var data=String(reader.result||'');"
+                        + "var comma=data.indexOf(','); var b64=comma>=0?data.slice(comma+1):data;"
+                        + "BayyinahAndroid.saveBase64(b64,name||'download',blob.type||'application/octet-stream');};"
+                        + "reader.readAsDataURL(blob);}"
+                        + "var origOpen=window.open;"
+                        + "window.open=function(url,name,specs){"
+                        + "if(url && String(url).indexOf('blob:')===0){"
+                        + "fetch(url).then(function(r){return r.blob();}).then(function(b){"
+                        + "if((b.type||'').indexOf('text/html')===0){var fr=new FileReader();"
+                        + "fr.onload=function(){BayyinahAndroid.openHtml(String(fr.result||''));}; fr.readAsText(b);}"
+                        + "else{sendBlob(b,'download');}}).catch(function(){});"
+                        + "return {closed:false,close:function(){},focus:function(){},print:function(){notifyPrint();}};"
+                        + "}"
+                        + "return origOpen?origOpen.call(window,url,name,specs):null;};"
+                        + "document.addEventListener('click',function(ev){"
+                        + "var a=ev.target; while(a && a.tagName!=='A'){a=a.parentElement;}"
+                        + "if(!a) return; var href=a.getAttribute('href')||'';"
+                        + "if(href.indexOf('blob:')===0){ev.preventDefault();"
+                        + "fetch(href).then(function(r){return r.blob();}).then(function(b){"
+                        + "sendBlob(b,a.getAttribute('download')||'download');});}"
+                        + "},true);"
+                        + "})();";
+        view.evaluateJavascript(js, null);
+    }
+
+    private void fetchBlobUrl(WebView view, String blobUrl, String fileName) {
+        String safeUrl = blobUrl.replace("\\", "\\\\").replace("'", "\\'");
+        String safeName = fileName.replace("\\", "\\\\").replace("'", "\\'");
+        String js =
+                "(function(){fetch('" + safeUrl + "').then(function(r){return r.blob();}).then(function(b){"
+                        + "var reader=new FileReader(); reader.onloadend=function(){"
+                        + "var data=String(reader.result||''); var comma=data.indexOf(',');"
+                        + "var b64=comma>=0?data.slice(comma+1):data;"
+                        + "BayyinahAndroid.saveBase64(b64,'" + safeName + "', b.type||'application/octet-stream');};"
+                        + "reader.readAsDataURL(b);}).catch(function(){});})();";
+        view.evaluateJavascript(js, null);
+    }
+
+    private void printWebView(final WebView target) {
+        if (target == null) {
+            return;
+        }
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    PrintManager printManager = (PrintManager) getSystemService(PRINT_SERVICE);
+                    PrintDocumentAdapter adapter;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        adapter = target.createPrintDocumentAdapter("Bayyinah-A4");
+                    } else {
+                        adapter = target.createPrintDocumentAdapter();
+                    }
+                    PrintAttributes attributes = new PrintAttributes.Builder()
+                            .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                            .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+                            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                            .build();
+                    printManager.print("تقرير بينة", adapter, attributes);
+                } catch (Exception err) {
+                    Toast.makeText(MainActivity.this, "تعذرت الطباعة", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+    }
+
+    private void openHtmlPopup(final String html) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                closePopup();
+                WebView child = createWebView(true);
+                popupView = child;
+                root.addView(child, matchParent());
+                child.loadDataWithBaseURL(
+                        "https://accident-kroky.streamlit.app/",
+                        html == null ? "" : html,
+                        "text/html",
+                        "UTF-8",
+                        null
+                );
+            }
+        });
+    }
+
+    private void closePopup() {
+        if (popupView != null) {
+            root.removeView(popupView);
+            popupView.destroy();
+            popupView = null;
+        }
+    }
+
+    private Intent buildCameraIntent() {
+        if (!hasCameraPermission()) {
+            return null;
+        }
+        try {
+            File photo = new File(getCacheDir(), "capture_" + System.currentTimeMillis() + ".jpg");
+            cameraImageUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", photo);
+            Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, cameraImageUri);
+            intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            return intent;
+        } catch (Exception err) {
+            cameraImageUri = null;
+            return null;
+        }
+    }
+
+    private void requestRuntimePermissions() {
+        List<String> needed = new ArrayList<String>();
+        if (!hasLocationPermission()) {
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION);
+            needed.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        }
+        if (!hasCameraPermission()) {
+            needed.add(Manifest.permission.CAMERA);
+        }
+        if (Build.VERSION.SDK_INT <= 28
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+        }
+        if (!needed.isEmpty()) {
+            requestPermissions(needed.toArray(new String[0]), REQ_PERMS);
+        }
+    }
+
+    private boolean hasLocationPermission() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean hasCameraPermission() {
+        return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_PERMS) {
+            return;
+        }
+        if (pendingGeoCallback != null) {
+            pendingGeoCallback.invoke(pendingGeoOrigin, hasLocationPermission(), false);
+            pendingGeoCallback = null;
+            pendingGeoOrigin = null;
+        }
+        if (pendingWebPermission != null) {
+            if (hasCameraPermission()) {
+                grantWebPermission(pendingWebPermission);
+            } else {
+                pendingWebPermission.deny();
+            }
+            pendingWebPermission = null;
+        }
+    }
+
+    private void grantWebPermission(PermissionRequest request) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            request.grant(request.getResources());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_FILE || filePathCallback == null) {
+            return;
+        }
+        Uri[] results = null;
+        if (resultCode == RESULT_OK) {
+            if (data != null && data.getData() != null) {
+                results = new Uri[]{data.getData()};
+            } else if (cameraImageUri != null) {
+                results = new Uri[]{cameraImageUri};
+            }
+        }
+        filePathCallback.onReceiveValue(results);
+        filePathCallback = null;
+        cameraImageUri = null;
+    }
+
+    private String guessFileName(String url, String contentDisposition, String mimeType) {
+        String name = URLUtil.guessFileName(url, contentDisposition, mimeType);
+        if (name == null || name.trim().isEmpty() || "downloadfile.bin".equals(name)) {
+            return "bayyinah-download";
+        }
+        return name;
+    }
+
+    private void enqueueHttpDownload(String url, String userAgent, String contentDisposition, String mimeType) {
+        try {
+            String fileName = guessFileName(url, contentDisposition, mimeType);
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+            request.setMimeType(mimeType);
+            request.addRequestHeader("User-Agent", userAgent);
+            String cookies = CookieManager.getInstance().getCookie(url);
+            if (cookies != null) {
+                request.addRequestHeader("Cookie", cookies);
+            }
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
+            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            manager.enqueue(request);
+            Toast.makeText(this, "بدأ التنزيل إلى مجلد التنزيلات", Toast.LENGTH_SHORT).show();
+        } catch (Exception err) {
+            Toast.makeText(this, "تعذر تنزيل الملف", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void saveBytesToDownloads(byte[] data, String fileName, String mimeType) {
+        String safeName = (fileName == null || fileName.trim().isEmpty()) ? "bayyinah-download" : fileName.trim();
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                values.put(MediaStore.Downloads.MIME_TYPE, mimeType == null ? "application/octet-stream" : mimeType);
+                values.put(MediaStore.Downloads.IS_PENDING, 1);
+                Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) {
+                    throw new IllegalStateException("MediaStore insert failed");
+                }
+                OutputStream out = getContentResolver().openOutputStream(uri);
+                if (out == null) {
+                    throw new IllegalStateException("MediaStore stream failed");
+                }
+                out.write(data);
+                out.close();
+                values.clear();
+                values.put(MediaStore.Downloads.IS_PENDING, 0);
+                getContentResolver().update(uri, values, null, null);
+            } else {
+                File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if (!dir.exists()) {
+                    dir.mkdirs();
+                }
+                File outFile = new File(dir, safeName);
+                FileOutputStream fos = new FileOutputStream(outFile);
+                fos.write(data);
+                fos.close();
+            }
+            Toast.makeText(this, "حُفظ الملف في التنزيلات", Toast.LENGTH_SHORT).show();
+        } catch (Exception err) {
+            try {
+                File fallback = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), safeName);
+                FileOutputStream fos = new FileOutputStream(fallback);
+                fos.write(data);
+                fos.close();
+                Toast.makeText(this, "حُفظ الملف في مجلد التطبيق", Toast.LENGTH_SHORT).show();
+            } catch (Exception ignored) {
+                Toast.makeText(this, "تعذر حفظ الملف", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private class BayyinahDownloadListener implements DownloadListener {
+        @Override
+        public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimeType, long contentLength) {
+            if (url != null && url.startsWith("blob:")) {
+                WebView target = popupView != null ? popupView : webView;
+                fetchBlobUrl(target, url, guessFileName(url, contentDisposition, mimeType));
+                return;
+            }
+            enqueueHttpDownload(url, userAgent, contentDisposition, mimeType);
+        }
+    }
+
+    private class BayyinahBridge {
+        private final WebView owner;
+
+        BayyinahBridge(WebView owner) {
+            this.owner = owner;
+        }
+
+        @JavascriptInterface
+        public void printPage() {
+            printWebView(popupView != null ? popupView : owner);
+        }
+
+        @JavascriptInterface
+        public void openHtml(String html) {
+            openHtmlPopup(html);
+        }
+
+        @JavascriptInterface
+        public void saveBase64(String base64, String fileName, String mimeType) {
+            try {
+                byte[] data = Base64.decode(base64 == null ? "" : base64, Base64.DEFAULT);
+                saveBytesToDownloads(data, fileName, mimeType);
+            } catch (Exception err) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(MainActivity.this, "تعذر حفظ الملف", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        }
+    }
+}

@@ -1,9 +1,11 @@
 /* Service Worker — منظومة بينة (PWA) */
-const CACHE_NAME = "bayyinah-pwa-v1";
+const CACHE_NAME = "bayyinah-pwa-v2";
 const PRECACHE = [
   "./",
   "./manifest.json",
-  "./bayyinah_logo.jpg"
+  "./static/icon-192.png",
+  "./static/icon-512.png",
+  "./static/icon.ico"
 ];
 
 self.addEventListener("install", (event) => {

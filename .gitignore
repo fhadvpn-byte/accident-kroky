@@ -19,3 +19,11 @@ UXZJaanG.py
 bayyinah_saved_state.json
 *.db
 .bayyinah_departments.db
+*.jks
+*.keystore
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+android-app/.idea/
+*.apk
