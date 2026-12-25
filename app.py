@@ -15279,6 +15279,36 @@ def build_full_a4_report_html():
         table {{ width: 100%; border-collapse: collapse; margin-bottom: 3mm; font-size: 11.5px; }}
         th, td {{ border: 1.5px solid #444; padding: 4px 6px; text-align: center; font-size: 11.5px; font-weight: 600; }}
         th {{ font-weight: 700; background-color: #d8f3dc; color: #1b4332; }}
+        table.accident-info-table {{
+            width: 100%;
+            table-layout: fixed;
+        }}
+        table.accident-info-table th,
+        table.accident-info-table td {{
+            word-break: normal;
+            overflow-wrap: normal;
+            padding: 6px 4px;
+            text-align: center;
+            vertical-align: middle;
+        }}
+        table.accident-info-table th:nth-child(1),
+        table.accident-info-table td:nth-child(1) {{ width: 13.5%; white-space: nowrap; }}
+        table.accident-info-table th:nth-child(2),
+        table.accident-info-table td:nth-child(2) {{ width: 11.5%; white-space: nowrap; }}
+        table.accident-info-table th:nth-child(3),
+        table.accident-info-table td:nth-child(3) {{ width: 8%; white-space: nowrap; }}
+        table.accident-info-table th:nth-child(4),
+        table.accident-info-table td:nth-child(4) {{ width: 16%; }}
+        table.accident-info-table th:nth-child(5),
+        table.accident-info-table td:nth-child(5) {{ width: 8.5%; }}
+        table.accident-info-table th:nth-child(6),
+        table.accident-info-table td:nth-child(6) {{ width: 8%; }}
+        table.accident-info-table th:nth-child(7),
+        table.accident-info-table td:nth-child(7) {{ width: 7.5%; }}
+        table.accident-info-table th:nth-child(8),
+        table.accident-info-table td:nth-child(8) {{ width: 7%; }}
+        table.accident-info-table th:nth-child(9),
+        table.accident-info-table td:nth-child(9) {{ width: 20%; }}
         .box-content {{
             border: 1.5px solid #444; padding: var(--a4-box-pad, 14px); font-size: 15px; font-weight: bold;
             line-height: 1.9; text-align: right; margin-bottom: var(--a4-box-margin, 16px); min-height: 72px;
@@ -16424,7 +16454,11 @@ def build_full_a4_report_html():
                 <div class="p1-section-group">
                     <div class="section-badge">تقرير حادث مروري</div>
                     <div class="section-badge badge-sub">معلومات الحادث</div>
-                    <div class="table-scroll"><table>
+                    <div class="table-scroll"><table class="accident-info-table">
+                        <colgroup>
+                            <col style="width:13.5%"><col style="width:11.5%"><col style="width:8%"><col style="width:16%">
+                            <col style="width:8.5%"><col style="width:8%"><col style="width:7.5%"><col style="width:7%"><col style="width:20%">
+                        </colgroup>
                         <tr>
                             <th>رقم الحادث</th><th>تاريخ الحادث</th><th>الوقت</th><th>موقع الحادث</th>
                             <th>نوع الحادث</th><th>عدد الإصابات</th><th>عدد الوفيات</th><th>الطقس</th><th>سبب الحادث</th>
@@ -16705,10 +16739,80 @@ table.sign-table { width: 100% !important; }
 })();
 </script>
 """
+    _accident_info_table_assets = """<!-- ACCIDENT_INFO_TABLE_STYLE -->
+<style id="ACCIDENT_INFO_TABLE_STYLE">
+table.accident-info-table {
+  width: 100% !important;
+  max-width: 100% !important;
+  table-layout: fixed !important;
+}
+table.accident-info-table th,
+table.accident-info-table td,
+.page-p1 table.accident-info-table th,
+.page-p1 table.accident-info-table td,
+.page.report-page.page-p1 table.accident-info-table th,
+.page.report-page.page-p1 table.accident-info-table td,
+.page.report-page.page-p1.p1-expand-comfort table.accident-info-table th,
+.page.report-page.page-p1.p1-expand-comfort table.accident-info-table td,
+.page.report-page.page-p1.p1-expand-mid table.accident-info-table th,
+.page.report-page.page-p1.p1-expand-mid table.accident-info-table td,
+.page.report-page.page-p1.p1-expand-tight table.accident-info-table th,
+.page.report-page.page-p1.p1-expand-tight table.accident-info-table td {
+  word-break: normal !important;
+  overflow-wrap: normal !important;
+  padding: 6px 4px !important;
+  text-align: center !important;
+  vertical-align: middle !important;
+}
+table.accident-info-table th:nth-child(1),
+table.accident-info-table td:nth-child(1) { width: 13.5% !important; white-space: nowrap !important; }
+table.accident-info-table th:nth-child(2),
+table.accident-info-table td:nth-child(2) { width: 11.5% !important; white-space: nowrap !important; }
+table.accident-info-table th:nth-child(3),
+table.accident-info-table td:nth-child(3) { width: 8% !important; white-space: nowrap !important; }
+table.accident-info-table th:nth-child(4),
+table.accident-info-table td:nth-child(4) { width: 16% !important; }
+table.accident-info-table th:nth-child(5),
+table.accident-info-table td:nth-child(5) { width: 8.5% !important; }
+table.accident-info-table th:nth-child(6),
+table.accident-info-table td:nth-child(6) { width: 8% !important; }
+table.accident-info-table th:nth-child(7),
+table.accident-info-table td:nth-child(7) { width: 7.5% !important; }
+table.accident-info-table th:nth-child(8),
+table.accident-info-table td:nth-child(8) { width: 7% !important; }
+table.accident-info-table th:nth-child(9),
+table.accident-info-table td:nth-child(9) { width: 20% !important; }
+</style>
+<script>
+(function(){
+  function fixAccidentInfoTable(){
+    document.querySelectorAll("table.accident-info-table").forEach(function(table){
+      table.style.setProperty("width", "100%", "important");
+      table.style.setProperty("table-layout", "fixed", "important");
+      var cells = table.querySelectorAll("th, td");
+      for (var i = 0; i < cells.length; i++) {
+        var cell = cells[i];
+        cell.style.setProperty("padding", "6px 4px", "important");
+        cell.style.setProperty("text-align", "center", "important");
+        cell.style.setProperty("vertical-align", "middle", "important");
+        cell.style.setProperty("word-break", "normal", "important");
+        cell.style.setProperty("overflow-wrap", "normal", "important");
+        if (cell.cellIndex === 0 || cell.cellIndex === 1 || cell.cellIndex === 2) {
+          cell.style.setProperty("white-space", "nowrap", "important");
+        }
+      }
+    });
+  }
+  [80, 240, 520, 1020, 1820].forEach(function(ms){ setTimeout(fixAccidentInfoTable, ms); });
+  window.addEventListener("load", fixAccidentInfoTable);
+  window.addEventListener("beforeprint", fixAccidentInfoTable);
+})();
+</script>
+"""
     if "</body>" in full_report_html:
-        full_report_html = full_report_html.replace("</body>", _page1_layout_assets + "</body>", 1)
+        full_report_html = full_report_html.replace("</body>", _page1_layout_assets + _accident_info_table_assets + "</body>", 1)
     else:
-        full_report_html += _page1_layout_assets
+        full_report_html += _page1_layout_assets + _accident_info_table_assets
     st.session_state["_cached_full_report_html"] = full_report_html
     return full_report_html
 
