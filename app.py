@@ -2699,6 +2699,25 @@ def _party_rows_for_liability(rows):
         out.append(item)
     return out
 
+def _liability_driver_is_registered(item) -> bool:
+    """سائق مسجّل للمسؤولية: اسم أو هوية، أو طرف هارب حتى بلا هوية."""
+    if not isinstance(item, dict):
+        return False
+    if _is_fleeing_unknown_party(item):
+        return True
+    return bool(_clean_party_text(item.get("الاسم")) or _clean_party_text(item.get("الهوية")))
+
+def _registered_liability_driver_rows(rows=None):
+    src = rows if rows is not None else (st.session_state.get("parties") or [])
+    return [item for item in _party_rows_for_liability(src) if _liability_driver_is_registered(item)]
+
+def _registered_liability_driver_count(rows=None) -> int:
+    return len(_registered_liability_driver_rows(rows))
+
+def _is_single_independent_liability_case(rows=None) -> bool:
+    """طرف واحد مستقل: سائق مسؤولية واحد فقط، حتى مع وجود ركاب في المركبة نفسها."""
+    return _registered_liability_driver_count(rows) == 1
+
 def _unqualified_driver_parties(rows):
     return [
         item for item in _party_rows_for_liability(rows)
@@ -4713,6 +4732,8 @@ def _speed_scope_slots() -> list[int]:
         slots.append(1)
     if scope in (SPEED_SCOPE_P2, SPEED_SCOPE_BOTH):
         slots.append(2)
+    if _is_single_independent_liability_case():
+        slots = [idx for idx in slots if idx != 2]
     return slots
 
 
@@ -4999,8 +5020,16 @@ def _render_speed_taaddi_card() -> None:
         ss[PERSISTED_TAADDI_MODE] = _suggest_taaddi_mode()
     elif ss.get(PERSISTED_TAADDI_MODE) not in TAADDI_MODE_OPTIONS:
         ss[PERSISTED_TAADDI_MODE] = TAADDI_ABSENT if _accident_is_casualty() else TAADDI_HIDDEN
-    _refresh_taaddi_autotext()
     _prime_shadow_widget("speed_scope_sel", PERSISTED_SPEED_SCOPE, SPEED_SCOPE_NONE)
+    _speed_scope_options = list(SPEED_SCOPE_OPTIONS)
+    if _is_single_independent_liability_case():
+        _speed_scope_options = [SPEED_SCOPE_NONE, SPEED_SCOPE_P1]
+        _speed_scope_now = str(ss.get("speed_scope_sel") or ss.get(PERSISTED_SPEED_SCOPE) or SPEED_SCOPE_NONE)
+        if _speed_scope_now not in _speed_scope_options:
+            _speed_scope_now = SPEED_SCOPE_P1 if _speed_scope_now == SPEED_SCOPE_BOTH else SPEED_SCOPE_NONE
+            ss["speed_scope_sel"] = _speed_scope_now
+            ss[PERSISTED_SPEED_SCOPE] = _speed_scope_now
+    _refresh_taaddi_autotext()
     if not ss.get(PERSISTED_TAADDI_MODE_MANUAL):
         ss["taaddi_mode_sel"] = ss.get(PERSISTED_TAADDI_MODE) or TAADDI_HIDDEN
     else:
@@ -5010,7 +5039,7 @@ def _render_speed_taaddi_card() -> None:
         st.caption("جزء أ — إثبات السرعة المحددة والفعلية (اختياري لكل طرف)")
         st.selectbox(
             "الطرف الذي سُجّل عليه تجاوز سرعة",
-            options=list(SPEED_SCOPE_OPTIONS),
+            options=_speed_scope_options,
             key="speed_scope_sel",
             on_change=_on_speed_inputs_change,
         )
@@ -9201,7 +9230,6 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         )
 
     u1, u2 = _unlic(1, p1_title), _unlic(2, p2_title)
-    _actual_party_rows = []
     _p_src = st.session_state.get("parties")
     if isinstance(_p_src, list):
         _actual_party_rows = [r for r in _p_src if isinstance(r, dict)]
@@ -9210,13 +9238,10 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
             _actual_party_rows = [r for r in _p_src.to_dict("records") if isinstance(r, dict)]
         except Exception:
             _actual_party_rows = []
-    _actual_party_count = 0
-    for _pr in _actual_party_rows:
-        _nm = str(_pr.get("الاسم") or "").strip()
-        _idv = str(_pr.get("الهوية") or "").strip()
-        if _nm or _idv:
-            _actual_party_count += 1
-    _solo_single_party = (_actual_party_count <= 1) and (p2_ratio == 0)
+    else:
+        _actual_party_rows = []
+    _actual_party_count = _registered_liability_driver_count(_actual_party_rows)
+    _solo_single_party = _actual_party_count <= 1
     intro_text = (
         "بعد المعاينة واستكمال إجراءات الاستدلال، واستناداً إلى المادة (60) من نظام المرور "
         "والفقرة (60/2) من لائحته التنفيذية، تتحدد مسؤولية الحادث على النحو الآتي:"
@@ -9254,15 +9279,42 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
 
 
 
-_LIABILITY_RATIO_LOOKUP = {"100% الطرف الأول | 0% الطرف الثاني": (100, 0), "75% الطرف الأول | 25% الطرف الثاني": (75, 25), "50% الطرف الأول | 50% الطرف الثاني": (50, 50), "25% الطرف الأول | 75% الطرف الثاني": (25, 75), "0% الطرف الأول | 100% الطرف الثاني": (0, 100)}
+_LIABILITY_RATIO_SINGLE_100 = "طرف واحد مستقل - الطرف الأول (100%)"
+_LIABILITY_RATIO_SINGLE_0 = "طرف واحد مستقل - الطرف الأول (0%)"
+_LIABILITY_RATIO_LOOKUP = {"100% الطرف الأول | 0% الطرف الثاني": (100, 0), "75% الطرف الأول | 25% الطرف الثاني": (75, 25), "50% الطرف الأول | 50% الطرف الثاني": (50, 50), "25% الطرف الأول | 75% الطرف الثاني": (25, 75), "0% الطرف الأول | 100% الطرف الثاني": (0, 100), _LIABILITY_RATIO_SINGLE_100: (100, 0), _LIABILITY_RATIO_SINGLE_0: (0, 0)}
+
+
+def _liability_ratio_options_for_current_case():
+    if _is_single_independent_liability_case():
+        return [_LIABILITY_RATIO_SINGLE_100, _LIABILITY_RATIO_SINGLE_0]
+    return [key for key in _LIABILITY_RATIO_LOOKUP.keys() if key not in (_LIABILITY_RATIO_SINGLE_100, _LIABILITY_RATIO_SINGLE_0)]
+
+
+def _default_liability_ratio_for_current_case() -> str:
+    if _is_single_independent_liability_case():
+        return _LIABILITY_RATIO_SINGLE_100
+    return "100% الطرف الأول | 0% الطرف الثاني"
+
+
+def _coerce_liability_ratio_for_current_case(selected: str) -> str:
+    value = str(selected or "").strip()
+    options = _liability_ratio_options_for_current_case()
+    if value in options:
+        return value
+    if _is_single_independent_liability_case():
+        p1, _p2 = _LIABILITY_RATIO_LOOKUP.get(value, (100, 0))
+        return _LIABILITY_RATIO_SINGLE_0 if int(p1 or 0) == 0 else _LIABILITY_RATIO_SINGLE_100
+    if value in (_LIABILITY_RATIO_SINGLE_0, _LIABILITY_RATIO_SINGLE_100):
+        return "100% الطرف الأول | 0% الطرف الثاني"
+    return _default_liability_ratio_for_current_case()
 
 
 def _persist_liability_ratio_selection(selected: str, *, mark_manual: bool | None = True) -> None:
     """احفظ نسبة المسؤولية في متغير دائم محمي لا يُفقد عند التنقل بين التبويبات."""
     opts = list(_LIABILITY_RATIO_LOOKUP.keys())
-    value = str(selected or "").strip()
+    value = _coerce_liability_ratio_for_current_case(selected)
     if value not in opts:
-        value = opts[0]
+        value = _default_liability_ratio_for_current_case()
     st.session_state[SAVED_LIABILITY_RATIO_SELECT] = value
     # لا تكتب مفتاح الودجت إن كان موجوداً بنفس القيمة — تجنّب تعارض Streamlit
     if st.session_state.get("liability_ratio_select") != value:
@@ -9291,20 +9343,26 @@ def _on_liability_ratio_select_change() -> None:
 
 
 def _ensure_liability_ratio_defaults() -> None:
-    opts = list(_LIABILITY_RATIO_LOOKUP.keys())
+    opts = _liability_ratio_options_for_current_case()
     saved = str(st.session_state.get(SAVED_LIABILITY_RATIO_SELECT) or "").strip()
     current = str(st.session_state.get("liability_ratio_select") or "").strip()
-    if saved in opts:
-        st.session_state["liability_ratio_select"] = saved
-    elif current in opts:
-        st.session_state[SAVED_LIABILITY_RATIO_SELECT] = current
+    if saved in opts or saved in _LIABILITY_RATIO_LOOKUP:
+        chosen = _coerce_liability_ratio_for_current_case(saved)
+        st.session_state["liability_ratio_select"] = chosen
+        st.session_state[SAVED_LIABILITY_RATIO_SELECT] = chosen
+    elif current in opts or current in _LIABILITY_RATIO_LOOKUP:
+        chosen = _coerce_liability_ratio_for_current_case(current)
+        st.session_state["liability_ratio_select"] = chosen
+        st.session_state[SAVED_LIABILITY_RATIO_SELECT] = chosen
     else:
-        default = opts[0]
+        default = _default_liability_ratio_for_current_case()
         st.session_state["liability_ratio_select"] = default
         st.session_state[SAVED_LIABILITY_RATIO_SELECT] = default
     if LIABILITY_RATIO_IS_MANUAL not in st.session_state:
         st.session_state[LIABILITY_RATIO_IS_MANUAL] = False
-    value = str(st.session_state.get("liability_ratio_select") or opts[0])
+    value = _coerce_liability_ratio_for_current_case(str(st.session_state.get("liability_ratio_select") or opts[0]))
+    st.session_state["liability_ratio_select"] = value
+    st.session_state[SAVED_LIABILITY_RATIO_SELECT] = value
     p1, p2 = _LIABILITY_RATIO_LOOKUP.get(value, (100, 0))
     st.session_state["p1_ratio"] = int(p1)
     st.session_state["p2_ratio"] = int(p2)
@@ -9314,7 +9372,7 @@ def restore_liability_ratio_automatic() -> None:
     """استعادة تلقائية صريحة لنسبة المسؤولية (زر استعادة / حادث جديد)."""
     st.session_state[LIABILITY_RATIO_IS_MANUAL] = False
     st.session_state[LIABILITY_RATIO_RESTORE_FLAG] = True
-    default = list(_LIABILITY_RATIO_LOOKUP.keys())[0]
+    default = _default_liability_ratio_for_current_case()
     _persist_liability_ratio_selection(default, mark_manual=False)
 
 
@@ -9331,13 +9389,15 @@ def resolve_liability_ratios_from_session(*, update_widget_state: bool = True):
     )
     # نسب الفقرة (60/2) فقط: 100 و75 و50 و25 و0 دون قيم وسيطة
     if selected not in _LIABILITY_RATIO_LOOKUP:
-        selected = "100% الطرف الأول | 0% الطرف الثاني"
+        selected = _default_liability_ratio_for_current_case()
         if update_widget_state and not st.session_state.get(LIABILITY_RATIO_IS_MANUAL):
             st.session_state.liability_ratio_select = selected
             st.session_state[SAVED_LIABILITY_RATIO_SELECT] = selected
-    elif update_widget_state:
-        # لا تُعدّل اختيار المستخدم اليدوي؛ فقط زامن المحفوظ
-        st.session_state[SAVED_LIABILITY_RATIO_SELECT] = selected
+    else:
+        selected = _coerce_liability_ratio_for_current_case(selected)
+        if update_widget_state:
+            # لا تُعدّل اختيار المستخدم اليدوي؛ فقط زامن المحفوظ
+            st.session_state[SAVED_LIABILITY_RATIO_SELECT] = selected
     p1_ratio, p2_ratio = _LIABILITY_RATIO_LOOKUP.get(selected, (100, 0))
     p1_title = str(
         get_form_value("p1_title_input")
@@ -13231,7 +13291,7 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
         if "art_32" in _sel and "art_77" not in _sel:
             st.caption("إن سمح المالك لغير المرخص بالقيادة، أدرج المادة (77) لتضامن المالك في المسؤولية المادية.")
     _ensure_liability_ratio_defaults()
-    ratio_options = list(_LIABILITY_RATIO_LOOKUP.keys())
+    ratio_options = _liability_ratio_options_for_current_case()
     _ratio_head_l, _ratio_head_r = st.columns([4, 1.2])
     with _ratio_head_r:
         if st.session_state.get(LIABILITY_RATIO_IS_MANUAL):
