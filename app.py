@@ -2711,8 +2711,31 @@ def _registered_liability_driver_rows(rows=None):
     src = rows if rows is not None else (st.session_state.get("parties") or [])
     return [item for item in _party_rows_for_liability(src) if _liability_driver_is_registered(item)]
 
-def _registered_liability_driver_count(rows=None) -> int:
-    return len(_registered_liability_driver_rows(rows))
+def _registered_liability_driver_count(rows=None, vehicles=None) -> int:
+    """عدد السائقين/المركبات المؤهلين للمسؤولية بعد استبعاد الراكب والمشاة، مع الإبقاء على الطرف الهارب المسجّل."""
+    driver_rows = _registered_liability_driver_rows(rows)
+    labels = []
+    for item in driver_rows:
+        lbl = _canonical_party_label(item.get("الطرف")) or f"drv-{len(labels) + 1}"
+        if lbl not in labels:
+            labels.append(lbl)
+    parties = rows if rows is not None else (st.session_state.get("parties") or [])
+    vehicles = vehicles if vehicles is not None else (st.session_state.get("vehicles") or [])
+    try:
+        veh_rows = _filter_report_vehicle_records(parties, vehicles)
+    except Exception:
+        veh_rows = [v for v in (vehicles or []) if isinstance(v, dict) and not _is_blank_vehicle_row(v)]
+    for veh in veh_rows or []:
+        if not isinstance(veh, dict):
+            continue
+        lbl = _canonical_party_label(veh.get("الطرف"))
+        if not lbl or lbl in labels:
+            continue
+        party = _party_by_label(parties, lbl)
+        if party and _is_non_driver_role(party.get("المشاركة")):
+            continue
+        labels.append(lbl)
+    return len(labels)
 
 def _is_single_independent_liability_case(rows=None) -> bool:
     """طرف واحد مستقل: سائق مسؤولية واحد فقط، حتى مع وجود ركاب في المركبة نفسها."""
@@ -9256,10 +9279,11 @@ def build_liability_section_html(p1_title, p1_ratio, p1_reasons, p2_title, p2_ra
         party_blocks.append(_conv(party_ords[0], safe_p1_title, p1_ratio, u1, reasons_text=p1_reasons, party_idx=1))
     else:
         party_blocks.append(_inn(party_ords[0], safe_p1_title, u1, reasons_text=p1_reasons, party_idx=1))
-    if p2_ratio > 0:
-        party_blocks.append(_conv(party_ords[1], safe_p2_title, p2_ratio, u2, reasons_text=p2_reasons, party_idx=2))
-    elif not _solo_single_party:
-        party_blocks.append(_inn(party_ords[1], safe_p2_title, u2, reasons_text=p2_reasons, party_idx=2))
+    if not _solo_single_party:
+        if p2_ratio > 0:
+            party_blocks.append(_conv(party_ords[1], safe_p2_title, p2_ratio, u2, reasons_text=p2_reasons, party_idx=2))
+        else:
+            party_blocks.append(_inn(party_ords[1], safe_p2_title, u2, reasons_text=p2_reasons, party_idx=2))
 
     joined_parties = party_blocks[0] if party_blocks else ""
     if len(party_blocks) > 1:
@@ -9304,7 +9328,9 @@ def _coerce_liability_ratio_for_current_case(selected: str) -> str:
     if _is_single_independent_liability_case():
         p1, _p2 = _LIABILITY_RATIO_LOOKUP.get(value, (100, 0))
         return _LIABILITY_RATIO_SINGLE_0 if int(p1 or 0) == 0 else _LIABILITY_RATIO_SINGLE_100
-    if value in (_LIABILITY_RATIO_SINGLE_0, _LIABILITY_RATIO_SINGLE_100):
+    if value == _LIABILITY_RATIO_SINGLE_0:
+        return "0% الطرف الأول | 100% الطرف الثاني"
+    if value == _LIABILITY_RATIO_SINGLE_100:
         return "100% الطرف الأول | 0% الطرف الثاني"
     return _default_liability_ratio_for_current_case()
 
@@ -12225,7 +12251,11 @@ def _join_technical_drafts(drafts) -> str:
 def _at_fault_party_phrase() -> str:
     """عبارة الطرف المتسبب لربط صياغة كيفية الوقوع بصيغة جازمة — _v3_at_fault_drivers_ok."""
     try:
-        selected = str(get_form_value("liability_ratio_select") or "")
+        selected = str(get_form_value("liability_ratio_select") or st.session_state.get(SAVED_LIABILITY_RATIO_SELECT) or "")
+        try:
+            selected = _coerce_liability_ratio_for_current_case(selected)
+        except Exception:
+            pass
         lookup = globals().get("_LIABILITY_RATIO_LOOKUP") or {}
         p1, p2 = lookup.get(selected, (100, 0))
         idx = 1 if int(p1 or 0) >= int(p2 or 0) else 2
