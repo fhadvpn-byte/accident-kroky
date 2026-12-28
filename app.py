@@ -941,6 +941,7 @@ def render_persistent_sidebar_settings():
             report_title_default=manager_title_inside,
             show_key="show_mudir",
         )
+        render_signature_setup_panel()
         officer_1_name = str(st.session_state.get("officer_1_name") or "")
         officer_1_rank = str(st.session_state.get("officer_1_rank") or "")
         officer_2_name = str(st.session_state.get("officer_2_name") or "")
@@ -6536,6 +6537,24 @@ REPORT_MEDIA_OPTIONS = ("كلاهما", "كروكي فقط", "جوي فقط")
 REPORT_MEDIA_MODE_KEY = "report_media_mode"
 REPORT_MEDIA_MODE_UI_KEY = "report_media_mode_ui"
 
+def _write_adopted_sketch_png(data_uri: str) -> None:
+    """احفظ نسخة PNG احتياطية من الكروكي المعتمد بجانب الملف النصي."""
+    image = str(data_uri or "").strip()
+    if not image.startswith("data:image/") or "," not in image:
+        return
+    try:
+        raw = base64.b64decode(image.split(",", 1)[1])
+    except Exception:
+        return
+    if not raw:
+        return
+    try:
+        SAVED_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+        (SAVED_IMAGES_DIR / "adopted_sketch.png").write_bytes(raw)
+    except OSError:
+        pass
+
+
 def _remember_sketch_data_url(data_uri: str, state_key: str = SKETCH_DATA_URL_KEY):
     image = str(data_uri or "").strip()
     if not image.startswith("data:image/"):
@@ -6547,6 +6566,7 @@ def _remember_sketch_data_url(data_uri: str, state_key: str = SKETCH_DATA_URL_KE
         SKETCH_URI_PATH.write_text(image, encoding="utf-8")
     except OSError:
         pass
+    _write_adopted_sketch_png(image)
 
 def _load_remembered_sketch():
     current = str(st.session_state.get(SKETCH_DATA_URL_KEY) or "").strip()
@@ -7000,12 +7020,12 @@ def render_direct_print_button(
         sync_permanent_form_data(reason="before_print")
     except Exception:
         pass
-    raw_html = re.sub(r"@page\s*\{[^}]*\}", "", str(full_report_html or ""))
+    raw_html = str(full_report_html or "")
     auto_print_addon = """
     <style>
         @page {
             size: A4 portrait;
-            margin: 0mm !important;
+            margin: 0;
         }
         @media print {
             button, .no-print, .print-btn, .toolbar, .bayyinah-print-bar { display: none !important; }
@@ -7198,12 +7218,12 @@ def render_direct_print_button(
                 padding: 0 !important;
                 direction: rtl !important;
             }
-            table.sign-table col { width: 50% !important; }
+            table.sign-table col { width: auto !important; }
             table.sign-table thead, table.sign-table tbody { display: table-row-group !important; }
             table.sign-table tr { display: table-row !important; }
             table.sign-table th, table.sign-table td {
                 display: table-cell !important;
-                width: 50% !important;
+                width: auto !important;
                 padding: 8px 6px !important;
                 border: 1px solid #000 !important;
                 vertical-align: top !important;
@@ -7211,6 +7231,21 @@ def render_direct_print_button(
                 float: none !important;
             }
             table.sign-table th[colspan] { width: auto !important; }
+            .table-scroll {
+                overflow: visible !important;
+                width: 100% !important;
+                max-width: 100% !important;
+            }
+            .a4-sheet.page-p3, .page.page-p3 {
+                height: auto !important;
+                min-height: 295mm !important;
+                max-height: none !important;
+                overflow: visible !important;
+            }
+            .sign-block, table.sign-table {
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+            }
         }
         .bayyinah-print-bar {
             position: sticky; top: 0; z-index: 9999;
@@ -8586,12 +8621,125 @@ def get_base64_image(image_filename):
         return ""
     return f"data:{mime};base64,{encoded}"
 
-def _signature_data_url(*names):
+SIGNATURES_DIR = _APP_DIR / ".bayyinah_signatures"
+_SIGNATURE_ROLE_FILES = {
+    "officer": ("signature.png", "signature.jpg", "signature.jpeg"),
+    "supervisor": ("signature_supervisor.png", "signature_supervisor.jpg", "signature_supervisor.jpeg"),
+    "manager": ("signature_manager.png", "signature_manager.jpg", "signature_manager.jpeg"),
+}
+
+
+def _clean_signature_image_bytes(raw: bytes) -> bytes:
+    """حوّل الخلفية الفاتحة إلى شفافة واقصص الهوامش حول حبر التوقيع."""
+    if not raw:
+        return b""
+    try:
+        from PIL import Image
+        image = Image.open(io.BytesIO(raw)).convert("RGBA")
+    except Exception:
+        return b""
+    pixels = image.load()
+    width, height = image.size
+    for y in range(height):
+        for x in range(width):
+            red, green, blue, alpha = pixels[x, y]
+            if alpha < 12:
+                pixels[x, y] = (red, green, blue, 0)
+                continue
+            if red >= 232 and green >= 232 and blue >= 232:
+                pixels[x, y] = (red, green, blue, 0)
+            elif min(red, green, blue) >= 210 and max(red, green, blue) - min(red, green, blue) <= 18:
+                pixels[x, y] = (red, green, blue, 0)
+    bbox = image.getbbox()
+    if bbox:
+        pad = 4
+        left = max(0, bbox[0] - pad)
+        top = max(0, bbox[1] - pad)
+        right = min(width, bbox[2] + pad)
+        bottom = min(height, bbox[3] + pad)
+        image = image.crop((left, top, right, bottom))
+    out = io.BytesIO()
+    image.save(out, format="PNG")
+    return out.getvalue()
+
+
+def _signature_candidate_paths(*names) -> list:
+    paths = []
     for name in names:
-        found = get_base64_image(name)
-        if found:
-            return found
+        safe = Path(str(name or "")).name
+        if not safe:
+            continue
+        paths.append(SIGNATURES_DIR / safe)
+        paths.append(_APP_DIR / safe)
+        paths.append(_APP_DIR / "assets" / safe)
+    return paths
+
+
+def _signature_data_url(*names):
+    for path in _signature_candidate_paths(*names):
+        if not path.is_file():
+            continue
+        try:
+            cleaned = _clean_signature_image_bytes(path.read_bytes())
+        except OSError:
+            continue
+        if not cleaned:
+            found = get_base64_image(path.name)
+            if found:
+                return found
+            continue
+        encoded = base64.b64encode(cleaned).decode("ascii")
+        return f"data:image/png;base64,{encoded}"
     return ""
+
+
+def _save_uploaded_signature(uploaded, stem: str) -> bool:
+    if uploaded is None:
+        return False
+    try:
+        raw = uploaded.getvalue()
+    except Exception:
+        return False
+    cleaned = _clean_signature_image_bytes(raw)
+    if not cleaned:
+        return False
+    try:
+        SIGNATURES_DIR.mkdir(parents=True, exist_ok=True)
+        (SIGNATURES_DIR / f"{stem}.png").write_bytes(cleaned)
+        return True
+    except OSError:
+        return False
+
+
+def render_signature_setup_panel() -> None:
+    """رفع تواقيع المعد والمشرف والمدير مع تنظيف الخلفية وقص الهوامش."""
+    with st.expander("إعداد التواقيع المعتمدة", expanded=False):
+        st.caption("تُحفظ الصور محلياً بعد تفريغ الخلفية وقص الهوامش. غياب أي ملف لا يوقف التقرير.")
+        uploads = (
+            ("توقيع المحقق / المعد", "signature", "sig_upload_officer"),
+            ("توقيع المشرف / رئيس الحوادث", "signature_supervisor", "sig_upload_supervisor"),
+            ("توقيع مدير القسم", "signature_manager", "sig_upload_manager"),
+        )
+        for label, stem, key in uploads:
+            uploaded = st.file_uploader(
+                label,
+                type=["png", "jpg", "jpeg"],
+                key=key,
+                width="stretch",
+            )
+            marker = f"_sig_saved_{stem}"
+            fingerprint = ""
+            if uploaded is not None:
+                fingerprint = f"{uploaded.name}:{getattr(uploaded, 'size', 0)}"
+            if uploaded is not None and st.session_state.get(marker) != fingerprint:
+                if _save_uploaded_signature(uploaded, stem):
+                    st.session_state[marker] = fingerprint
+                    st.success(f"تم حفظ {label} بعد تنظيف الخلفية وقص الهوامش.")
+                else:
+                    st.warning(f"تعذر حفظ {label}.")
+            preview = _signature_data_url(f"{stem}.png", f"{stem}.jpg", f"{stem}.jpeg")
+            if preview:
+                st.image(preview, width=160)
 
 def _is_liability_preamble_line(raw: str) -> bool:
     """ديباجة الصندوق أو أسطر تمهيدية لا تُدرج كبنود أ/ب/ج."""
@@ -9794,7 +9942,7 @@ def _signature_box(sig_base64):
     image_html = ""
     if str(sig_base64 or "").startswith("data:image/"):
         image_html = (
-            f'<img src="{sig_base64}" style="max-height: 42px; width: auto; display: block; margin: 1px auto;" '
+            f'<img src="{sig_base64}" style="max-height: 64px; width: auto; max-width: 100%; object-fit: contain; display: block; margin: 2px auto;" '
             "onerror=\"this.style.display='none'\">"
         )
     return (
@@ -14635,6 +14783,13 @@ def build_full_a4_report_html():
     _load_remembered_sketch()
     _load_remembered_aerial()
     sketch_src = str(st.session_state.get("sketch_data_url") or "").strip()
+    if not sketch_src.startswith("data:image/") and SKETCH_URI_PATH.is_file():
+        try:
+            stored_uri = SKETCH_URI_PATH.read_text(encoding="utf-8").strip()
+        except OSError:
+            stored_uri = ""
+        if stored_uri.startswith("data:image/"):
+            sketch_src = stored_uri
     if not sketch_src.startswith("data:image/"):
         adopted_path = SAVED_IMAGES_DIR / "adopted_sketch.png"
         if adopted_path.is_file():
@@ -14915,19 +15070,26 @@ def build_full_a4_report_html():
     if len(active_signers) > 0:
         sign_col_count = len(active_signers)
         sign_col_width = 100 / sign_col_count
+        sign_width_css = f"{sign_col_width:.4f}".rstrip("0").rstrip(".")
         sign_colgroup = "".join(
-            f'<col style="width:{sign_col_width}%">' for _ in active_signers
+            f'<col style="width:{sign_width_css}% !important">' for _ in active_signers
         )
         sign_header_cells = "".join(
-            f"<th>{html.escape(str(signer.get('title') or ''))}</th>" for signer in active_signers
+            f'<th style="width:{sign_width_css}% !important">{html.escape(str(signer.get("title") or ""))}</th>'
+            for signer in active_signers
         )
         sign_name_cells = "".join(
-            f"<td>الاسم: {html.escape(str(signer.get('name') or ''))}</td>" for signer in active_signers
+            f'<td style="width:{sign_width_css}% !important">الاسم: {html.escape(str(signer.get("name") or ""))}</td>'
+            for signer in active_signers
         )
         sign_rank_cells = "".join(
-            f"<td>الرتبة: {html.escape(str(signer.get('rank') or ''))}</td>" for signer in active_signers
+            f'<td style="width:{sign_width_css}% !important">الرتبة: {html.escape(str(signer.get("rank") or ""))}</td>'
+            for signer in active_signers
         )
-        sign_sig_cells = "".join(f"<td>{signer.get('sig') or ''}</td>" for signer in active_signers)
+        sign_sig_cells = "".join(
+            f'<td style="width:{sign_width_css}% !important">{signer.get("sig") or ""}</td>'
+            for signer in active_signers
+        )
         sign_block_html = f"""
                 <div class="a4-keep-together sign-block">
                 <table class="sign-table" role="table">
@@ -15360,7 +15522,7 @@ def build_full_a4_report_html():
         .page-flow table.sign-table th,
         .page-flow table.sign-table td {{
             display: table-cell !important;
-            width: 50% !important;
+            width: auto !important;
             padding: 8px 6px !important;
         }}
         .page-body,
@@ -15469,14 +15631,14 @@ def build_full_a4_report_html():
             direction: rtl !important;
             flex-shrink: 0 !important;
         }}
-        table.sign-table col {{ width: 50% !important; }}
+        table.sign-table col {{ width: auto !important; }}
         table.sign-table thead,
         table.sign-table tbody {{ display: table-row-group !important; }}
         table.sign-table tr {{ display: table-row !important; }}
         table.sign-table th,
         table.sign-table td {{
             display: table-cell !important;
-            width: 50% !important;
+            width: auto !important;
             padding: 8px 6px !important;
             box-sizing: border-box !important;
             vertical-align: top !important;
@@ -15767,7 +15929,7 @@ def build_full_a4_report_html():
             }}
             .page, .report-page, .a4-page {{
                 width: 210mm !important; min-width: 210mm !important; max-width: 210mm !important;
-                min-height: 274mm !important; height: auto !important; max-height: none !important;
+                min-height: 295mm !important; height: auto !important; max-height: none !important;
                 margin: 0 auto 20px auto !important;
                 overflow: visible !important;
                 transform: none !important;
@@ -15798,7 +15960,7 @@ def build_full_a4_report_html():
             .report-viewport {{ width: 100%; max-width: none; }}
             .page, .report-page, .a4-page {{
                 width: 210mm !important; min-width: 210mm !important; max-width: 210mm !important;
-                min-height: 274mm !important; height: auto !important; max-height: none !important;
+                min-height: 295mm !important; height: auto !important; max-height: none !important;
                 margin: 0 auto 20px auto !important;
                 overflow: visible !important;
                 transform: none !important;
@@ -15871,14 +16033,26 @@ def build_full_a4_report_html():
                 flex-shrink: 0 !important;
             }}
             .page.page-p3,
+            .a4-sheet.page-p3 {{
+                height: auto !important;
+                min-height: 295mm !important;
+                max-height: none !important;
+                overflow: visible !important;
+                padding: 7mm 11mm 6mm 11mm !important;
+            }}
             .page.photo-annex,
-            .a4-sheet.page-p3,
             .a4-sheet.photo-annex {{
                 height: 295mm !important;
                 min-height: 295mm !important;
                 max-height: 295mm !important;
                 overflow: hidden !important;
                 padding: 7mm 11mm 6mm 11mm !important;
+            }}
+            .sign-block,
+            .page-p3 .sign-block,
+            table.sign-table {{
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
             }}
             .a4-sheet.page-p2,
             .page.page-p2 {{
@@ -16069,7 +16243,7 @@ def build_full_a4_report_html():
             .a4-sheet table:not(.sign-table), .page table:not(.sign-table), .report-page table:not(.sign-table), .a4-page table:not(.sign-table), .box-content {{
                 margin-bottom: 3mm !important;
             }}
-            .table-scroll {{ overflow: hidden !important; max-width: 100% !important; width: 100% !important; }}
+            .table-scroll {{ overflow: visible !important; max-width: 100% !important; width: 100% !important; }}
             table:not(.sign-table), .table-scroll, .table-scroll table:not(.sign-table), .box-content, .header-box, .photo-grid {{
                 width: 100% !important; max-width: 100% !important; min-width: 0 !important;
                 box-sizing: border-box !important; border-collapse: collapse;
@@ -16139,7 +16313,7 @@ def build_full_a4_report_html():
                 page-break-inside: avoid !important;
                 break-inside: avoid !important;
             }}
-            table.sign-table col {{ width: 50% !important; }}
+            table.sign-table col {{ width: auto !important; }}
             table.sign-table thead,
             table.sign-table tbody {{ display: table-row-group !important; }}
             table.sign-table tr {{
@@ -16150,7 +16324,7 @@ def build_full_a4_report_html():
             table.sign-table th,
             table.sign-table td {{
                 display: table-cell !important;
-                width: 50% !important;
+                width: auto !important;
                 padding: 8px 6px !important;
                 border: 1px solid #000 !important;
                 vertical-align: top !important;
@@ -16174,7 +16348,7 @@ def build_full_a4_report_html():
             .page-flow table.sign-table th,
             .page-flow table.sign-table td {{
                 display: table-cell !important;
-                width: 50% !important;
+                width: auto !important;
                 padding: 8px 6px !important;
             }}
             .official-page-footer, .official-footer, .page-footer, .footer {{
@@ -16248,7 +16422,7 @@ def build_full_a4_report_html():
                 justify-content: space-between !important;
                 padding: 2mm 0 2mm 0 !important;
                 min-height: 0 !important;
-                overflow: hidden !important;
+                overflow: visible !important;
             }}
             .page-p3 table:not(.sign-table) th {{
                 padding: 8px 10px !important;
@@ -16405,14 +16579,14 @@ def build_full_a4_report_html():
             overflow: visible !important;
             transform: none !important;
         }}
-        table.sign-table col {{ width: 50% !important; }}
+        table.sign-table col {{ width: auto !important; }}
         table.sign-table thead,
         table.sign-table tbody {{ display: table-row-group !important; width: auto !important; }}
         table.sign-table tr {{ display: table-row !important; width: auto !important; }}
         table.sign-table th,
         table.sign-table td {{
             display: table-cell !important;
-            width: 50% !important;
+            width: auto !important;
             padding: 8px 6px !important;
             box-sizing: border-box !important;
             vertical-align: top !important;
@@ -17081,6 +17255,18 @@ _print_now = bool(st.session_state.pop("_araq_build_print_html", False))
 full_report_html = build_full_a4_report_html() if (_on_print_tab or _print_now) else ""
 if _on_print_tab:
     _sketch_availability_control("include_sketch_choice_tab5", _on_sketch_choice_tab5)
+    _adopted_sketch_now = str(st.session_state.get("sketch_data_url") or "").strip()
+    if not _adopted_sketch_now.startswith("data:image/"):
+        try:
+            _load_remembered_sketch()
+            _adopted_sketch_now = str(st.session_state.get("sketch_data_url") or "").strip()
+        except Exception:
+            pass
+    if not _adopted_sketch_now.startswith("data:image/"):
+        st.warning(
+            "لا يوجد كروكي معتمد محفوظ. اعتمد الرسم من استوديو الكروكي قبل الطباعة حتى يظهر في ورقة A4.",
+            icon="⚠️",
+        )
     render_direct_print_button(
         full_report_html,
         label="🖨️ طباعة التقرير بصيغة A4 / حفظ كـ PDF",

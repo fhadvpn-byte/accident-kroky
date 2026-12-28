@@ -15,6 +15,7 @@ workspace_*/
 download/
 UXZJaanG.py
 .bayyinah_persistence/
+.bayyinah_signatures/
 .bayyinah_saved_state.json
 bayyinah_saved_state.json
 *.db

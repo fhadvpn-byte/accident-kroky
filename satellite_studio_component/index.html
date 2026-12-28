@@ -578,8 +578,11 @@ function commitSatelliteToStreamlit() {
     const sx = 960 / (wrapRect.width || 960);
     const sy = 520 / (wrapRect.height || 520);
     const tiles = document.querySelectorAll("#satMap img.leaflet-tile.leaflet-tile-loaded");
+    let tilesDrawn = 0;
+    let tileDrawFailed = false;
     tiles.forEach(img => {
         try {
+            img.crossOrigin = "anonymous";
             if (img.getAttribute("crossorigin") !== "anonymous") {
                 img.setAttribute("crossOrigin", "anonymous");
             }
@@ -591,7 +594,12 @@ function commitSatelliteToStreamlit() {
             const dy = (tr.top - wrapRect.top) * sy;
             const dw = tr.width * sx;
             const dh = tr.height * sy;
-            try { expCtx.drawImage(img, dx, dy, dw, dh); } catch (err) {}
+            try {
+                expCtx.drawImage(img, dx, dy, dw, dh);
+                tilesDrawn += 1;
+            } catch (err) {
+                tileDrawFailed = true;
+            }
         }
     });
     renderShapesToCtx(expCtx, sx, sy);
@@ -617,16 +625,70 @@ function commitSatelliteToStreamlit() {
     expCtx.textAlign = "left";
     expCtx.fillText("GPS: " + coordTxt, 30, 493);
     expCtx.restore();
+    function paintCleanGridFallback() {
+        expCtx.fillStyle = "#f8fafc";
+        expCtx.fillRect(0, 0, 960, 520);
+        expCtx.strokeStyle = "#cbd5e1";
+        expCtx.lineWidth = 1;
+        for (let x = 0; x <= 960; x += 40) {
+            expCtx.beginPath();
+            expCtx.moveTo(x, 0);
+            expCtx.lineTo(x, 520);
+            expCtx.stroke();
+        }
+        for (let y = 0; y <= 520; y += 40) {
+            expCtx.beginPath();
+            expCtx.moveTo(0, y);
+            expCtx.lineTo(960, y);
+            expCtx.stroke();
+        }
+        renderShapesToCtx(expCtx, sx, sy);
+        expCtx.save();
+        expCtx.translate(895, 52);
+        expCtx.fillStyle = "rgba(255,255,255,0.95)"; expCtx.strokeStyle = "#0f172a"; expCtx.lineWidth = 2;
+        expCtx.beginPath(); expCtx.arc(0, 0, 26, 0, Math.PI * 2); expCtx.fill(); expCtx.stroke();
+        expCtx.fillStyle = "#dc2626";
+        expCtx.beginPath(); expCtx.moveTo(0, -18); expCtx.lineTo(-6, 4); expCtx.lineTo(0, 0); expCtx.lineTo(6, 4); expCtx.closePath(); expCtx.fill();
+        expCtx.fillStyle = "#0f172a"; expCtx.font = "900 10.5px Tahoma"; expCtx.textAlign = "center";
+        expCtx.fillText("شمال N", 0, 16);
+        expCtx.restore();
+        expCtx.save();
+        expCtx.fillStyle = "rgba(255, 255, 255, 0.95)";
+        expCtx.strokeStyle = "#0f172a"; expCtx.lineWidth = 1.8;
+        expCtx.beginPath(); expCtx.roundRect(14, 468, 932, 40, 6); expCtx.fill(); expCtx.stroke();
+        expCtx.fillStyle = "#0f172a"; expCtx.font = "bold 13.5px Tahoma, Arial";
+        expCtx.textAlign = "right";
+        expCtx.fillText("التوثيق الجوي الفضائي لموقع الحادث", 930, 493);
+        expCtx.fillStyle = "#0369a1"; expCtx.font = "bold 13px Arial";
+        expCtx.textAlign = "left";
+        expCtx.fillText("GPS: " + coordTxt, 30, 493);
+        expCtx.restore();
+    }
     let jpgDataUrl = "";
+    let usedFallback = false;
     try {
+        if (tileDrawFailed || tilesDrawn === 0) {
+            throw new Error("satellite-tiles-unavailable");
+        }
         jpgDataUrl = expCanvas.toDataURL("image/jpeg", 0.85);
     } catch (errExport) {
-        stEl.textContent = "⚠️ تعذر تصدير اللقطة (CORS). جرّب مزوّد Esri أو أعد تحميل البلاطات.";
-        stEl.style.color = "#f87171";
-        return;
+        try {
+            paintCleanGridFallback();
+            jpgDataUrl = expCanvas.toDataURL("image/jpeg", 0.85);
+            usedFallback = true;
+        } catch (errFallback) {
+            stEl.textContent = "⚠️ تعذر حفظ الرسم الجوي. أعد المحاولة بعد اكتمال تحميل العناصر.";
+            stEl.style.color = "#f87171";
+            return;
+        }
     }
-    stEl.textContent = "✅ معتمد في ورقة التقرير A4";
-    stEl.style.color = "#34d399";
+    if (usedFallback) {
+        stEl.textContent = "⚠️ الخلفية الجوية حُجبت من المصدر (CORS). تم حفظ الرسم التخطيطي فوق شبكة نظيفة بنجاح.";
+        stEl.style.color = "#fbbf24";
+    } else {
+        stEl.textContent = "✅ معتمد في ورقة التقرير A4";
+        stEl.style.color = "#34d399";
+    }
     persistAerialEditor();
     sendToStreamlit("streamlit:setComponentValue", {
         value: {
