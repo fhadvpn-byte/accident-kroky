@@ -576,6 +576,7 @@ def _snapshot_session() -> dict:
         except Exception:
             continue
         snap[ks] = packed
+    snap = _normalize_mapping_tables(snap)
     snap.update(_snapshot_media_explicit())
     snap.update(_snapshot_tab3_explicit())
     return snap
@@ -829,6 +830,7 @@ def restore_full_workspace() -> bool:
                 restored += 1
         restored += _force_restore_media(session, media if isinstance(media, dict) else {})
         restored += _force_restore_tab3(session, tab3 if isinstance(tab3, dict) else {})
+        _normalize_session_tables()
         return restored > 0
     except Exception:
         return False
@@ -1019,6 +1021,149 @@ def _from_json_safe(obj: Any) -> Any:
     return obj
 
 
+_PARTY_ID_COLUMN = "الهوية / الإقامة"
+_VEHICLE_SERIAL_COLUMN = "الرقم التسلسلي"
+_PARTY_ID_ALIASES = (
+    "الهوية / الإقامة",
+    "الهوية/الإقامة",
+    "رقم الهوية",
+    "الهوية",
+    "رقم الهوية / الإقامة",
+    "id_number",
+    "national_id",
+    "identity_number",
+)
+_VEHICLE_SERIAL_ALIASES = (
+    "الرقم التسلسلي",
+    "رقم التسلسل",
+    "التسلسلي",
+    "الرقم التسلسلي للمركبة",
+    "serial_number",
+    "sequence_number",
+    "vehicle_serial",
+)
+_ARABIC_DIGIT_MAP = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_PARTY_TABLE_KEYS = ("parties", "p1_parties_records")
+_VEHICLE_TABLE_KEYS = ("vehicles", "p1_vehicles_records")
+
+
+def _clean_id_or_serial_text(value: Any) -> str:
+    if value is None:
+        return ""
+    try:
+        import math
+        import pandas as pd
+
+        missing = pd.isna(value)
+        if bool(missing) and getattr(missing, "shape", None) is None:
+            return ""
+        if isinstance(value, float) and math.isnan(value):
+            return ""
+    except Exception:
+        pass
+    if isinstance(value, bool):
+        text = str(value).strip()
+    elif isinstance(value, int):
+        text = str(value)
+    elif isinstance(value, float):
+        text = str(int(value)) if value.is_integer() else str(value).strip()
+    else:
+        text = str(value).strip()
+    text = text.translate(_ARABIC_DIGIT_MAP).strip()
+    if text.lower() in ("none", "nan", "<na>", "nat"):
+        return ""
+    if text.endswith(".0") and text[:-2].isdigit():
+        text = text[:-2]
+    return text
+
+
+def _first_alias_text(row: Any, aliases: tuple[str, ...]) -> str:
+    if not isinstance(row, dict):
+        return ""
+    canonical = _clean_id_or_serial_text(row.get(aliases[0]))
+    if canonical:
+        return canonical
+    for key in aliases[1:]:
+        value = _clean_id_or_serial_text(row.get(key))
+        if value:
+            return value
+    return ""
+
+
+def _normalize_party_identity_row(row: Any) -> dict:
+    item = dict(row) if isinstance(row, dict) else {}
+    identity = _first_alias_text(item, _PARTY_ID_ALIASES)
+    item[_PARTY_ID_COLUMN] = identity
+    item["الهوية"] = identity
+    return item
+
+
+def _normalize_vehicle_serial_row(row: Any) -> dict:
+    item = dict(row) if isinstance(row, dict) else {}
+    item[_VEHICLE_SERIAL_COLUMN] = _first_alias_text(item, _VEHICLE_SERIAL_ALIASES)
+    return item
+
+
+def _normalize_party_rows(rows: Any) -> list:
+    if not isinstance(rows, list):
+        return []
+    return [_normalize_party_identity_row(row) for row in rows if isinstance(row, dict)]
+
+
+def _normalize_vehicle_rows(rows: Any) -> list:
+    if not isinstance(rows, list):
+        return []
+    return [_normalize_vehicle_serial_row(row) for row in rows if isinstance(row, dict)]
+
+
+def _normalize_mapping_tables(mapping: Any) -> Any:
+    if not isinstance(mapping, dict):
+        return mapping
+    out = dict(mapping)
+    for key in _PARTY_TABLE_KEYS:
+        if key in out:
+            packed = out.get(key)
+            if isinstance(packed, dict) and packed.get("__b_kind__") == "df":
+                packed = dict(packed)
+                packed["records"] = _normalize_party_rows(packed.get("records") or [])
+                out[key] = packed
+            elif isinstance(packed, list):
+                out[key] = _normalize_party_rows(packed)
+    for key in _VEHICLE_TABLE_KEYS:
+        if key in out:
+            packed = out.get(key)
+            if isinstance(packed, dict) and packed.get("__b_kind__") == "df":
+                packed = dict(packed)
+                packed["records"] = _normalize_vehicle_rows(packed.get("records") or [])
+                out[key] = packed
+            elif isinstance(packed, list):
+                out[key] = _normalize_vehicle_rows(packed)
+    nested = out.get("page1_data")
+    if isinstance(nested, dict):
+        out["page1_data"] = _normalize_mapping_tables(nested)
+    session = out.get("session")
+    if isinstance(session, dict):
+        out["session"] = _normalize_mapping_tables(session)
+    return out
+
+
+def _normalize_session_tables() -> None:
+    for key in _PARTY_TABLE_KEYS:
+        rows = st.session_state.get(key)
+        if isinstance(rows, list):
+            try:
+                st.session_state[key] = _normalize_party_rows(rows)
+            except Exception:
+                pass
+    for key in _VEHICLE_TABLE_KEYS:
+        rows = st.session_state.get(key)
+        if isinstance(rows, list):
+            try:
+                st.session_state[key] = _normalize_vehicle_rows(rows)
+            except Exception:
+                pass
+
+
 def _party_names_from_session() -> str:
     rows = st.session_state.get("p1_parties_records") or st.session_state.get("parties") or []
     names: list[str] = []
@@ -1075,6 +1220,7 @@ def default_archive_title(accident_number: str = "", location: str = "") -> str:
 
 def build_archive_payload() -> dict:
     """لقطة كاملة قابلة للحفظ في payload_json دون المساس بمسار pickle الحالي."""
+    _normalize_session_tables()
     snap = _snapshot_session()
     for widget_key, saved_key in _SAVED_ACC_KEY_MAP.items():
         widget_val = st.session_state.get(widget_key)
@@ -1090,6 +1236,7 @@ def build_archive_payload() -> dict:
         if packed is None and st.session_state.get(key) is not None:
             continue
         snap[key] = packed
+    snap = _normalize_mapping_tables(snap)
     return {
         "version": 1,
         "session": _to_json_safe(snap),
@@ -1297,6 +1444,7 @@ def apply_archive_payload(payload: dict) -> bool:
             pass
     if str(st.session_state.get("aerial_sketch_data_url") or "").startswith("data:"):
         st.session_state["aerial_data_url"] = st.session_state.get("aerial_sketch_data_url")
+    _normalize_session_tables()
     return restored > 0
 
 
@@ -1536,35 +1684,46 @@ def _map_estidlal_payload(payload: dict) -> dict:
         if not isinstance(row, dict):
             continue
         if "الاسم" in row:
-            parties.append(row)
+            parties.append(_normalize_party_identity_row(row))
             continue
         parties.append(
-            {
-                "الطرف": f"الطرف {index}",
-                "الاسم": str(row.get("name") or "").strip(),
-                "الهوية": str(row.get("id_number") or "").strip(),
-                "المشاركة": str(row.get("role") or "").strip(),
-                "الحالة": str(row.get("health_status") or "").strip(),
-                "التأهيل": str(row.get("license_type") or "").strip(),
-            }
+            _normalize_party_identity_row(
+                {
+                    "الطرف": f"الطرف {index}",
+                    "الاسم": str(row.get("name") or "").strip(),
+                    "الهوية / الإقامة": _first_alias_text(row, _PARTY_ID_ALIASES),
+                    "الهوية": _first_alias_text(row, _PARTY_ID_ALIASES),
+                    "المشاركة": str(row.get("role") or "").strip(),
+                    "الحالة": str(row.get("health_status") or "").strip(),
+                    "التأهيل": str(row.get("license_type") or "").strip(),
+                    "id_number": row.get("id_number"),
+                    "national_id": row.get("national_id"),
+                    "identity_number": row.get("identity_number"),
+                }
+            )
         )
     vehicles = []
     for index, row in enumerate(bits["vehicles"], start=1):
         if not isinstance(row, dict):
             continue
         if "نوع المركبة" in row or "رقم اللوحة" in row:
-            vehicles.append(row)
+            vehicles.append(_normalize_vehicle_serial_row(row))
             continue
         vehicles.append(
-            {
-                "الطرف": f"الطرف {index}",
-                "نوع المركبة": str(row.get("vehicle_type") or row.get("make") or "").strip(),
-                "رقم اللوحة": str(row.get("plate") or "").strip(),
-                "الرقم التسلسلي": "",
-                "نوع الترخيص": "",
-                "التأمين": str(row.get("insurance_status") or "").strip(),
-                "ملكية المركبة": str(row.get("owner") or "").strip(),
-            }
+            _normalize_vehicle_serial_row(
+                {
+                    "الطرف": f"الطرف {index}",
+                    "نوع المركبة": str(row.get("vehicle_type") or row.get("make") or "").strip(),
+                    "رقم اللوحة": str(row.get("plate") or "").strip(),
+                    "الرقم التسلسلي": _first_alias_text(row, _VEHICLE_SERIAL_ALIASES),
+                    "نوع الترخيص": "",
+                    "التأمين": str(row.get("insurance_status") or "").strip(),
+                    "ملكية المركبة": str(row.get("owner") or "").strip(),
+                    "serial_number": row.get("serial_number"),
+                    "sequence_number": row.get("sequence_number"),
+                    "vehicle_serial": row.get("vehicle_serial"),
+                }
+            )
         )
     report = payload.get("report") if isinstance(payload.get("report"), dict) else {}
     sketch = payload.get("sketch") if isinstance(payload.get("sketch"), dict) else {}
@@ -1629,6 +1788,8 @@ def _candidate_from_document(data: dict, source: str, stamp: str, sort_ts: float
     else:
         session = dict(data)
         flat = dict(session)
+    session = _normalize_mapping_tables(session)
+    flat = _normalize_mapping_tables(flat)
     bits = _legacy_accident_bits(flat)
     if not _legacy_has_substance(bits):
         return None
