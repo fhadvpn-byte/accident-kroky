@@ -2276,7 +2276,7 @@ PAGE1_STATIC_KEYS = {
     "p1_acc_date": "",
     "p1_acc_time": "",
     "p1_acc_location": "",
-    "p1_acc_type": "تصادم",
+    "p1_acc_type": "تصادم مركبتين",
     "p1_acc_injuries": 0,
     "p1_acc_deaths": 0,
     "p1_acc_weather": "صحو",
@@ -3842,15 +3842,6 @@ def sync_page1_to_vault(
         if key not in st.session_state:
             continue
         new_val = st.session_state[key]
-        old_val = vault.get(key)
-        if (
-            not allow_blank_overwrite
-            and key in PAGE1_CORE_TEXT_KEYS
-            and key not in st.session_state
-            and _is_blank_p1_value(new_val)
-            and not _is_blank_p1_value(old_val)
-        ):
-            continue
         vault[key] = _clone_page1_value(new_val)
     if not write_disk:
         return

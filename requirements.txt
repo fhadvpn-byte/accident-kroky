@@ -1,6 +1,6 @@
 streamlit
 pandas
 pillow
-reportlab
-google-generativeai
 requests
+hijridate
+opencv-python-headless
