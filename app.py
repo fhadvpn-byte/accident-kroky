@@ -8571,6 +8571,176 @@ def _reset_new_accident():
     except OSError:
         pass
 
+
+def _rebuild_page1_vault_from_session() -> None:
+    vault = dict(st.session_state.get("_p1_vault") or {})
+    defaults = globals().get("ALL_PAGE1_DEFAULTS") or {}
+    for key in defaults:
+        if key in st.session_state:
+            try:
+                vault[key] = _clone_page1_value(st.session_state.get(key))
+            except Exception:
+                vault[key] = st.session_state.get(key)
+    st.session_state["_p1_vault"] = vault
+    st.session_state.pop("_p1_pending_load", None)
+
+
+def _apply_pending_archive_actions() -> None:
+    """استرجاع الأرشيف أو بدء ملف جديد قبل رسم التبويبات والودجات."""
+    if st.session_state.pop("_pending_archive_new_file", False):
+        _reset_new_accident()
+        st.session_state.pop("_bayyinah_open_archive_id", None)
+        init_and_restore_page1_state()
+        _rebuild_page1_vault_from_session()
+        st.session_state["_archive_flash"] = "تم بدء ملف حادث جديد."
+        return
+    pending_id = st.session_state.pop("_pending_archive_load_id", None)
+    if pending_id in (None, ""):
+        return
+    try:
+        record_id = int(pending_id)
+    except (TypeError, ValueError):
+        st.session_state["_archive_flash_error"] = "معرّف ملف الأرشيف غير صالح."
+        return
+    record = _bayyinah_persist.get_archive_record(record_id)
+    if not record:
+        st.session_state["_archive_flash_error"] = "تعذر العثور على الملف في أرشيف هذا القسم."
+        return
+    _reset_new_accident()
+    _bayyinah_persist.apply_archive_payload(record.get("payload") or {})
+    st.session_state["_bayyinah_open_archive_id"] = int(record["id"])
+    _rebuild_page1_vault_from_session()
+    try:
+        perform_manual_save(show_toast=False)
+    except Exception:
+        try:
+            _bayyinah_persist.save_full_workspace(reason="archive_open")
+        except Exception:
+            pass
+    st.session_state["_archive_flash"] = f"تم فتح الملف رقم {record_id} من الأرشيف."
+
+
+def render_bayyinah_archive_panel() -> None:
+    """واجهة أرشيف ملفات بيّنة أعلى الواجهة الرئيسية."""
+    try:
+        _bayyinah_persist.init_archive_db()
+    except Exception:
+        pass
+    flash = st.session_state.pop("_archive_flash", None)
+    flash_error = st.session_state.pop("_archive_flash_error", None)
+    open_id = st.session_state.get("_bayyinah_open_archive_id")
+    with st.container(key="bayyinah_archive_panel"):
+        st.markdown("### أرشيف ملفات بيّنة")
+        if open_id:
+            st.caption(f"الملف المفتوح حالياً من الأرشيف: {open_id}")
+        if flash:
+            st.success(str(flash))
+        if flash_error:
+            st.error(str(flash_error))
+        if st.session_state.pop("_pending_clear_archive_delete_confirm", False):
+            st.session_state.pop("_bayyinah_archive_delete_confirm", None)
+        custom_title = st.text_input(
+            "عنوان الملف (اختياري)",
+            key="_bayyinah_archive_custom_title",
+            placeholder="يُولَّد تلقائياً من رقم الحادث والموقع إن تُرك فارغاً",
+        )
+        btn_save, btn_new, btn_delete = st.columns(3)
+        with btn_save:
+            if st.button("حفظ / تحديث الملف في الأرشيف", key="_bayyinah_archive_save_btn", type="primary", width="stretch"):
+                try:
+                    perform_manual_save(show_toast=False)
+                except Exception:
+                    pass
+                try:
+                    saved_id = _bayyinah_persist.save_archive_record(
+                        custom_title=custom_title,
+                        open_archive_id=open_id,
+                    )
+                    st.session_state["_bayyinah_open_archive_id"] = int(saved_id)
+                    st.session_state["_archive_flash"] = f"تم حفظ الملف في الأرشيف برقم {saved_id}."
+                except Exception as error:
+                    st.session_state["_archive_flash_error"] = f"تعذر حفظ الأرشيف: {error}"
+                st.rerun()
+        with btn_new:
+            if st.button("ملف حادث جديد", key="_bayyinah_archive_new_btn", width="stretch"):
+                st.session_state["_pending_archive_new_file"] = True
+                st.rerun()
+        with btn_delete:
+            confirm_delete = st.checkbox(
+                "تأكيد حذف الملف المحدد",
+                key="_bayyinah_archive_delete_confirm",
+            )
+            if st.button("حذف الملف المحدد من الأرشيف", key="_bayyinah_archive_delete_btn", width="stretch"):
+                if not confirm_delete:
+                    st.warning("فعّل خانة التأكيد قبل حذف الملف من الأرشيف.")
+                else:
+                    choice_label = str(st.session_state.get("_bayyinah_archive_open_choice") or "")
+                    target_id = None
+                    if choice_label:
+                        try:
+                            target_id = int(str(choice_label).split(" - ", 1)[0])
+                        except (TypeError, ValueError):
+                            target_id = None
+                    if target_id is None and open_id:
+                        target_id = int(open_id)
+                    if not target_id:
+                        st.warning("اختر ملفاً من القائمة قبل الحذف.")
+                    elif _bayyinah_persist.delete_archive_record(int(target_id)):
+                        if int(open_id or 0) == int(target_id):
+                            st.session_state.pop("_bayyinah_open_archive_id", None)
+                        st.session_state["_archive_flash"] = f"تم حذف الملف رقم {target_id} من الأرشيف."
+                        st.session_state["_pending_clear_archive_delete_confirm"] = True
+                        st.rerun()
+                    else:
+                        st.error("تعذر حذف الملف من الأرشيف.")
+        st.markdown("##### بحث في أرشيف ملفات بيّنة")
+        query = st.text_input(
+            "بحث في أرشيف ملفات بيّنة",
+            key="_bayyinah_archive_query",
+            placeholder="العنوان أو رقم الحادث أو الرقم الأمني أو أسماء الأطراف أو التاريخ",
+            label_visibility="collapsed",
+        )
+        rows = _bayyinah_persist.list_archive_records(query)
+        if rows:
+            view = pd.DataFrame(rows)[
+                ["id", "title", "accident_number", "security_number", "party_names", "updated_at"]
+            ]
+            st.dataframe(
+                view,
+                hide_index=True,
+                width="stretch",
+                alt="أرشيف ملفات بيّنة المحفوظة",
+                column_config={
+                    "id": "م",
+                    "title": "عنوان الملف",
+                    "accident_number": "رقم الحادث",
+                    "security_number": "الرقم الأمني",
+                    "party_names": "أسماء الأطراف",
+                    "updated_at": "آخر تحديث",
+                },
+            )
+        else:
+            st.info("لا توجد ملفات مطابقة في أرشيف هذا القسم.")
+        st.markdown("##### فتح ملف محفوظ من الأرشيف")
+        labels = [
+            f"{row.get('id')} - {row.get('accident_number') or ''} - {row.get('title') or 'ملف بيّنة'}"
+            for row in rows
+        ]
+        mapping = {label: int(row["id"]) for label, row in zip(labels, rows)}
+        if labels:
+            choice = st.selectbox(
+                "فتح ملف محفوظ من الأرشيف",
+                labels,
+                key="_bayyinah_archive_open_choice",
+                label_visibility="collapsed",
+            )
+            if st.button("فتح الملف المحدد من الأرشيف", key="_bayyinah_archive_open_btn", type="primary", width="stretch"):
+                st.session_state["_pending_archive_load_id"] = mapping.get(choice)
+                st.rerun()
+        else:
+            st.caption("لا يوجد ملف لفتحه ضمن نتائج البحث الحالية.")
+
+
 def _absorb_groq_env():
     """فحص خفيف لملف .env داخل مجلد التطبيق فقط — بلا مسح جذور السيرفر."""
     if os.getenv("GROQ_API_KEY"):
@@ -10620,13 +10790,14 @@ def _render_department_login_gate() -> None:
     st.html(
         """
         <style>
+        @media screen {
         /* بوابة الدخول فقط: إخفاء القائمة أثناء شاشة PIN */
         [data-testid="stSidebar"],
         [data-testid="stSidebarCollapsedControl"],
         [data-testid="collapsedControl"] { display: none !important; }
         [data-testid="stHeader"] { background: transparent !important; }
         .stApp, [data-testid="stAppViewContainer"] {
-            background: #0a192f !important;
+            background: #f4f7fb !important;
         }
         [data-testid="stMainBlockContainer"],
         .main .block-container {
@@ -10642,10 +10813,10 @@ def _render_department_login_gate() -> None:
             margin: 0 auto !important;
             padding: 26px 22px 22px !important;
             border-radius: 18px !important;
-            background: linear-gradient(160deg, #0b1f33 0%, #12324d 55%, #0f2740 100%) !important;
-            border: 1px solid rgba(125, 211, 252, 0.35) !important;
-            box-shadow: 0 18px 40px rgba(2, 12, 27, 0.45) !important;
-            color: #e2e8f0 !important;
+            background: #ffffff !important;
+            border: 1px solid #dbe3ee !important;
+            box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08) !important;
+            color: #0f172a !important;
             box-sizing: border-box !important;
         }
         .st-key-bayyinah_login_card [data-testid="stVerticalBlock"] {
@@ -10656,12 +10827,12 @@ def _render_department_login_gate() -> None:
             font-size: 1.28rem !important;
             line-height: 1.45 !important;
             margin: 10px 0 6px !important;
-            color: #f8fafc !important;
+            color: #0f172a !important;
             font-weight: 800 !important;
             text-align: center !important;
         }
         .st-key-bayyinah_login_card p {
-            color: #cbd5e1 !important;
+            color: #334155 !important;
             margin: 0 0 10px !important;
             font-size: 0.95rem !important;
             text-align: center !important;
@@ -10679,8 +10850,8 @@ def _render_department_login_gate() -> None:
         }
         .st-key-bayyinah_login_card [data-testid="stForm"] {
             width: 100% !important;
-            border: 1px solid rgba(125, 211, 252, 0.28) !important;
-            background: rgba(8, 25, 48, 0.45) !important;
+            border: 1px solid #dbe3ee !important;
+            background: #f8fafc !important;
             padding: 12px !important;
         }
         .st-key-bayyinah_login_card [data-testid="stTextInput"] input {
@@ -10714,6 +10885,7 @@ def _render_department_login_gate() -> None:
             .st-key-bayyinah_login_card [data-testid="stImage"] img {
                 width: 84px !important;
             }
+        }
         }
         </style>
         """
@@ -10820,6 +10992,7 @@ except Exception:
 import bayyinah_persistence as _bayyinah_persist
 import bayyinah_a4_fitter as _bayyinah_a4
 _bayyinah_persist.set_active_dept(_active_login_dept)
+_bayyinah_persist.init_archive_db(_active_login_dept)
 _bayyinah_persist.activate(__file__)
 _bayyinah_a4.install_report_fitter()
 # === BAYYINAH_PERSIST_HOOK_END ===
@@ -11971,6 +12144,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 init_and_load_state()
 init_and_restore_page1_state()
+_apply_pending_archive_actions()
 _maybe_seed_araq_accident_once()
 _maybe_apply_araq_speed_rule()
 _hold_tab_fields_across_pages()
@@ -17366,6 +17540,7 @@ with header_slot:
     _save_banner = st.session_state.pop("_save_success_banner", None)
     if _save_banner:
         st.success(f"تم الحفظ بنجاح — آخر حفظ: {_save_banner}")
+    render_bayyinah_archive_panel()
 
 # --- MultiSelect كحلي مطفي بأعلى أولوية (واجهة فقط — لا يمس A4) ---
 st.markdown("""<style id="final-matte-multiselect-navy">
@@ -17473,4 +17648,348 @@ except Exception:
     pass
 # لا finalize_run / autosave — الحفظ فقط بزر 💾
 notify_bayyinah_ready()
+
+# واجهة الشاشة فقط: RTL وتنسيق فاتح. لا يمس @media print ولا @page ولا قوالب A4.
+st.markdown(
+    """
+<style id="bayyinah-screen-ui-rtl">
+@media screen {
+  html, body, .stApp,
+  [data-testid="stAppViewContainer"],
+  [data-testid="stMain"],
+  [data-testid="stHeader"] {
+    direction: rtl !important;
+    text-align: right !important;
+    background: #f4f7fb !important;
+    color: #0f172a !important;
+  }
+  [data-testid="stMainBlockContainer"],
+  .main .block-container {
+    background: transparent !important;
+  }
+  section[data-testid="stSidebar"] {
+    direction: rtl !important;
+    text-align: right !important;
+    box-sizing: border-box !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-left: 1px solid #dbe3ee !important;
+    padding: 14px 18px 22px 16px !important;
+  }
+  section[data-testid="stSidebar"] > div,
+  section[data-testid="stSidebar"] [data-testid="stSidebarContent"],
+  section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+    box-sizing: border-box !important;
+    padding-right: 4px !important;
+    padding-left: 4px !important;
+  }
+  h1, h2, h3, h4, h5, h6,
+  p, label, li, span,
+  [data-testid="stMarkdownContainer"],
+  [data-testid="stMarkdownContainer"] *,
+  [data-testid="stWidgetLabel"],
+  [data-testid="stWidgetLabel"] p,
+  [data-testid="stCaptionContainer"],
+  [data-testid="stCaptionContainer"] p,
+  [data-testid="stHeading"] * {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+    text-align: right !important;
+  }
+  .st-key-bayyinah_login_card h1,
+  .st-key-bayyinah_login_card p,
+  .st-key-bayyinah_archive_panel h3,
+  .st-key-bayyinah_archive_panel h5 {
+    text-align: right !important;
+  }
+  .st-key-bayyinah_login_card h1,
+  .st-key-bayyinah_login_card p {
+    text-align: center !important;
+  }
+  input, textarea, select,
+  [data-baseweb="input"] input,
+  [data-baseweb="textarea"] textarea,
+  [data-testid="stTextInput"] input,
+  [data-testid="stTextArea"] textarea,
+  [data-testid="stNumberInput"] input,
+  [data-testid="stSelectbox"] div,
+  [data-baseweb="select"] > div {
+    direction: rtl !important;
+    text-align: right !important;
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+    background: #ffffff !important;
+    border-color: #dbe3ee !important;
+  }
+  [data-testid="stTextInput"] div[data-baseweb="input"],
+  [data-testid="stNumberInput"] div[data-baseweb="input"],
+  [data-testid="stSelectbox"] div[data-baseweb="select"] > div,
+  [data-testid="stMultiSelect"] div[data-baseweb="select"] > div,
+  div[data-baseweb="textarea"] {
+    background: #ffffff !important;
+    border: 1px solid #dbe3ee !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+  }
+  [data-baseweb="popover"],
+  [data-baseweb="menu"],
+  [data-baseweb="select"] ul,
+  ul[role="listbox"] {
+    direction: rtl !important;
+    text-align: right !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  [data-baseweb="popover"] li,
+  [data-baseweb="menu"] li,
+  ul[role="listbox"] li,
+  [role="option"] {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+    background: #ffffff !important;
+    text-align: right !important;
+  }
+  [data-testid="stAlert"],
+  [data-testid="stAlert"] *,
+  .stAlert, .stAlert * {
+    direction: rtl !important;
+    text-align: right !important;
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+  }
+  [data-testid="stDataFrame"],
+  [data-testid="stTable"],
+  [data-testid="stDataEditor"] {
+    direction: rtl !important;
+    text-align: right !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .stTabs [data-baseweb="tab-list"],
+  .stTabs [role="tablist"] {
+    direction: rtl !important;
+    gap: 8px !important;
+    background: #ffffff !important;
+    border: 1px solid #dbe3ee !important;
+    border-radius: 12px !important;
+    padding: 6px !important;
+  }
+  .stTabs [data-baseweb="tab"],
+  .stTabs [role="tab"] {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+    background: #f4f7fb !important;
+    border-radius: 10px !important;
+    padding: 8px 14px !important;
+    font-weight: 700 !important;
+  }
+  .stTabs [aria-selected="true"] {
+    background: #155e95 !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+  }
+  .stTabs [aria-selected="true"] * {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+  }
+  [data-testid="stVerticalBlockBorderWrapper"],
+  [data-testid="stForm"],
+  .st-key-bayyinah_archive_panel,
+  .st-key-glow-dept,
+  .st-key-glow-officers,
+  .glow-container {
+    background: #ffffff !important;
+    border: 1px solid #dbe3ee !important;
+    border-radius: 14px !important;
+    color: #0f172a !important;
+  }
+  .st-key-bayyinah_archive_panel {
+    padding: 14px 16px 16px !important;
+    margin: 8px 0 14px !important;
+  }
+  html body div#root button[kind="secondary"],
+  html body div#root button[data-testid="stBaseButton-secondary"],
+  html body div#root button[data-testid="stBaseButton-secondaryFormSubmit"] {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+    border: 1px solid #dbe3ee !important;
+    font-weight: 700 !important;
+  }
+  html body div#root button[kind="secondary"] *,
+  html body div#root button[data-testid="stBaseButton-secondary"] *,
+  html body div#root button[data-testid="stBaseButton-secondaryFormSubmit"] * {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+  }
+  html body div#root button[kind="primary"],
+  html body div#root button[data-testid="stBaseButton-primary"],
+  html body div#root button[data-testid="stBaseButton-primaryFormSubmit"] {
+    background: #155e95 !important;
+    background-color: #155e95 !important;
+    background-image: none !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    border: 1px solid #155e95 !important;
+    font-weight: 800 !important;
+  }
+  html body div#root button[kind="primary"]:hover,
+  html body div#root button[data-testid="stBaseButton-primary"]:hover,
+  html body div#root button[data-testid="stBaseButton-primaryFormSubmit"]:hover {
+    background: #0f4c81 !important;
+    background-color: #0f4c81 !important;
+    border-color: #0f4c81 !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+  }
+  html body div#root button[kind="primary"] *,
+  html body div#root button[data-testid="stBaseButton-primary"] *,
+  html body div#root button[data-testid="stBaseButton-primaryFormSubmit"] * {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+  }
+  .bayyinah-cmd-bar {
+    background: #ffffff !important;
+    background-image: none !important;
+    border: 1px solid #dbe3ee !important;
+    box-shadow: none !important;
+    color: #0f172a !important;
+  }
+  .bayyinah-cmd-title,
+  .bayyinah-cmd-title span,
+  .bayyinah-cmd-bar span {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+  }
+  .bayyinah-status-pill {
+    color: #0f4c81 !important;
+    -webkit-text-fill-color: #0f4c81 !important;
+    background: #e8eef6 !important;
+    border-color: #dbe3ee !important;
+  }
+  div[data-testid="stMultiSelect"] span[data-baseweb="tag"],
+  div[data-testid="stMultiSelect"] [data-baseweb="tag"],
+  [data-testid="stMultiSelect"] span[data-baseweb="tag"],
+  span[data-baseweb="tag"] {
+    background: #e8eef6 !important;
+    background-color: #e8eef6 !important;
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+    border: 1px solid #dbe3ee !important;
+  }
+  div[data-testid="stMultiSelect"] span[data-baseweb="tag"] *,
+  [data-testid="stMultiSelect"] span[data-baseweb="tag"] *,
+  [data-baseweb="tag"] span {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+  }
+  [data-testid="stSelectbox"] .react-aria-ComboBox > div,
+  [data-testid="stSelectbox"] [data-baseweb="select"] > div,
+  [data-testid="stSelectboxVirtualDropdown"],
+  div[data-testid="stMultiSelect"] div[data-baseweb="select"] > div,
+  [data-testid="stMultiSelect"] [data-baseweb="select"] > div,
+  [data-testid="stMultiSelect"] .react-aria-ComboBox > div,
+  [data-testid="stMultiSelectVirtualDropdown"],
+  [data-testid="stNumberInputContainer"] {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+    border: 1px solid #dbe3ee !important;
+    box-shadow: none !important;
+  }
+  [data-testid="stSelectbox"] input,
+  [data-testid="stMultiSelect"] input,
+  [data-testid="stSelectbox"] .react-aria-ComboBox > div *,
+  [data-testid="stMultiSelect"] [data-baseweb="select"] > div * {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+  }
+  [data-baseweb="popover"] li:hover,
+  [data-baseweb="popover"] li:hover *,
+  [role="option"]:hover,
+  [role="option"]:hover *,
+  [role="option"][aria-selected="true"],
+  [role="option"][aria-selected="true"] *,
+  li[role="option"]:hover *,
+  li[role="option"][aria-selected="true"] * {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+    background: #e8eef6 !important;
+  }
+  [data-testid="stRadioOption"],
+  [data-testid="stRadio"] [role="radiogroup"] label,
+  div[role="radiogroup"] label[data-baseweb="radio"] {
+    background: #ffffff !important;
+    background-image: none !important;
+    border: 1px solid #dbe3ee !important;
+    border-radius: 10px !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+  }
+  [data-testid="stRadio"] [role="radiogroup"] label *,
+  [data-testid="stRadioOption"] *,
+  div[role="radiogroup"] label[data-baseweb="radio"] *,
+  div[role="radiogroup"] label[data-baseweb="radio"] p,
+  div[role="radiogroup"] label[data-baseweb="radio"] span {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+  }
+  [data-testid="stRadioOption"]:has(input:checked),
+  [data-testid="stRadio"] label:has(input:checked),
+  [data-testid="stRadio"] [aria-checked="true"],
+  div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) {
+    background: #155e95 !important;
+    background-image: none !important;
+    border: 1px solid #155e95 !important;
+    color: #ffffff !important;
+    box-shadow: none !important;
+  }
+  [data-testid="stRadio"] label:has(input:checked) *,
+  [data-testid="stRadioOption"]:has(input:checked) *,
+  div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) *,
+  div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) p,
+  div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) span {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+  }
+  [data-testid="stCheckbox"] label {
+    background: #ffffff !important;
+    background-image: none !important;
+    border: 1px solid #dbe3ee !important;
+    border-radius: 10px !important;
+    color: #0f172a !important;
+  }
+  [data-testid="stCheckbox"] label * {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+  }
+  [data-testid="stCheckbox"] label:has(input:checked),
+  [data-testid="stCheckbox"] [aria-checked="true"] {
+    background: #e8eef6 !important;
+    border: 1px solid #155e95 !important;
+    color: #0f172a !important;
+  }
+  [data-testid="stCheckbox"] label:has(input:checked) * {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+  }
+  [data-testid="stFileUploaderDropzone"] {
+    background: #ffffff !important;
+    border: 1.5px dashed #dbe3ee !important;
+    color: #0f172a !important;
+  }
+  [data-testid="stFileUploaderDropzone"] span,
+  [data-testid="stFileUploaderDropzone"] small,
+  [data-testid="stFileUploaderDropzone"] div {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+  }
+}
+</style>
+    """,
+    unsafe_allow_html=True,
+)
 

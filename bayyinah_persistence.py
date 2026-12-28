@@ -1,12 +1,15 @@
 """حفظ/استرجاع كامل لحالة بينة في مجلد محلي مخفي (.bayyinah_persistence/)."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
 import os
 import pickle
+import sqlite3
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -869,3 +872,424 @@ def finalize_run() -> None:
 def on_tab_change() -> None:
     """معطّل: لا حفظ قرصي عند التنقل — ثبات التبويبات وسرعة لحظية."""
     return
+
+
+# === أرشيف ملفات بيّنة (SQLite داخل قاعدة القسم الحالية) ===
+_ARCHIVE_TABLE = "bayyinah_archive"
+_ARCHIVE_COLUMNS = (
+    "id",
+    "title",
+    "accident_number",
+    "security_number",
+    "party_names",
+    "payload_json",
+    "updated_at",
+)
+_ARCHIVE_SNAPSHOT_EXTRA_KEYS = (
+    "p1_acc_number",
+    "p1_acc_location",
+    "p1_acc_cause",
+    "p1_acc_type",
+    "p1_acc_weather",
+    "p1_acc_injuries",
+    "p1_acc_deaths",
+    "p1_acc_date",
+    "p1_acc_time",
+    "p1_parties_records",
+    "p1_vehicles_records",
+    "parties",
+    "vehicles",
+    "_persisted_companion_vehicles",
+    "_persisted_vehicle_ownership",
+    "sketch_data_url",
+    "aerial_sketch_data_url",
+    "aerial_data_url",
+    "saved_opinion_text",
+    "liability_html",
+    "legal_opinion",
+    "selected_articles",
+    "accident_results",
+    "technical_description",
+)
+
+
+def archive_db_path(dept_id: str | None = None) -> Path:
+    """مسار SQLite الحالي للقسم: العارضة في الجذر، وغيرها داخل workspace_{id}."""
+    dept = str(dept_id or _active_dept_id or "ardah").strip() or "ardah"
+    if dept == "ardah":
+        return _APP_ROOT / "bayyinah_ardah.db"
+    return tenant_root(dept) / f"bayyinah_{dept}.db"
+
+
+def _archive_now() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _connect_archive(dept_id: str | None = None) -> sqlite3.Connection:
+    db_path = archive_db_path(dept_id)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _ensure_archive_schema(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS {_ARCHIVE_TABLE} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL DEFAULT '',
+            accident_number TEXT NOT NULL DEFAULT '',
+            security_number TEXT NOT NULL DEFAULT '',
+            party_names TEXT NOT NULL DEFAULT '',
+            payload_json TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
+    existing = {row[1] for row in conn.execute(f"PRAGMA table_info({_ARCHIVE_TABLE})").fetchall()}
+    alters = {
+        "title": "TEXT NOT NULL DEFAULT ''",
+        "accident_number": "TEXT NOT NULL DEFAULT ''",
+        "security_number": "TEXT NOT NULL DEFAULT ''",
+        "party_names": "TEXT NOT NULL DEFAULT ''",
+        "payload_json": "TEXT NOT NULL DEFAULT ''",
+        "updated_at": "TEXT NOT NULL DEFAULT ''",
+    }
+    for column, decl in alters.items():
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {_ARCHIVE_TABLE} ADD COLUMN {column} {decl}")
+    conn.execute(
+        f"CREATE INDEX IF NOT EXISTS idx_bayyinah_archive_accident ON {_ARCHIVE_TABLE}(accident_number)"
+    )
+    conn.execute(
+        f"CREATE INDEX IF NOT EXISTS idx_bayyinah_archive_updated ON {_ARCHIVE_TABLE}(updated_at)"
+    )
+
+
+def init_archive_db(dept_id: str | None = None) -> Path:
+    conn = _connect_archive(dept_id)
+    try:
+        _ensure_archive_schema(conn)
+        conn.commit()
+    finally:
+        conn.close()
+    return archive_db_path(dept_id)
+
+
+def _to_json_safe(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        kind = obj.get("__b_kind__")
+        if kind in ("bytes", "pil") and isinstance(obj.get("data"), (bytes, bytearray)):
+            packed = dict(obj)
+            packed["data"] = base64.b64encode(bytes(obj["data"])).decode("ascii")
+            packed["__b64__"] = True
+            return packed
+        if kind == "file" and isinstance(obj.get("data"), (bytes, bytearray)):
+            packed = dict(obj)
+            packed["data"] = base64.b64encode(bytes(obj["data"])).decode("ascii")
+            packed["__b64__"] = True
+            return packed
+        return {str(k): _to_json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_to_json_safe(v) for v in obj]
+    if isinstance(obj, (bytes, bytearray)):
+        return {"__b_kind__": "bytes", "data": base64.b64encode(bytes(obj)).decode("ascii"), "__b64__": True}
+    return obj
+
+
+def _from_json_safe(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        if obj.get("__b64__") and isinstance(obj.get("data"), str):
+            restored = dict(obj)
+            try:
+                restored["data"] = base64.b64decode(obj["data"].encode("ascii"))
+            except Exception:
+                restored["data"] = b""
+            restored.pop("__b64__", None)
+            return restored
+        return {k: _from_json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_from_json_safe(v) for v in obj]
+    return obj
+
+
+def _party_names_from_session() -> str:
+    rows = st.session_state.get("p1_parties_records") or st.session_state.get("parties") or []
+    names: list[str] = []
+    if isinstance(rows, list):
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            name = str(row.get("الاسم") or "").strip()
+            if name and name not in names:
+                names.append(name)
+    if not names:
+        for idx in range(1, 9):
+            name = str(st.session_state.get(f"p1_party_name_{idx}") or "").strip()
+            if name and name not in names:
+                names.append(name)
+    return " | ".join(names)
+
+
+def _archive_accident_number() -> str:
+    return str(
+        st.session_state.get("p1_acc_number")
+        or st.session_state.get("saved_acc_number")
+        or ""
+    ).strip()
+
+
+def _archive_location() -> str:
+    return str(
+        st.session_state.get("p1_acc_location")
+        or st.session_state.get("saved_acc_location")
+        or st.session_state.get("acc_loc_value")
+        or ""
+    ).strip()
+
+
+def _archive_security_number() -> str:
+    for key in (
+        "security_number",
+        "p1_security_number",
+        "saved_security_number",
+        "acc_security_number",
+    ):
+        value = str(st.session_state.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def default_archive_title(accident_number: str = "", location: str = "") -> str:
+    number = str(accident_number or _archive_accident_number() or "بدون رقم").strip() or "بدون رقم"
+    place = str(location or _archive_location() or "بدون موقع").strip() or "بدون موقع"
+    return f"حادث {number} — {place}"
+
+
+def build_archive_payload() -> dict:
+    """لقطة كاملة قابلة للحفظ في payload_json دون المساس بمسار pickle الحالي."""
+    snap = _snapshot_session()
+    for widget_key, saved_key in _SAVED_ACC_KEY_MAP.items():
+        widget_val = st.session_state.get(widget_key)
+        if widget_val is not None and not (isinstance(widget_val, str) and not str(widget_val).strip()):
+            snap[saved_key] = widget_val
+            snap[widget_key] = widget_val
+        elif saved_key in st.session_state:
+            snap[widget_key] = st.session_state.get(saved_key)
+    for key in _ARCHIVE_SNAPSHOT_EXTRA_KEYS:
+        if key not in st.session_state:
+            continue
+        packed = _pack_obj(st.session_state.get(key))
+        if packed is None and st.session_state.get(key) is not None:
+            continue
+        snap[key] = packed
+    return {
+        "version": 1,
+        "session": _to_json_safe(snap),
+        "media": _to_json_safe(_snapshot_media_explicit()),
+        "tab3": _to_json_safe(_snapshot_tab3_explicit()),
+        "meta": {
+            "accident_number": _archive_accident_number(),
+            "location": _archive_location(),
+            "security_number": _archive_security_number(),
+            "party_names": _party_names_from_session(),
+        },
+    }
+
+
+def save_archive_record(
+    custom_title: str = "",
+    open_archive_id: int | None = None,
+    dept_id: str | None = None,
+) -> int:
+    """يحفظ أو يحدّث سجل الأرشيف. يحدّث المعرّف المفتوح أو نفس رقم الحادث غير الفارغ."""
+    init_archive_db(dept_id)
+    payload = build_archive_payload()
+    accident_number = str(payload.get("meta", {}).get("accident_number") or "").strip()
+    security_number = str(payload.get("meta", {}).get("security_number") or "").strip()
+    party_names = str(payload.get("meta", {}).get("party_names") or "").strip()
+    title = str(custom_title or "").strip() or default_archive_title(
+        accident_number,
+        str(payload.get("meta", {}).get("location") or ""),
+    )
+    blob = json.dumps(payload, ensure_ascii=False)
+    now = _archive_now()
+    target_id = None
+    try:
+        if open_archive_id:
+            target_id = int(open_archive_id)
+    except (TypeError, ValueError):
+        target_id = None
+    conn = _connect_archive(dept_id)
+    try:
+        _ensure_archive_schema(conn)
+        if target_id:
+            row = conn.execute(
+                f"SELECT id FROM {_ARCHIVE_TABLE} WHERE id = ?",
+                (target_id,),
+            ).fetchone()
+            if row is None:
+                target_id = None
+        if target_id is None and accident_number:
+            row = conn.execute(
+                f"""
+                SELECT id FROM {_ARCHIVE_TABLE}
+                WHERE accident_number = ?
+                ORDER BY updated_at DESC, id DESC
+                LIMIT 1
+                """,
+                (accident_number,),
+            ).fetchone()
+            if row is not None:
+                target_id = int(row["id"])
+        if target_id:
+            conn.execute(
+                f"""
+                UPDATE {_ARCHIVE_TABLE}
+                SET title = ?, accident_number = ?, security_number = ?,
+                    party_names = ?, payload_json = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (title, accident_number, security_number, party_names, blob, now, target_id),
+            )
+            conn.commit()
+            return int(target_id)
+        cursor = conn.execute(
+            f"""
+            INSERT INTO {_ARCHIVE_TABLE} (
+                title, accident_number, security_number, party_names, payload_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (title, accident_number, security_number, party_names, blob, now),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+    finally:
+        conn.close()
+
+
+def list_archive_records(query: str = "", limit: int = 300, dept_id: str | None = None) -> list[dict]:
+    init_archive_db(dept_id)
+    text = str(query or "").strip()
+    conn = _connect_archive(dept_id)
+    try:
+        _ensure_archive_schema(conn)
+        if text:
+            like = f"%{text}%"
+            rows = conn.execute(
+                f"""
+                SELECT id, title, accident_number, security_number, party_names, updated_at
+                FROM {_ARCHIVE_TABLE}
+                WHERE title LIKE ?
+                   OR accident_number LIKE ?
+                   OR security_number LIKE ?
+                   OR party_names LIKE ?
+                   OR updated_at LIKE ?
+                ORDER BY updated_at DESC, id DESC
+                LIMIT ?
+                """,
+                (like, like, like, like, like, int(limit)),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                f"""
+                SELECT id, title, accident_number, security_number, party_names, updated_at
+                FROM {_ARCHIVE_TABLE}
+                ORDER BY updated_at DESC, id DESC
+                LIMIT ?
+                """,
+                (int(limit),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def get_archive_record(record_id: int, dept_id: str | None = None) -> dict | None:
+    init_archive_db(dept_id)
+    conn = _connect_archive(dept_id)
+    try:
+        _ensure_archive_schema(conn)
+        row = conn.execute(
+            f"SELECT * FROM {_ARCHIVE_TABLE} WHERE id = ?",
+            (int(record_id),),
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        return None
+    data = dict(row)
+    try:
+        payload = json.loads(str(data.get("payload_json") or "") or "{}")
+    except json.JSONDecodeError:
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    data["payload"] = _from_json_safe(payload)
+    return data
+
+
+def delete_archive_record(record_id: int, dept_id: str | None = None) -> bool:
+    init_archive_db(dept_id)
+    conn = _connect_archive(dept_id)
+    try:
+        _ensure_archive_schema(conn)
+        conn.execute(f"DELETE FROM {_ARCHIVE_TABLE} WHERE id = ?", (int(record_id),))
+        conn.commit()
+        return True
+    except Exception:
+        return False
+    finally:
+        conn.close()
+
+
+def apply_archive_payload(payload: dict) -> bool:
+    """يسترجع لقطة الأرشيف إلى session_state قبل رسم الودجات."""
+    if not isinstance(payload, dict):
+        return False
+    session = payload.get("session") or {}
+    media = payload.get("media") or {}
+    tab3 = payload.get("tab3") or {}
+    merged: dict[str, Any] = {}
+    if isinstance(session, dict):
+        merged.update(session)
+    if isinstance(media, dict):
+        merged.update(media)
+    if isinstance(tab3, dict):
+        merged.update(tab3)
+    restored = 0
+    for key, raw in merged.items():
+        ks = str(key)
+        if _is_file_or_camera_widget_key(ks):
+            continue
+        allow_pre_widget = (
+            ks in _WIDGET_ACCIDENT_KEYS
+            or ks in _SAVED_ACC_KEY_MAP
+            or ks.startswith("p1_")
+            or ks in _ARCHIVE_SNAPSHOT_EXTRA_KEYS
+        )
+        if _is_ephemeral_key(ks) and not allow_pre_widget:
+            continue
+        try:
+            value = _unpack_obj(_from_json_safe(raw))
+        except Exception:
+            continue
+        try:
+            st.session_state[ks] = value
+            restored += 1
+        except Exception:
+            if _safe_assign_session(ks, value):
+                restored += 1
+    for widget_key, saved_key in _SAVED_ACC_KEY_MAP.items():
+        saved_val = st.session_state.get(saved_key)
+        if saved_val is None or (isinstance(saved_val, str) and not str(saved_val).strip()):
+            continue
+        try:
+            st.session_state[widget_key] = saved_val
+        except Exception:
+            pass
+    if str(st.session_state.get("aerial_sketch_data_url") or "").startswith("data:"):
+        st.session_state["aerial_data_url"] = st.session_state.get("aerial_sketch_data_url")
+    return restored > 0
