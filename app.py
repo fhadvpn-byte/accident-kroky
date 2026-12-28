@@ -7593,33 +7593,46 @@ def render_direct_print_button(
 def _command_bar_css() -> str:
     return """
         <style>
+        @media screen {
         .bayyinah-cmd-bar {
-            background: linear-gradient(135deg, rgba(6, 18, 36, 0.96) 0%, rgba(12, 34, 62, 0.96) 100%);
-            border: 1px solid rgba(56, 189, 248, 0.4);
+            background: #ffffff;
+            border: 1px solid #dbe3ee;
             border-radius: 13px;
             padding: 8px 16px;
             margin-bottom: 8px;
             display: flex;
+            flex-wrap: wrap;
             align-items: center;
             justify-content: space-between;
+            gap: 8px;
             direction: rtl;
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+            box-shadow: none;
+            overflow: visible;
         }
         .bayyinah-cmd-title {
             display: flex;
+            flex-wrap: wrap;
             align-items: center;
             gap: 10px;
+            min-width: 0;
+            max-width: 100%;
+        }
+        .bayyinah-cmd-title span {
+            white-space: normal;
+            overflow: visible;
         }
         .bayyinah-status-pill {
             font-size: 11.5px;
             font-weight: 700;
-            color: #34d399;
-            background: rgba(16, 185, 129, 0.14);
-            border: 1px solid rgba(52, 211, 153, 0.35);
+            color: #0f4c81;
+            background: #e8eef6;
+            border: 1px solid #dbe3ee;
             padding: 2px 9px;
             border-radius: 999px;
+            white-space: normal;
+            max-width: 100%;
         }
-        
+        }
 </style>
         """
 
@@ -7635,8 +7648,8 @@ def render_compact_command_header(on_save_callback=None, on_reset_callback=None,
             f"""
             <div class="bayyinah-cmd-bar">
                 <div class="bayyinah-cmd-title">
-                    <span style="font-size:20px; font-weight:900; color:#f8fafc; letter-spacing:0.4px;">🛡️ منظومة بَيِّنَة</span>
-                    <span style="font-size:12.5px; color:#7dd3fc; font-weight:600;">المنصة الذكية لتقارير الحوادث المرورية</span>
+                    <span style="font-size:20px; font-weight:900; color:#0f172a; letter-spacing:0.4px;">🛡️ منظومة بَيِّنَة</span>
+                    <span style="font-size:12.5px; color:#0f4c81; font-weight:600;">المنصة الذكية لتقارير الحوادث المرورية</span>
                 </div>
                 <span class="bayyinah-status-pill">● {html.escape(acc_badge)} · آخر حفظ: {saved_at}</span>
             </div>
@@ -11817,7 +11830,7 @@ st.components.v1.html("""
         var closed = doc.body.classList.contains('bayanah-sb-closed');
         btn.innerHTML = closed ? '☰ بيانات القسم' : '✕ إخفاء القائمة';
       }
-      btn.style.cssText = 'position:fixed;top:10px;right:12px;z-index:9999999;padding:7px 14px;border-radius:10px;font-family:Tajawal,Arial,sans-serif;font-weight:700;font-size:13px;cursor:pointer;background:linear-gradient(135deg,#0284c7,#0f172a);color:#ffffff;border:1px solid #38bdf8;box-shadow:0 4px 12px rgba(0,0,0,0.35);';
+      btn.style.cssText = 'position:fixed;top:10px;right:12px;z-index:9999999;padding:7px 14px;border-radius:10px;font-family:Tajawal,Arial,sans-serif;font-weight:700;font-size:13px;cursor:pointer;background:#ffffff;color:#0f172a;border:1px solid #0284c7;box-shadow:0 4px 12px rgba(15,23,42,0.12);';
       updateLabel();
       btn.onclick = function() {
         doc.body.classList.toggle('bayanah-sb-closed');
@@ -11829,6 +11842,60 @@ st.components.v1.html("""
         }
       };
       doc.body.appendChild(btn);
+    }
+    if (!doc.getElementById('bayanah-top-shield')) {
+      var shield = doc.createElement('div');
+      shield.id = 'bayanah-top-shield';
+      doc.body.appendChild(shield);
+    }
+    function replaceVisibleText(root, pairs) {
+      if (!root) return;
+      var walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      var node;
+      while ((node = walker.nextNode())) {
+        var value = node.nodeValue || '';
+        var next = value;
+        for (var i = 0; i < pairs.length; i++) {
+          if (next.indexOf(pairs[i][0]) !== -1) next = next.split(pairs[i][0]).join(pairs[i][1]);
+        }
+        if (next !== value) node.nodeValue = next;
+      }
+    }
+    function localizeStreamlitChrome() {
+      var pairs = [
+        ['Drag and drop file here', 'اسحب الملف وأفلته هنا'],
+        ['Drag and drop files here', 'اسحب الملفات وأفلتها هنا'],
+        ['400MB per file', 'حتى 400 ميجابايت لكل ملف'],
+        ['200MB per file', 'حتى 200 ميجابايت لكل ملف'],
+        ['Upload', 'رفع']
+      ];
+      doc.querySelectorAll('[data-testid="stFileUploaderDropzone"], [data-testid="stFileUploaderDropzone"] button').forEach(function(el) {
+        replaceVisibleText(el, pairs);
+        if (el.tagName === 'BUTTON' && (el.getAttribute('aria-label') || '') === 'Upload') {
+          el.setAttribute('aria-label', 'رفع');
+        }
+      });
+      doc.querySelectorAll('button').forEach(function(btn) {
+        if ((btn.innerText || '').trim() === '✖') {
+          var row = btn.closest('[data-testid="stHorizontalBlock"]');
+          if (row) row.classList.add('bayyinah-action-row');
+        }
+      });
+    }
+    localizeStreamlitChrome();
+    setTimeout(localizeStreamlitChrome, 400);
+    setTimeout(localizeStreamlitChrome, 1200);
+    if (!doc.documentElement.dataset.bayyinahChromeWatch) {
+      doc.documentElement.dataset.bayyinahChromeWatch = '1';
+      var chromeTimer = null;
+      var observer = new MutationObserver(function() {
+        if (chromeTimer) return;
+        chromeTimer = setTimeout(function() {
+          chromeTimer = null;
+          localizeStreamlitChrome();
+        }, 80);
+      });
+      observer.observe(doc.body, {childList: true, subtree: true});
     }
   } catch (err) {}
 })();
@@ -11844,6 +11911,20 @@ st.markdown("""
         font-family: 'Tajawal', sans-serif;
         direction: rtl;
         text-align: right;
+    }
+    [data-testid*="icon"],
+    [data-testid="stIconMaterial"],
+    .material-symbols-rounded,
+    span[translate="no"],
+    [class*="css"] [data-testid*="icon"],
+    [class*="css"] .material-symbols-rounded,
+    [class*="css"] span[translate="no"] {
+        font-family: "Material Symbols Rounded" !important;
+        direction: ltr;
+        text-align: center;
+    }
+    svg {
+        direction: ltr;
     }
     .stApp,
     [data-testid="stAppViewContainer"] {
@@ -18278,6 +18359,329 @@ st.markdown(
   [data-testid="stFileUploaderDropzone"] div {
     color: #0f172a !important;
     -webkit-text-fill-color: #0f172a !important;
+  }
+}
+</style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# إصلاحات بصرية حية للشاشة فقط — لا تمس @media print ولا @page ولا قوالب A4.
+st.markdown(
+    """
+<style id="bayyinah-live-visual-fixes">
+@media screen {
+  [data-testid="stIconMaterial"],
+  [data-testid*="icon"],
+  .material-symbols-rounded,
+  span[translate="no"] {
+    font-family: "Material Symbols Rounded" !important;
+    font-weight: normal !important;
+    letter-spacing: normal !important;
+    direction: ltr !important;
+    text-align: center !important;
+  }
+  h1, h2, h3,
+  [data-testid="stHeading"],
+  [data-testid="stHeading"] h1,
+  [data-testid="stHeading"] h2,
+  [data-testid="stHeading"] h3,
+  [data-testid="stHeading"] span,
+  section[data-testid="stSidebar"] h1,
+  section[data-testid="stSidebar"] h2,
+  section[data-testid="stSidebar"] h3,
+  section[data-testid="stSidebar"] [data-testid="stHeading"] * {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+  }
+  #bayanah-right-menu-toggle {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+    border: 1px solid #0284c7 !important;
+  }
+  .bayyinah-cmd-bar {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 6px !important;
+    overflow: visible !important;
+    max-width: 100% !important;
+  }
+  .bayyinah-cmd-title,
+  .bayyinah-status-pill {
+    overflow: visible !important;
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+  .bayyinah-cmd-title span,
+  .bayyinah-status-pill {
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+  }
+  [data-testid="stRadio"] [role="radiogroup"],
+  [data-testid="stRadioOption"] {
+    direction: rtl !important;
+  }
+  [data-testid="stRadio"] [role="radiogroup"] {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+  [data-testid="stRadioOption"],
+  [data-testid="stRadio"] [role="radiogroup"] label,
+  [data-testid="stCheckbox"] label {
+    display: inline-flex !important;
+    flex-direction: row !important;
+    direction: rtl !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 8px !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    max-width: 100% !important;
+  }
+  [data-testid="stRadioOption"] p,
+  [data-testid="stRadio"] label p,
+  [data-testid="stCheckbox"] label p {
+    overflow-wrap: anywhere !important;
+    white-space: normal !important;
+  }
+  div[data-baseweb="select"] {
+    direction: rtl !important;
+  }
+  div[data-baseweb="select"] > div {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    direction: rtl !important;
+  }
+  [data-testid="stSelectbox"] button[aria-label="Open"],
+  [data-testid="stSelectbox"] button[aria-label="Clear value"],
+  [data-testid="stMultiSelect"] button[aria-label="Open"],
+  [data-testid="stMultiSelect"] button[aria-label="Clear all"],
+  div[data-baseweb="select"] [data-baseweb="icon"],
+  div[data-baseweb="select"] svg {
+    order: 3 !important;
+    margin-inline-start: 6px !important;
+    margin-inline-end: 0 !important;
+  }
+  [data-testid="stMultiSelect"] span[role="group"] {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    direction: rtl !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    background: transparent !important;
+    border: none !important;
+    padding: 0 !important;
+  }
+  [data-testid="stMultiSelect"] span[data-tag],
+  [data-baseweb="tag"] {
+    background: #e0f2fe !important;
+    background-color: #e0f2fe !important;
+    border: 1px solid #0284c7 !important;
+    color: #0c4a6e !important;
+    -webkit-text-fill-color: #0c4a6e !important;
+    display: inline-flex !important;
+    flex-direction: row !important;
+    direction: rtl !important;
+    align-items: center !important;
+    gap: 8px !important;
+    padding-inline: 10px 8px !important;
+    min-height: 32px !important;
+    height: auto !important;
+    width: auto !important;
+    max-width: 100% !important;
+    white-space: normal !important;
+  }
+  [data-testid="stMultiSelect"] span[data-tag] span[title] {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: unset !important;
+    overflow-wrap: anywhere !important;
+    max-width: 100% !important;
+  }
+  [data-testid="stMultiSelect"] span[data-tag] *,
+  [data-baseweb="tag"] *,
+  [data-baseweb="tag"] span {
+    color: #0c4a6e !important;
+    -webkit-text-fill-color: #0c4a6e !important;
+    background: transparent !important;
+  }
+  [data-testid="stMultiSelect"] button[aria-label^="Remove"],
+  [data-baseweb="tag"] button,
+  [data-baseweb="tag"] [role="presentation"] {
+    min-width: 22px !important;
+    min-height: 22px !important;
+    width: 22px !important;
+    height: 22px !important;
+    margin-inline: 6px 0 !important;
+    color: #0c4a6e !important;
+    fill: #0c4a6e !important;
+    flex: 0 0 auto !important;
+  }
+  [data-baseweb="popover"],
+  [data-baseweb="menu"],
+  [role="listbox"],
+  ul[role="listbox"] {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    direction: rtl !important;
+  }
+  [role="option"][data-key="__select_all__"],
+  [role="option"][aria-label*="Select all" i],
+  [role="option"][aria-label*="select all" i],
+  [data-testid="stMultiSelectVirtualDropdown"] [role="option"][aria-label*="Select all" i] {
+    display: none !important;
+    height: 0 !important;
+    max-height: 0 !important;
+    overflow: hidden !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    visibility: hidden !important;
+  }
+  [data-baseweb="popover"] li,
+  [data-baseweb="menu"] li,
+  [role="option"],
+  li[role="option"],
+  [role="option"] *,
+  li[role="option"] * {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+    text-align: right !important;
+  }
+  [data-baseweb="popover"] li:hover,
+  [data-baseweb="popover"] li:hover *,
+  [role="option"]:hover,
+  [role="option"]:hover *,
+  [role="option"][aria-selected="true"],
+  [role="option"][aria-selected="true"] *,
+  li[role="option"]:hover,
+  li[role="option"][aria-selected="true"],
+  li[role="option"][aria-selected="true"] * {
+    background: #e0f2fe !important;
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+  }
+  [data-testid="stHorizontalBlock"] {
+    align-items: flex-end !important;
+  }
+  [data-testid="stHorizontalBlock"] button {
+    min-height: 40px !important;
+  }
+  .bayyinah-action-row {
+    flex-wrap: nowrap !important;
+    align-items: flex-end !important;
+    gap: 8px !important;
+  }
+  .bayyinah-action-row > div:last-child {
+    width: 44px !important;
+    min-width: 44px !important;
+    max-width: 44px !important;
+  }
+  .bayyinah-action-row > div:last-child button {
+    width: 44px !important;
+    min-width: 44px !important;
+    max-width: 44px !important;
+  }
+  .bayyinah-action-row > div:not(:last-child) {
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+  @media (max-width: 768px) {
+    .bayyinah-action-row > div:has([data-testid="stSelectbox"]) {
+      flex: 0 0 132px !important;
+      min-width: 132px !important;
+      max-width: 148px !important;
+    }
+  }
+  [data-testid="stExpander"] summary,
+  [data-testid="stExpander"] details summary {
+    display: flex !important;
+    flex-direction: row !important;
+    direction: rtl !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+  [data-testid="stExpander"] summary p,
+  [data-testid="stExpander"] summary span:not([data-testid="stIconMaterial"]) {
+    overflow-wrap: anywhere !important;
+  }
+  [data-testid="stFileUploaderDropzone"] button {
+    min-height: 36px !important;
+  }
+  section[data-testid="stSidebar"] {
+    padding: 52px 18px 22px 16px !important;
+  }
+  .st-key-officer_role_mubasher,
+  .st-key-officer_role_supervisor,
+  .st-key-officer_role_manager,
+  .officer-role-card {
+    background: #f8fbff !important;
+    border: 1px solid #dbe3ee !important;
+    border-right: 3.5px solid #0284c7 !important;
+    color: #0f172a !important;
+  }
+  .officer-role-title,
+  .st-key-officer_role_mubasher p,
+  .st-key-officer_role_supervisor p,
+  .st-key-officer_role_manager p,
+  .st-key-officer_role_mubasher label,
+  .st-key-officer_role_supervisor label,
+  .st-key-officer_role_manager label,
+  .st-key-officer_role_mubasher span,
+  .st-key-officer_role_supervisor span,
+  .st-key-officer_role_manager span {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+  }
+  .officer-role-title {
+    color: #0f4c81 !important;
+    -webkit-text-fill-color: #0f4c81 !important;
+  }
+  [data-testid="stTextInput"] input,
+  [data-testid="stSelectbox"] input,
+  [data-testid="stMultiSelect"] input,
+  [data-testid="stTextArea"] textarea,
+  [data-testid="stNumberInput"] input {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+  }
+  #bayanah-top-shield {
+    display: none;
+  }
+  @media (max-width: 991px) {
+    #bayanah-top-shield {
+      display: block !important;
+      position: fixed !important;
+      top: 0 !important;
+      right: 0 !important;
+      left: 0 !important;
+      height: 54px !important;
+      z-index: 9999998 !important;
+      pointer-events: none !important;
+      background: #f4f7fb !important;
+    }
+    [data-testid="stMain"] .block-container {
+      padding-top: 3.6rem !important;
+    }
+  }
+  @media (max-width: 768px) {
+    .bayyinah-cmd-bar {
+      flex-direction: column !important;
+      align-items: stretch !important;
+    }
+    [data-testid="stRadio"] [role="radiogroup"] {
+      gap: 6px !important;
+    }
   }
 }
 </style>
