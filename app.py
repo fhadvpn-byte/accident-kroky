@@ -10617,33 +10617,116 @@ def notify_bayyinah_ready() -> None:
 
 def _render_department_login_gate() -> None:
     traffic_logo = _APP_DIR / "traffic_logo.png"
-    st.markdown(
+    st.html(
         """
         <style>
         /* بوابة الدخول فقط: إخفاء القائمة أثناء شاشة PIN */
-        [data-testid="stSidebar"] { display: none !important; }
-        .bayyinah-login-wrap {
-            max-width: 460px; margin: 4vh auto 0 auto; text-align: center;
-            padding: 28px 24px 32px; border-radius: 18px;
-            background: linear-gradient(160deg, #0b1f33 0%, #12324d 55%, #0f2740 100%);
-            border: 1px solid rgba(125, 211, 252, 0.35);
-            box-shadow: 0 18px 40px rgba(2, 12, 27, 0.45);
-            color: #e2e8f0;
+        [data-testid="stSidebar"],
+        [data-testid="stSidebarCollapsedControl"],
+        [data-testid="collapsedControl"] { display: none !important; }
+        [data-testid="stHeader"] { background: transparent !important; }
+        .stApp, [data-testid="stAppViewContainer"] {
+            background: #0a192f !important;
         }
-        .bayyinah-login-wrap h1 {
-            font-size: 1.45rem; margin: 12px 0 6px; color: #f8fafc; font-weight: 800;
+        [data-testid="stMainBlockContainer"],
+        .main .block-container {
+            max-width: 100% !important;
+            padding-top: 5vh !important;
+            padding-bottom: 2rem !important;
+            padding-left: 16px !important;
+            padding-right: 16px !important;
         }
-        .bayyinah-login-wrap p { color: #94a3b8; margin: 0 0 8px; font-size: 0.95rem; }
+        .st-key-bayyinah_login_card {
+            width: min(420px, 100%) !important;
+            max-width: 420px !important;
+            margin: 0 auto !important;
+            padding: 26px 22px 22px !important;
+            border-radius: 18px !important;
+            background: linear-gradient(160deg, #0b1f33 0%, #12324d 55%, #0f2740 100%) !important;
+            border: 1px solid rgba(125, 211, 252, 0.35) !important;
+            box-shadow: 0 18px 40px rgba(2, 12, 27, 0.45) !important;
+            color: #e2e8f0 !important;
+            box-sizing: border-box !important;
+        }
+        .st-key-bayyinah_login_card [data-testid="stVerticalBlock"] {
+            width: 100% !important;
+            align-items: stretch !important;
+        }
+        .st-key-bayyinah_login_card h1 {
+            font-size: 1.28rem !important;
+            line-height: 1.45 !important;
+            margin: 10px 0 6px !important;
+            color: #f8fafc !important;
+            font-weight: 800 !important;
+            text-align: center !important;
+        }
+        .st-key-bayyinah_login_card p {
+            color: #cbd5e1 !important;
+            margin: 0 0 10px !important;
+            font-size: 0.95rem !important;
+            text-align: center !important;
+        }
+        .st-key-bayyinah_login_card [data-testid="stElementContainer"]:has([data-testid="stImage"]),
+        .st-key-bayyinah_login_card [data-testid="stFullScreenFrame"]:has([data-testid="stImage"]),
+        .st-key-bayyinah_login_card [data-testid="stImage"] {
+            width: 100% !important;
+            display: flex !important;
+            justify-content: center !important;
+        }
+        .st-key-bayyinah_login_card [data-testid="stImage"] img {
+            width: 108px !important;
+            height: auto !important;
+        }
+        .st-key-bayyinah_login_card [data-testid="stForm"] {
+            width: 100% !important;
+            border: 1px solid rgba(125, 211, 252, 0.28) !important;
+            background: rgba(8, 25, 48, 0.45) !important;
+            padding: 12px !important;
+        }
+        .st-key-bayyinah_login_card [data-testid="stTextInput"] input {
+            min-height: 44px !important;
+            font-size: 16px !important;
+        }
+        .st-key-bayyinah_login_card [data-testid="stFormSubmitButton"] button,
+        .st-key-bayyinah_login_card button[kind="primaryFormSubmit"],
+        .st-key-bayyinah_login_card [data-testid="stBaseButton-primaryFormSubmit"] {
+            width: 100% !important;
+            min-height: 44px !important;
+            font-size: 1rem !important;
+            font-weight: 800 !important;
+        }
+        @media screen and (max-width: 640px) {
+            [data-testid="stMainBlockContainer"],
+            .main .block-container {
+                padding-top: 2.2vh !important;
+                padding-left: 10px !important;
+                padding-right: 10px !important;
+            }
+            .st-key-bayyinah_login_card {
+                width: 100% !important;
+                max-width: 100% !important;
+                padding: 18px 14px 16px !important;
+                border-radius: 14px !important;
+            }
+            .st-key-bayyinah_login_card h1 {
+                font-size: 1.12rem !important;
+            }
+            .st-key-bayyinah_login_card [data-testid="stImage"] img {
+                width: 84px !important;
+            }
+        }
         </style>
-        """,
-        unsafe_allow_html=True,
+        """
     )
-    left, center, right = st.columns([1, 1.35, 1])
-    with center:
-        st.markdown('<div class="bayyinah-login-wrap">', unsafe_allow_html=True)
+    with st.container(key="bayyinah_login_card"):
         if traffic_logo.is_file():
             try:
-                st.image(str(traffic_logo), width=120)
+                with st.container(horizontal_alignment="center"):
+                    st.image(
+                        str(traffic_logo),
+                        width=108,
+                        alt="شعار الإدارة العامة للمرور",
+                    )
             except OSError:
                 pass
         st.markdown("<h1>منظومة بينة الذكي للحوادث المرورية</h1>", unsafe_allow_html=True)
@@ -10653,7 +10736,7 @@ def _render_department_login_gate() -> None:
                 "رمز الدخول الخاص بالقسم (PIN)",
                 type="password",
             )
-            submitted = st.form_submit_button("دخول", use_container_width=True)
+            submitted = st.form_submit_button("دخول", type="primary", width="stretch")
         if submitted:
             _pin_digits_map = str.maketrans(
                 "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹",
@@ -10680,7 +10763,6 @@ def _render_department_login_gate() -> None:
                 st.rerun()
             else:
                 st.error("رمز الدخول غير صحيح. تحقق من PIN الخاص بقسمك.")
-        st.markdown("</div>", unsafe_allow_html=True)
 
 
 def logout_department_session() -> None:
