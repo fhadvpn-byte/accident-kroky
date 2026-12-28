@@ -708,6 +708,61 @@ def _force_restore_tab3(session: dict, tab3: dict | None = None) -> int:
     return restored
 
 
+_PAGE1_DRAFT_PRIORITY_KEYS = frozenset({
+    "hijri_date",
+    "hijri_manual_date",
+    "p1_acc_date",
+    "p1_acc_time",
+    "p1_acc_day",
+    "p1_acc_month",
+    "p1_acc_year",
+    "p1_acc_location",
+    "saved_acc_location",
+    "acc_loc_value",
+    "p1_acc_weather",
+    "p1_acc_injuries",
+    "p1_acc_deaths",
+    "parties",
+    "vehicles",
+    "p1_parties_records",
+    "p1_vehicles_records",
+    "_persisted_companion_vehicles",
+})
+
+
+def workspace_store_mtime() -> float:
+    try:
+        if _STORE_FILE.exists():
+            return float(_STORE_FILE.stat().st_mtime)
+    except Exception:
+        pass
+    return 0.0
+
+
+def _page1_autosave_mtime() -> float:
+    """mtime لمسودة الصفحة الأولى المعزولة بالقسم ومعرّف المتصفح."""
+    try:
+        dept = get_active_dept_id()
+        cid = str(st.session_state.get("browser_cid") or "local").strip() or "local"
+        safe_cid = "".join(ch for ch in cid if ch.isalnum() or ch in "_-")[:48] or "local"
+        named = tenant_root(dept) / f".p1_autosave_draft_{dept}_{safe_cid}.json"
+        if named.exists():
+            return float(named.stat().st_mtime)
+        if dept == "ardah":
+            legacy = _APP_ROOT / ".p1_autosave_draft.json"
+            if legacy.exists():
+                return float(legacy.stat().st_mtime)
+    except Exception:
+        pass
+    return 0.0
+
+
+def page1_draft_newer_than_store() -> bool:
+    draft_mtime = _page1_autosave_mtime()
+    store_mtime = workspace_store_mtime()
+    return draft_mtime > 0 and draft_mtime > store_mtime
+
+
 def restore_full_workspace() -> bool:
     """يسترجع whitelist البيانات فقط — بلا حلقة تعيين على كل session_state."""
     # الاستعادة من القرص مرة واحدة لكل جلسة فقط — لا قراءة pickle ثقيلة في كل rerun
@@ -726,9 +781,12 @@ def restore_full_workspace() -> bool:
             return False
         restored = 0
         whitelist = _data_whitelist()
+        prefer_page1_draft = page1_draft_newer_than_store()
         for ks in whitelist:
             if ks in MEDIA_KEYS or ks in TAB3_KEYS:
                 continue  # تُعالج قسرياً أدناه
+            if prefer_page1_draft and ks in _PAGE1_DRAFT_PRIORITY_KEYS:
+                continue
             if _is_ui_widget_key(ks):
                 # رحّل القيم القديمة إن وُجدت
                 if ks in _SAVED_ACC_KEY_MAP and ks in session:
@@ -751,6 +809,8 @@ def restore_full_workspace() -> bool:
                 restored += 1
         # ترحيل p1_acc_* القديمة → saved_acc_*
         for widget_key, saved_key in _SAVED_ACC_KEY_MAP.items():
+            if prefer_page1_draft and saved_key in _PAGE1_DRAFT_PRIORITY_KEYS:
+                continue
             if saved_key in st.session_state and not _is_blank_media(st.session_state.get(saved_key)):
                 continue
             src = session.get(saved_key, session.get(widget_key))

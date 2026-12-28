@@ -2711,6 +2711,14 @@ def _registered_liability_driver_rows(rows=None):
     src = rows if rows is not None else (st.session_state.get("parties") or [])
     return [item for item in _party_rows_for_liability(src) if _liability_driver_is_registered(item)]
 
+def _vehicle_is_registered_fleeing(veh) -> bool:
+    """مركبة معلّمة صراحة كهاربة، حتى لو غاب صف السائق."""
+    if not isinstance(veh, dict):
+        return False
+    veh_type = _clean_party_text(veh.get("نوع المركبة"))
+    return veh_type == FLEEING_UNKNOWN_VEHICLE_TYPE or "هارب" in veh_type
+
+
 def _registered_liability_driver_count(rows=None, vehicles=None) -> int:
     """عدد السائقين/المركبات المؤهلين للمسؤولية بعد استبعاد الراكب والمشاة، مع الإبقاء على الطرف الهارب المسجّل."""
     driver_rows = _registered_liability_driver_rows(rows)
@@ -2734,7 +2742,12 @@ def _registered_liability_driver_count(rows=None, vehicles=None) -> int:
         party = _party_by_label(parties, lbl)
         if party and _is_non_driver_role(party.get("المشاركة")):
             continue
-        labels.append(lbl)
+        # صف مركبة بلا سائق مسجّل لا يُعد طرفاً ثانياً إلا إذا كانت هاربة صراحة
+        if party and _liability_driver_is_registered(party):
+            labels.append(lbl)
+            continue
+        if _vehicle_is_registered_fleeing(veh):
+            labels.append(lbl)
     return len(labels)
 
 def _is_single_independent_liability_case(rows=None) -> bool:
@@ -3001,7 +3014,22 @@ def _vehicle_driver_is_owner(veh) -> bool:
     return _normalize_vehicle_ownership(veh.get("ملكية المركبة")) == OWNERSHIP_DRIVER_IS_OWNER
 
 
+def _actual_liability_driver_rows(parties=None) -> list:
+    """السائقون الفعليون بترتيب الجدول، مع استبعاد الراكب والمشاة."""
+    src = parties if parties is not None else (st.session_state.get("parties") or [])
+    out = []
+    for row in src or []:
+        if not isinstance(row, dict):
+            continue
+        item = _sanitize_party_row(row)
+        if _is_non_driver_role(item.get("المشاركة")):
+            continue
+        out.append(item)
+    return out
+
+
 def _vehicle_for_liability_slot(party_index: int):
+    """مركبة الفتحة حسب ترتيب السائق الفعلي، لا حسب تسمية «الطرف الثاني» في الجدول."""
     try:
         idx = int(party_index or 0)
     except (TypeError, ValueError):
@@ -3009,13 +3037,30 @@ def _vehicle_for_liability_slot(party_index: int):
     vehicles = [v for v in (st.session_state.get("vehicles") or []) if isinstance(v, dict)]
     if idx <= 0:
         return {}
-    want = _PARTY_LABELS.get(idx, f"الطرف {idx}")
-    for veh in vehicles:
-        label = _canonical_party_label(veh.get("الطرف")) or str(veh.get("الطرف") or "").strip()
-        if label == want:
-            return veh
-    if idx - 1 < len(vehicles):
-        return vehicles[idx - 1]
+    drivers = _actual_liability_driver_rows()
+    want = ""
+    if idx - 1 < len(drivers):
+        driver = drivers[idx - 1]
+        want = _canonical_party_label(driver.get("الطرف")) or str(driver.get("الطرف") or "").strip()
+    if want:
+        for veh in vehicles:
+            label = _canonical_party_label(veh.get("الطرف")) or str(veh.get("الطرف") or "").strip()
+            if label == want:
+                return veh
+    ordered = []
+    for driver in drivers:
+        label = _canonical_party_label(driver.get("الطرف")) or str(driver.get("الطرف") or "").strip()
+        match = None
+        if label:
+            for veh in vehicles:
+                veh_label = _canonical_party_label(veh.get("الطرف")) or str(veh.get("الطرف") or "").strip()
+                if veh_label == label:
+                    match = veh
+                    break
+        if match is not None:
+            ordered.append(match)
+    if idx - 1 < len(ordered):
+        return ordered[idx - 1]
     return {}
 
 
@@ -3674,6 +3719,82 @@ def _filter_loaded_mapping(data):
     return out
 
 
+def _path_mtime(path) -> float:
+    try:
+        target = Path(path)
+        if target.exists():
+            return float(target.stat().st_mtime)
+    except Exception:
+        pass
+    return 0.0
+
+
+def _page1_restore_mtimes() -> tuple[float, float, float]:
+    pickle_mtime = 0.0
+    try:
+        import bayyinah_persistence as _bp_mtime
+        pickle_mtime = float(_bp_mtime.workspace_store_mtime())
+    except Exception:
+        pickle_mtime = 0.0
+    return pickle_mtime, _path_mtime(get_p1_autosave_path()), _path_mtime(get_draft_file_path())
+
+
+def _page1_draft_wins_core_restore() -> bool:
+    pickle_mtime, p1_mtime, manual_mtime = _page1_restore_mtimes()
+    return p1_mtime > 0 and p1_mtime > pickle_mtime and p1_mtime >= manual_mtime
+
+
+def _apply_page1_core_fields_from_mapping(source: dict, loaded_keys=None) -> None:
+    """طبّق الحقول الأساسية من مصدر أحدث حتى لو وُجدت قيمة قديمة في الجلسة."""
+    if not isinstance(source, dict):
+        return
+    keys = (
+        "hijri_date",
+        "p1_acc_date",
+        "p1_acc_time",
+        "p1_acc_weather",
+        "p1_acc_weather_choice",
+        "p1_acc_injuries",
+        "p1_acc_deaths",
+        "p1_acc_location",
+        SAVED_ACC_LOCATION,
+        "acc_loc_value",
+    )
+    allowed = set(loaded_keys) if loaded_keys is not None else None
+    for key in keys:
+        if allowed is not None and key not in allowed:
+            continue
+        if key not in source:
+            continue
+        value = source.get(key)
+        if key in ("p1_acc_injuries", "p1_acc_deaths"):
+            try:
+                value = max(0, int(value or 0))
+            except (TypeError, ValueError):
+                value = 0
+        if key == "p1_acc_location" or key == SAVED_ACC_LOCATION:
+            loc = str(value or "").strip()
+            if loc:
+                _assign_session_if_allowed(SAVED_ACC_LOCATION, loc)
+                _assign_session_if_allowed("acc_loc_value", loc)
+                try:
+                    st.session_state["p1_acc_location"] = loc
+                except Exception:
+                    pass
+            continue
+        if _is_assignable_data_key(key):
+            _assign_session_if_allowed(key, _clone_page1_value(value))
+        elif key in ("hijri_date", "p1_acc_date", "p1_acc_time", "p1_acc_weather", "p1_acc_injuries", "p1_acc_deaths"):
+            try:
+                st.session_state[key] = _clone_page1_value(value)
+            except Exception:
+                pass
+    weather = source.get("p1_acc_weather_choice", source.get("p1_acc_weather"))
+    if weather not in ("", None) and _is_assignable_data_key("p1_acc_weather_choice"):
+        _assign_session_if_allowed("p1_acc_weather_choice", weather)
+        _assign_session_if_allowed("p1_acc_weather", weather)
+
+
 def init_and_restore_page1_state():
     if "_p1_vault" not in st.session_state:
         loaded_draft = {}
@@ -3755,10 +3876,46 @@ def init_and_restore_page1_state():
     vault.pop("deleted_vehicle_party_labels", None)
     _fp_cnt = lambda rs: sum(1 for r in (rs or []) if isinstance(r, dict) and (_clean_party_text(r.get("الاسم")) or _clean_party_text(r.get("الهوية"))))
     _fv_cnt = lambda rs: sum(1 for r in (rs or []) if isinstance(r, dict) and not _is_blank_vehicle_row(r))
-    if "parties" not in st.session_state or _fp_cnt(party_records) > _fp_cnt(st.session_state.get("parties")):
-        st.session_state.parties = _clone_page1_value(party_records)
-    if "vehicles" not in st.session_state or _fv_cnt(vehicle_records) > _fv_cnt(st.session_state.get("vehicles")):
-        st.session_state.vehicles = _clone_page1_value(vehicle_records)
+    p1_wins = _page1_draft_wins_core_restore()
+    if p1_wins:
+        _apply_page1_core_fields_from_mapping(vault, st.session_state.get("_p1_loaded_keys"))
+        if _saved_rows_win(party_records):
+            st.session_state.parties = _clone_page1_value(party_records)
+            st.session_state.p1_parties_records = _clone_page1_value(party_records)
+        if _saved_rows_win(vehicle_records):
+            st.session_state.vehicles = _clone_page1_value(vehicle_records)
+            st.session_state.p1_vehicles_records = _clone_page1_value(vehicle_records)
+        companion_map = vault.get(COMPANION_VEHICLE_MAP_KEY)
+        if isinstance(companion_map, dict):
+            _assign_session_if_allowed(COMPANION_VEHICLE_MAP_KEY, dict(companion_map))
+    else:
+        if "parties" not in st.session_state or _fp_cnt(party_records) > _fp_cnt(st.session_state.get("parties")):
+            st.session_state.parties = _clone_page1_value(party_records)
+        if "vehicles" not in st.session_state or _fv_cnt(vehicle_records) > _fv_cnt(st.session_state.get("vehicles")):
+            st.session_state.vehicles = _clone_page1_value(vehicle_records)
+        companion_map = vault.get(COMPANION_VEHICLE_MAP_KEY)
+        if isinstance(companion_map, dict) and companion_map and not st.session_state.get(COMPANION_VEHICLE_MAP_KEY):
+            _assign_session_if_allowed(COMPANION_VEHICLE_MAP_KEY, dict(companion_map))
+    pickle_mtime, p1_mtime, manual_mtime = _page1_restore_mtimes()
+    if manual_mtime > pickle_mtime and manual_mtime > p1_mtime:
+        try:
+            manual_path = Path(get_draft_file_path())
+            manual_data = json.loads(manual_path.read_text(encoding="utf-8")) if manual_path.exists() else {}
+        except Exception:
+            manual_data = {}
+        if isinstance(manual_data, dict):
+            nested = manual_data.get("page1_data") if isinstance(manual_data.get("page1_data"), dict) else {}
+            merged_manual = {**nested, **manual_data}
+            _apply_page1_core_fields_from_mapping(merged_manual)
+            if isinstance(manual_data.get("parties"), list) and _saved_rows_win(manual_data.get("parties")):
+                st.session_state.parties = _clone_page1_value(manual_data.get("parties"))
+                st.session_state.p1_parties_records = _clone_page1_value(manual_data.get("parties"))
+            if isinstance(manual_data.get("vehicles"), list) and _saved_rows_win(manual_data.get("vehicles")):
+                st.session_state.vehicles = _clone_page1_value(manual_data.get("vehicles"))
+                st.session_state.p1_vehicles_records = _clone_page1_value(manual_data.get("vehicles"))
+            manual_companion = manual_data.get(COMPANION_VEHICLE_MAP_KEY)
+            if isinstance(manual_companion, dict):
+                _assign_session_if_allowed(COMPANION_VEHICLE_MAP_KEY, dict(manual_companion))
 
 # مفاتيح بيانات منفصلة عن ودجات text_input — لا تُعيَّن على مفاتيح الودجت مباشرة
 SAVED_ACC_NUMBER = "saved_acc_number"
@@ -3806,6 +3963,40 @@ def _read_core_accident_value(widget_key: str):
     return st.session_state.get(widget_key, "")
 
 
+def _snapshot_page1_tables_for_autosave() -> None:
+    """انسخ جداول الأطراف/المركبات وخريطة الركاب إلى مفاتيح المسودة قبل الحفظ التلقائي."""
+    party_rows = None
+    vehicle_rows = None
+    try:
+        party_rows = _extract_rows_from_editor_state(
+            st.session_state.get("p1_parties_editor"),
+            st.session_state.get("parties") or st.session_state.get("p1_parties_records") or [],
+        )
+    except Exception:
+        party_rows = None
+    if not isinstance(party_rows, list):
+        party_rows = st.session_state.get("parties") or st.session_state.get("p1_parties_records")
+    try:
+        vehicle_rows = _extract_rows_from_editor_state(
+            st.session_state.get("p1_vehicles_editor"),
+            st.session_state.get("vehicles") or st.session_state.get("p1_vehicles_records") or [],
+        )
+    except Exception:
+        vehicle_rows = None
+    if not isinstance(vehicle_rows, list):
+        vehicle_rows = st.session_state.get("vehicles") or st.session_state.get("p1_vehicles_records")
+    if isinstance(party_rows, list) and party_rows:
+        cloned_parties = _clone_page1_value(party_rows)
+        st.session_state["p1_parties_records"] = cloned_parties
+        if "parties" not in st.session_state:
+            st.session_state["parties"] = _clone_page1_value(cloned_parties)
+    if isinstance(vehicle_rows, list) and vehicle_rows:
+        cloned_vehicles = _clone_page1_value(vehicle_rows)
+        st.session_state["p1_vehicles_records"] = cloned_vehicles
+        if "vehicles" not in st.session_state:
+            st.session_state["vehicles"] = _clone_page1_value(cloned_vehicles)
+
+
 def sync_page1_to_vault(
     extra_keys: list = None,
     write_disk: bool = False,
@@ -3815,11 +4006,20 @@ def sync_page1_to_vault(
     if "_p1_vault" not in st.session_state:
         st.session_state["_p1_vault"] = dict(ALL_PAGE1_DEFAULTS)
     vault = st.session_state["_p1_vault"]
+    try:
+        _snapshot_page1_tables_for_autosave()
+    except Exception:
+        pass
     # ادفع قيم الودجات إلى saved_acc_* حتى لو فارغة (تفريغ يدوي مقصود)
     for widget_key, saved_key in WIDGET_TO_SAVED_ACC.items():
         if widget_key in st.session_state:
             st.session_state[saved_key] = st.session_state.get(widget_key)
-    keys_to_sync = list(ALL_PAGE1_DEFAULTS.keys()) + list(PAGE1_EXTRA_SYNC_KEYS) + list(extra_keys or [])
+    keys_to_sync = (
+        list(ALL_PAGE1_DEFAULTS.keys())
+        + list(PAGE1_EXTRA_SYNC_KEYS)
+        + ["parties", "vehicles", "p1_parties_records", "p1_vehicles_records", COMPANION_VEHICLE_MAP_KEY]
+        + list(extra_keys or [])
+    )
     for key in keys_to_sync:
         if key in WIDGET_TO_SAVED_ACC:
             # إن وُجد الودجت في الجلسة فقراءته هي المصدر حتى لو ""
@@ -9320,7 +9520,7 @@ def _coerce_liability_ratio_for_current_case(selected: str) -> str:
         p1, _p2 = _LIABILITY_RATIO_LOOKUP.get(value, (100, 0))
         return _LIABILITY_RATIO_SINGLE_0 if int(p1 or 0) == 0 else _LIABILITY_RATIO_SINGLE_100
     if value == _LIABILITY_RATIO_SINGLE_0:
-        return "0% الطرف الأول | 100% الطرف الثاني"
+        return "100% الطرف الأول | 0% الطرف الثاني"
     if value == _LIABILITY_RATIO_SINGLE_100:
         return "100% الطرف الأول | 0% الطرف الثاني"
     return _default_liability_ratio_for_current_case()
@@ -12016,12 +12216,24 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
     elif isinstance(vehicles_df, pd.DataFrame) and not vehicles_df.empty:
         _owner_vehicle_rows = _frame_records(vehicles_df)
     _render_vehicle_owner_fields(_owner_vehicle_rows)
+    try:
+        # احفظ لقطة الجداول وخريطة الركاب في المسودة التلقائية قبل الاعتماد
+        sync_page1_to_vault(
+            extra_keys=list(PAGE1_EXTRA_SYNC_KEYS),
+            write_disk=True,
+            allow_blank_overwrite=False,
+        )
+    except Exception:
+        pass
 
     if st.session_state.pop("_p1_save_requested", False):
         perform_manual_save(show_toast=True)
     _vehicle_rows = list(st.session_state.get("vehicles") or [])
 
     def _vehicle_type_at(index):
+        slot_veh = _vehicle_for_liability_slot(int(index) + 1)
+        if isinstance(slot_veh, dict) and slot_veh:
+            return str(slot_veh.get("نوع المركبة") or "")
         if index < len(_vehicle_rows) and isinstance(_vehicle_rows[index], dict):
             return str(_vehicle_rows[index].get("نوع المركبة") or "")
         return ""
@@ -13109,10 +13321,17 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[2]:
             _p1r = int(st.session_state.get("p1_ratio") or 100)
             _p2r = int(st.session_state.get("p2_ratio") or 0)
         if opinion_text:
-            if _p1r > 0:
-                _set_tab3_generated_text("p1_reasons", opinion_text)
-            if _p2r > 0:
-                _set_tab3_generated_text("p2_reasons", opinion_text)
+            if _p1r > 0 and _p2r > 0:
+                # مسؤولية مشتركة: أبقِ مواد كل طرف بحسب إسنادها، بلا نسخ النص المدمج على الطرفين
+                try:
+                    sync_party_conviction_lines_from_selection(selected_law_ids)
+                except Exception:
+                    pass
+            else:
+                if _p1r > 0:
+                    _set_tab3_generated_text("p1_reasons", opinion_text)
+                if _p2r > 0:
+                    _set_tab3_generated_text("p2_reasons", opinion_text)
         # نسبة 0% → مسح أسباب ذلك الطرف دائماً (مستقل عن الطرف الآخر)
         _clear_zero_ratio_liability_reasons(_p1r, _p2r)
     # بصمة واحدة فقط — لا تُحدَّث مجدداً بعد محرك القرائن حتى لا تُخفى تغيّراته
