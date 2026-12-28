@@ -7,6 +7,7 @@ import io
 import json
 import os
 import pickle
+import shutil
 import sqlite3
 import tempfile
 from datetime import datetime
@@ -974,6 +975,10 @@ def init_archive_db(dept_id: str | None = None) -> Path:
         conn.commit()
     finally:
         conn.close()
+    try:
+        _auto_migrate_legacy_once(dept_id)
+    except Exception:
+        pass
     return archive_db_path(dept_id)
 
 
@@ -1293,3 +1298,652 @@ def apply_archive_payload(payload: dict) -> bool:
     if str(st.session_state.get("aerial_sketch_data_url") or "").startswith("data:"):
         st.session_state["aerial_data_url"] = st.session_state.get("aerial_sketch_data_url")
     return restored > 0
+
+
+# === ترحيل الملفات السابقة إلى أرشيف بيّنة ===
+_LEGACY_BACKUP_DIR = _APP_ROOT / "_legacy_backup"
+_AUTO_MIGRATION_NOTICES: dict[str, dict] = {}
+_MIGRATION_LOCK = False
+_LEGACY_SKIP_DIRS = {
+    ".git",
+    "__pycache__",
+    "android-app",
+    "_legacy_backup",
+    ".devcontainer",
+    "static",
+    "docs",
+    ".github",
+    ".cursor",
+    ".streamlit",
+    "asphalt_studio_component",
+    "satellite_studio_component",
+    "node_modules",
+    ".idea",
+}
+_LEGACY_SKIP_TABLES = {"departments", "sqlite_sequence", "settings", "active_sessions", "active_drafts"}
+
+
+def consume_auto_migration_notice(dept_id: str | None = None) -> dict | None:
+    dept = str(dept_id or _active_dept_id or "ardah").strip() or "ardah"
+    return _AUTO_MIGRATION_NOTICES.pop(dept, None)
+
+
+def _legacy_marker_path(dept_id: str | None = None) -> Path:
+    dept = str(dept_id or _active_dept_id or "ardah").strip() or "ardah"
+    return _LEGACY_BACKUP_DIR / f".auto_migrated_{dept}"
+
+
+def _auto_migrate_legacy_once(dept_id: str | None = None) -> None:
+    global _MIGRATION_LOCK
+    if _MIGRATION_LOCK:
+        return
+    dept = str(dept_id or _active_dept_id or "ardah").strip() or "ardah"
+    marker = _legacy_marker_path(dept)
+    if marker.is_file():
+        return
+    _MIGRATION_LOCK = True
+    try:
+        result = migrate_legacy_files_to_archive(dept)
+        if int(result.get("inserted") or 0) > 0:
+            _AUTO_MIGRATION_NOTICES[dept] = result
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(_archive_now(), encoding="utf-8")
+    finally:
+        _MIGRATION_LOCK = False
+
+
+def _backup_legacy_file(src: Path) -> bool:
+    """ينسخ الملف الأصلي كما هو قبل قراءته. لا يستبدل نسخة احتياطية موجودة."""
+    try:
+        resolved = src.resolve()
+    except OSError:
+        return False
+    backup_root = _LEGACY_BACKUP_DIR.resolve()
+    try:
+        resolved.relative_to(backup_root)
+        return True
+    except ValueError:
+        pass
+    try:
+        relative = resolved.relative_to(_APP_ROOT.resolve())
+    except ValueError:
+        relative = Path("external") / src.name
+    dest = backup_root / relative
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.exists():
+            shutil.copy2(resolved, dest)
+        return dest.is_file()
+    except OSError:
+        return False
+
+
+def _is_legacy_data_file(path: Path) -> bool:
+    name = path.name.lower()
+    if name.endswith((".db", ".sqlite", ".sqlite3", ".pkl", ".pickle")):
+        return True
+    if name.startswith(".p1_autosave_draft") or name.startswith("draft_"):
+        return True
+    return name in {
+        ".bayyinah_saved_state.json",
+        "bayyinah_saved_state.json",
+        "bayyinah_autosave_draft.json",
+        ".p1_autosave_draft.json",
+        "permanent_form.json",
+    }
+
+
+def _iter_legacy_files(dept_id: str | None = None) -> list[Path]:
+    dept = str(dept_id or _active_dept_id or "ardah").strip() or "ardah"
+    root = _APP_ROOT if dept == "ardah" else tenant_root(dept)
+    if not root.is_dir():
+        return []
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [
+            name
+            for name in dirnames
+            if name not in _LEGACY_SKIP_DIRS and not name.startswith("workspace_")
+        ]
+        for filename in filenames:
+            path = Path(dirpath) / filename
+            if _is_legacy_data_file(path):
+                found.append(path)
+    return found
+
+
+def _legacy_blank(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, (list, tuple, dict, set)):
+        return len(value) == 0
+    return False
+
+
+def _merge_legacy_dict(newer: dict, older: dict) -> dict:
+    merged = dict(newer)
+    for key, value in older.items():
+        if key not in merged or _legacy_blank(merged.get(key)):
+            if not _legacy_blank(value):
+                merged[key] = value
+    return merged
+
+
+def _stamp_from_path(path: Path, preferred: str = "") -> tuple[str, float]:
+    try:
+        fallback = float(path.stat().st_mtime)
+    except OSError:
+        fallback = datetime.now().timestamp()
+    raw = str(preferred or "").strip()
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            parsed = datetime.strptime(raw[:19], fmt)
+            return parsed.strftime("%Y-%m-%d %H:%M:%S"), parsed.timestamp()
+        except ValueError:
+            continue
+    return datetime.fromtimestamp(fallback).strftime("%Y-%m-%d %H:%M:%S"), fallback
+
+
+def _names_from_rows(rows: Any) -> list[str]:
+    names: list[str] = []
+    if not isinstance(rows, list):
+        return names
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(
+            row.get("الاسم")
+            or row.get("name")
+            or row.get("driver_name")
+            or ""
+        ).strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def _legacy_accident_bits(data: dict) -> dict[str, Any]:
+    cover = data.get("cover") if isinstance(data.get("cover"), dict) else {}
+    report = data.get("report") if isinstance(data.get("report"), dict) else {}
+    number = ""
+    for key in ("p1_acc_number", "saved_acc_number", "accident_number", "acc_number"):
+        value = str(data.get(key) or "").strip()
+        if value:
+            number = value
+            break
+    if not number:
+        number = str(cover.get("accident_number") or "").strip()
+    location = ""
+    for key in ("p1_acc_location", "saved_acc_location", "acc_loc_value", "location"):
+        value = str(data.get(key) or "").strip()
+        if value:
+            location = value
+            break
+    if not location:
+        location = str(report.get("location") or report.get("road_name") or "").strip()
+    security = ""
+    for key in ("security_number", "p1_security_number", "saved_security_number"):
+        value = str(data.get(key) or "").strip()
+        if value:
+            security = value
+            break
+    if not security:
+        security = str(cover.get("security_registry") or "").strip()
+    party_rows = data.get("p1_parties_records") or data.get("parties") or []
+    vehicle_rows = data.get("p1_vehicles_records") or data.get("vehicles") or []
+    names = _names_from_rows(party_rows)
+    if not names:
+        for idx in range(1, 9):
+            name = str(data.get(f"p1_party_name_{idx}") or "").strip()
+            if name and name not in names:
+                names.append(name)
+    if not names:
+        for part in str(data.get("party_names") or "").split("|"):
+            name = part.strip()
+            if name and name not in names:
+                names.append(name)
+    title = str(data.get("title") or "").strip()
+    return {
+        "accident_number": number,
+        "location": location,
+        "security_number": security,
+        "party_names": " | ".join(names),
+        "parties": party_rows if isinstance(party_rows, list) else [],
+        "vehicles": vehicle_rows if isinstance(vehicle_rows, list) else [],
+        "title": title,
+    }
+
+
+def _legacy_has_substance(bits: dict[str, Any]) -> bool:
+    if str(bits.get("accident_number") or "").strip():
+        return True
+    if str(bits.get("location") or "").strip():
+        return True
+    if _names_from_rows(bits.get("parties")) or str(bits.get("party_names") or "").strip():
+        return True
+    vehicles = bits.get("vehicles") or []
+    if isinstance(vehicles, list) and any(isinstance(row, dict) and any(str(v or "").strip() for v in row.values()) for row in vehicles):
+        return True
+    return False
+
+
+def _map_estidlal_payload(payload: dict) -> dict:
+    bits = _legacy_accident_bits(payload)
+    parties = []
+    for index, row in enumerate(bits["parties"], start=1):
+        if not isinstance(row, dict):
+            continue
+        if "الاسم" in row:
+            parties.append(row)
+            continue
+        parties.append(
+            {
+                "الطرف": f"الطرف {index}",
+                "الاسم": str(row.get("name") or "").strip(),
+                "الهوية": str(row.get("id_number") or "").strip(),
+                "المشاركة": str(row.get("role") or "").strip(),
+                "الحالة": str(row.get("health_status") or "").strip(),
+                "التأهيل": str(row.get("license_type") or "").strip(),
+            }
+        )
+    vehicles = []
+    for index, row in enumerate(bits["vehicles"], start=1):
+        if not isinstance(row, dict):
+            continue
+        if "نوع المركبة" in row or "رقم اللوحة" in row:
+            vehicles.append(row)
+            continue
+        vehicles.append(
+            {
+                "الطرف": f"الطرف {index}",
+                "نوع المركبة": str(row.get("vehicle_type") or row.get("make") or "").strip(),
+                "رقم اللوحة": str(row.get("plate") or "").strip(),
+                "الرقم التسلسلي": "",
+                "نوع الترخيص": "",
+                "التأمين": str(row.get("insurance_status") or "").strip(),
+                "ملكية المركبة": str(row.get("owner") or "").strip(),
+            }
+        )
+    report = payload.get("report") if isinstance(payload.get("report"), dict) else {}
+    sketch = payload.get("sketch") if isinstance(payload.get("sketch"), dict) else {}
+    session = {
+        "p1_acc_number": bits["accident_number"],
+        "saved_acc_number": bits["accident_number"],
+        "p1_acc_location": bits["location"],
+        "saved_acc_location": bits["location"],
+        "acc_loc_value": bits["location"],
+        "p1_acc_cause": str(report.get("cause") or "").strip(),
+        "saved_acc_cause": str(report.get("cause") or "").strip(),
+        "p1_acc_date": str(report.get("accident_date") or "").strip(),
+        "p1_acc_time": str(report.get("accident_time") or "").strip(),
+        "p1_acc_injuries": report.get("injuries_count") or 0,
+        "p1_acc_deaths": report.get("deaths_count") or 0,
+        "p1_parties_records": parties,
+        "parties": parties,
+        "p1_vehicles_records": vehicles,
+        "vehicles": vehicles,
+        "accident_results": str(report.get("results_text") or "").strip(),
+        "technical_description": str(report.get("narrative") or "").strip(),
+        "security_number": bits["security_number"],
+        "sketch_data_url": str(sketch.get("image_data_uri") or "").strip(),
+        "estidlal_payload": payload,
+    }
+    return {key: value for key, value in session.items() if not _legacy_blank(value)}
+
+
+def _split_legacy_document(data: Any) -> list[dict]:
+    if isinstance(data, list):
+        return [item for item in data if isinstance(item, dict)]
+    if not isinstance(data, dict):
+        return []
+    nested = data.get("payload") or data.get("payload_json")
+    if isinstance(nested, str):
+        try:
+            nested = json.loads(nested)
+        except json.JSONDecodeError:
+            nested = None
+    if isinstance(nested, dict) and any(key in nested for key in ("session", "cover", "p1_acc_number")):
+        return [nested]
+    return [data]
+
+
+def _candidate_from_document(data: dict, source: str, stamp: str, sort_ts: float) -> dict | None:
+    session: dict[str, Any] = {}
+    media: dict[str, Any] = {}
+    tab3: dict[str, Any] = {}
+    if isinstance(data.get("session"), dict) or isinstance(data.get("media"), dict) or isinstance(data.get("tab3"), dict):
+        session = dict(data.get("session") or {})
+        media = dict(data.get("media") or {})
+        tab3 = dict(data.get("tab3") or {})
+        flat = {}
+        flat.update(session)
+        flat.update(media)
+        flat.update(tab3)
+        meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+        flat.update(meta)
+    elif isinstance(data.get("cover"), dict) or isinstance(data.get("report"), dict):
+        session = _map_estidlal_payload(data)
+        flat = dict(session)
+    else:
+        session = dict(data)
+        flat = dict(session)
+    bits = _legacy_accident_bits(flat)
+    if not _legacy_has_substance(bits):
+        return None
+    if not bits["title"]:
+        bits["title"] = default_archive_title(bits["accident_number"], bits["location"])
+    richness = sum(1 for value in list(session.values()) + list(media.values()) + list(tab3.values()) if not _legacy_blank(value))
+    return {
+        "accident_number": bits["accident_number"],
+        "location": bits["location"],
+        "security_number": bits["security_number"],
+        "party_names": bits["party_names"],
+        "title": bits["title"],
+        "updated_at": stamp,
+        "sort_ts": sort_ts,
+        "session": session,
+        "media": media,
+        "tab3": tab3,
+        "source": source,
+        "richness": richness,
+        "group_key": bits["accident_number"] or f"#{bits['location']}|{bits['party_names']}",
+    }
+
+
+def _candidates_from_json_file(path: Path) -> list[dict]:
+    if not _backup_legacy_file(path):
+        return []
+    stamp, sort_ts = _stamp_from_path(path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return []
+    found = []
+    for document in _split_legacy_document(data):
+        item = _candidate_from_document(document, str(path), stamp, sort_ts)
+        if item:
+            found.append(item)
+    return found
+
+
+def _candidates_from_pickle_file(path: Path) -> list[dict]:
+    if not _backup_legacy_file(path):
+        return []
+    stamp, sort_ts = _stamp_from_path(path)
+    try:
+        with path.open("rb") as handle:
+            data = pickle.load(handle)
+    except (OSError, pickle.UnpicklingError, EOFError, AttributeError, ModuleNotFoundError):
+        return []
+    found = []
+    for document in _split_legacy_document(data):
+        item = _candidate_from_document(document, str(path), stamp, sort_ts)
+        if item:
+            found.append(item)
+    return found
+
+
+def _candidates_from_sqlite_file(path: Path) -> list[dict]:
+    if not _backup_legacy_file(path):
+        return []
+    file_stamp, file_ts = _stamp_from_path(path)
+    found: list[dict] = []
+    try:
+        conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return found
+    conn.row_factory = sqlite3.Row
+    try:
+        tables = [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        for table in tables:
+            if table in _LEGACY_SKIP_TABLES or table.startswith("sqlite_"):
+                continue
+            columns = [row[1] for row in conn.execute(f"PRAGMA table_info([{table}])")]
+            if not columns:
+                continue
+            payload_col = next((name for name in ("payload_json", "payload") if name in columns), "")
+            rows = conn.execute(f"SELECT * FROM [{table}]").fetchall()
+            for row in rows:
+                record = {key: row[key] for key in row.keys()}
+                stamp, sort_ts = _stamp_from_path(path, str(record.get("updated_at") or file_stamp))
+                if not str(record.get("updated_at") or "").strip():
+                    stamp, sort_ts = file_stamp, file_ts
+                document = None
+                if payload_col:
+                    document = _loads_legacy_json(record.get(payload_col))
+                if isinstance(document, dict):
+                    if record.get("accident_number") and "accident_number" not in document and "session" not in document:
+                        document["accident_number"] = record.get("accident_number")
+                    if record.get("title") and not document.get("title"):
+                        document["title"] = record.get("title")
+                    if record.get("security_number") and "security_number" not in document:
+                        document["security_number"] = record.get("security_number")
+                    if record.get("party_names") and "party_names" not in document:
+                        document["party_names"] = record.get("party_names")
+                else:
+                    document = {key: value for key, value in record.items() if key not in {"payload", "payload_json"}}
+                if not isinstance(document, dict):
+                    continue
+                item = _candidate_from_document(document, f"{path}#{table}", stamp, sort_ts)
+                if item:
+                    found.append(item)
+    except sqlite3.Error:
+        return found
+    finally:
+        conn.close()
+    return found
+
+
+def _loads_legacy_json(value: Any) -> Any:
+    if isinstance(value, (dict, list)):
+        return value
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError:
+        return None
+
+
+def _collect_legacy_candidates(dept_id: str | None = None) -> tuple[list[dict], int]:
+    candidates: list[dict] = []
+    backed = 0
+    for path in _iter_legacy_files(dept_id):
+        before = path
+        if not before.is_file():
+            continue
+        suffix = path.suffix.lower()
+        batch: list[dict] = []
+        if suffix in {".db", ".sqlite", ".sqlite3"}:
+            batch = _candidates_from_sqlite_file(path)
+        elif suffix in {".pkl", ".pickle"}:
+            batch = _candidates_from_pickle_file(path)
+        elif suffix == ".json" or path.name.startswith(".p1_autosave_draft") or path.name.startswith("draft_"):
+            batch = _candidates_from_json_file(path)
+        if (_LEGACY_BACKUP_DIR / path.resolve().relative_to(_APP_ROOT.resolve())).exists():
+            backed += 1
+        candidates.extend(batch)
+    return candidates, backed
+
+
+def _existing_archive_keys(dept_id: str | None = None) -> set[str]:
+    keys: set[str] = set()
+    conn = _connect_archive(dept_id)
+    try:
+        _ensure_archive_schema(conn)
+        rows = conn.execute(
+            f"SELECT accident_number, party_names, title FROM {_ARCHIVE_TABLE}"
+        ).fetchall()
+    finally:
+        conn.close()
+    for row in rows:
+        number = str(row["accident_number"] or "").strip()
+        if number:
+            keys.add(number)
+            continue
+        title = str(row["title"] or "")
+        location = title.split("—", 1)[1].strip() if "—" in title else title.strip()
+        keys.add(f"#{location}|{str(row['party_names'] or '').strip()}")
+    return keys
+
+
+def _group_legacy_candidates(candidates: list[dict]) -> list[dict]:
+    grouped: dict[str, list[dict]] = {}
+    for item in candidates:
+        grouped.setdefault(str(item["group_key"]), []).append(item)
+    merged_rows = []
+    for items in grouped.values():
+        ordered = sorted(items, key=lambda item: (float(item["sort_ts"]), int(item["richness"])), reverse=True)
+        base = ordered[0]
+        session = dict(base["session"])
+        media = dict(base["media"])
+        tab3 = dict(base["tab3"])
+        for older in ordered[1:]:
+            session = _merge_legacy_dict(session, older["session"])
+            media = _merge_legacy_dict(media, older["media"])
+            tab3 = _merge_legacy_dict(tab3, older["tab3"])
+        flat = {}
+        flat.update(session)
+        flat.update(media)
+        flat.update(tab3)
+        bits = _legacy_accident_bits(flat)
+        number = bits["accident_number"] or base["accident_number"]
+        location = bits["location"] or base["location"]
+        parties = bits["party_names"] or base["party_names"]
+        security = bits["security_number"] or base["security_number"]
+        title = base["title"] or default_archive_title(number, location)
+        merged_rows.append(
+            {
+                "group_key": base["group_key"] if number else f"#{location}|{parties}",
+                "accident_number": number,
+                "location": location,
+                "security_number": security,
+                "party_names": parties,
+                "title": title if title else default_archive_title(number, location),
+                "updated_at": base["updated_at"],
+                "session": session,
+                "media": media,
+                "tab3": tab3,
+                "source": base["source"],
+            }
+        )
+    return merged_rows
+
+
+def _insert_legacy_archive_row(row: dict, dept_id: str | None = None) -> bool:
+    payload = {
+        "version": 1,
+        "session": _to_json_safe(row["session"]),
+        "media": _to_json_safe(row["media"]),
+        "tab3": _to_json_safe(row["tab3"]),
+        "meta": {
+            "accident_number": row["accident_number"],
+            "location": row["location"],
+            "security_number": row["security_number"],
+            "party_names": row["party_names"],
+            "legacy_source": row["source"],
+        },
+    }
+    blob = json.dumps(payload, ensure_ascii=False, default=str)
+    conn = _connect_archive(dept_id)
+    try:
+        _ensure_archive_schema(conn)
+        conn.execute("BEGIN IMMEDIATE")
+        number = str(row["accident_number"] or "").strip()
+        if number:
+            existing = conn.execute(
+                f"SELECT id FROM {_ARCHIVE_TABLE} WHERE accident_number = ? LIMIT 1",
+                (number,),
+            ).fetchone()
+            if existing is not None:
+                conn.rollback()
+                return False
+        cursor = conn.execute(
+            f"""
+            INSERT INTO {_ARCHIVE_TABLE} (
+                title, accident_number, security_number, party_names, payload_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                row["title"],
+                number,
+                str(row["security_number"] or ""),
+                str(row["party_names"] or ""),
+                blob,
+                str(row["updated_at"] or _archive_now()),
+            ),
+        )
+        conn.commit()
+        return cursor.lastrowid is not None
+    except sqlite3.Error:
+        try:
+            conn.rollback()
+        except sqlite3.Error:
+            pass
+        return False
+    finally:
+        conn.close()
+
+
+def migrate_legacy_files_to_archive(dept_id: str | None = None) -> dict:
+    """ينسخ الملفات السابقة ثم يدرج كل حادث غير موجود مرة واحدة بأحدث نسخة مكتملة."""
+    global _MIGRATION_LOCK
+    owned_lock = not _MIGRATION_LOCK
+    if owned_lock:
+        _MIGRATION_LOCK = True
+    try:
+        candidates, backed_up = _collect_legacy_candidates(dept_id)
+        existing = _existing_archive_keys(dept_id)
+        inserted_numbers: list[str] = []
+        skipped = 0
+        for row in _group_legacy_candidates(candidates):
+            key = str(row["accident_number"] or "").strip() or str(row["group_key"])
+            if key in existing:
+                skipped += 1
+                continue
+            if _insert_legacy_archive_row(row, dept_id):
+                existing.add(key)
+                inserted_numbers.append(str(row["accident_number"] or row["title"]))
+            else:
+                skipped += 1
+        return {
+            "inserted": len(inserted_numbers),
+            "inserted_accidents": inserted_numbers,
+            "scanned": len(candidates),
+            "backed_up_files": backed_up,
+            "skipped_duplicates": skipped,
+        }
+    finally:
+        if owned_lock:
+            _MIGRATION_LOCK = False
+
+
+def import_external_archive_bytes(data: bytes, filename: str, dept_id: str | None = None) -> dict:
+    """يحفظ نسخة الملف الخارجي أولاً ثم يستورد حوادثه إلى أرشيف القسم الحالي."""
+    safe_name = Path(str(filename or "external.bin")).name or "external.bin"
+    dest = _LEGACY_BACKUP_DIR / "external" / f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{safe_name}"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(data)
+    suffix = dest.suffix.lower()
+    if suffix in {".db", ".sqlite", ".sqlite3"}:
+        candidates = _candidates_from_sqlite_file(dest)
+    elif suffix == ".json":
+        candidates = _candidates_from_json_file(dest)
+    else:
+        return {"inserted": 0, "error": "امتداد الملف غير مدعوم. استخدم .db أو .json."}
+    existing = _existing_archive_keys(dept_id)
+    inserted_numbers: list[str] = []
+    for row in _group_legacy_candidates(candidates):
+        key = str(row["accident_number"] or "").strip() or str(row["group_key"])
+        if key in existing:
+            continue
+        if _insert_legacy_archive_row(row, dept_id):
+            existing.add(key)
+            inserted_numbers.append(str(row["accident_number"] or row["title"]))
+    return {
+        "inserted": len(inserted_numbers),
+        "inserted_accidents": inserted_numbers,
+        "scanned": len(candidates),
+    }

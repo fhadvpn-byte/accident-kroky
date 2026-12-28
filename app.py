@@ -8693,6 +8693,46 @@ def render_bayyinah_archive_panel() -> None:
                         st.rerun()
                     else:
                         st.error("تعذر حذف الملف من الأرشيف.")
+        if st.button("جلب الملفات والمسودات السابقة", key="_bayyinah_archive_migrate_btn", width="stretch"):
+            try:
+                migrated = _bayyinah_persist.migrate_legacy_files_to_archive()
+                brought = int(migrated.get("inserted") or 0)
+                brought_numbers = "، ".join(str(item) for item in (migrated.get("inserted_accidents") or []))
+                st.session_state["_archive_flash"] = (
+                    f"تم جلب {brought} ملفاً من الملفات والمسودات السابقة."
+                    + (f" الأرقام: {brought_numbers}." if brought_numbers else "")
+                )
+            except Exception as error:
+                st.session_state["_archive_flash_error"] = f"تعذر جلب الملفات السابقة: {error}"
+            st.rerun()
+        external_archive = st.file_uploader(
+            "استيراد من ملف خارجي (.db / .json)",
+            type=["db", "json", "sqlite"],
+            key="_bayyinah_archive_external_upload",
+            width="stretch",
+        )
+        if st.button("جلب بيانات الحوادث من الملف الخارجي", key="_bayyinah_archive_external_import_btn", width="stretch"):
+            if external_archive is None:
+                st.warning("اختر ملف .db أو .json قبل الاستيراد.")
+            else:
+                try:
+                    imported = _bayyinah_persist.import_external_archive_bytes(
+                        external_archive.getvalue(),
+                        external_archive.name,
+                    )
+                    if imported.get("error"):
+                        st.session_state["_archive_flash_error"] = str(imported["error"])
+                    else:
+                        brought = int(imported.get("inserted") or 0)
+                        brought_numbers = "، ".join(str(item) for item in (imported.get("inserted_accidents") or []))
+                        st.session_state["_archive_flash"] = (
+                            f"تم جلب {brought} ملفاً من الملف الخارجي."
+                            + (f" الأرقام: {brought_numbers}." if brought_numbers else "")
+                        )
+                    st.rerun()
+                except Exception as error:
+                    st.session_state["_archive_flash_error"] = f"تعذر استيراد الملف الخارجي: {error}"
+                    st.rerun()
         st.markdown("##### بحث في أرشيف ملفات بيّنة")
         query = st.text_input(
             "بحث في أرشيف ملفات بيّنة",
@@ -10993,6 +11033,13 @@ import bayyinah_persistence as _bayyinah_persist
 import bayyinah_a4_fitter as _bayyinah_a4
 _bayyinah_persist.set_active_dept(_active_login_dept)
 _bayyinah_persist.init_archive_db(_active_login_dept)
+_migration_notice = _bayyinah_persist.consume_auto_migration_notice(_active_login_dept)
+if _migration_notice and int(_migration_notice.get("inserted") or 0) > 0:
+    _migration_numbers = "، ".join(str(item) for item in (_migration_notice.get("inserted_accidents") or []))
+    st.session_state["_archive_flash"] = (
+        f"تم جلب {int(_migration_notice['inserted'])} ملفاً من الملفات والمسودات السابقة إلى الأرشيف."
+        + (f" الأرقام: {_migration_numbers}." if _migration_numbers else "")
+    )
 _bayyinah_persist.activate(__file__)
 _bayyinah_a4.install_report_fitter()
 # === BAYYINAH_PERSIST_HOOK_END ===
