@@ -29,3 +29,5 @@ android-app/app/build/
 android-app/local.properties
 android-app/.idea/
 *.apk
+_verify_bayyinah_print_lock.py
+.cursor/bayyinah-print-lock.json

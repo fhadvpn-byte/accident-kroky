@@ -9370,6 +9370,7 @@ def _extract_statute_codes_from_text(raw) -> list[str]:
 
 
 def _statute_codes_from_selected_articles(selected_ids=None) -> list[str]:
+    """المصدر الحصري لمواد الإدانة: statuteKeys (أو code فقط) للخيارات المحددة في القائمة."""
     try:
         if selected_ids is not None:
             selected_ids = expand_article_ids(selected_ids)
@@ -9377,7 +9378,6 @@ def _statute_codes_from_selected_articles(selected_ids=None) -> list[str]:
             selected_ids = expand_article_ids(st.session_state.get("selected_articles") or [])
     except Exception:
         pass
-    """المصدر الحصري لمواد الإدانة: statuteKeys (أو code فقط) للخيارات المحددة في القائمة."""
     ids = list(selected_ids if selected_ids is not None else (st.session_state.get("selected_articles") or []))
     art_map = globals().get("TRAFFIC_LAW_BY_ID") or {}
     if not art_map:
@@ -12496,7 +12496,183 @@ _apply_pending_archive_actions()
 _maybe_seed_araq_accident_once()
 _maybe_apply_araq_speed_rule()
 _hold_tab_fields_across_pages()
+# === BAYYINAH_SCREEN_POLISH_V1_START ===
+def inject_bayyinah_screen_polish_v1() -> None:
+    """????? ?????? ????? ?????? ??????? ??? (@media screen) ??? ?????? ?? @media print ?? ????? A4."""
+    st.markdown(
+        """
+<style id="bayyinah-screen-polish-v1">
+@media screen {
+  html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+    background: #f4f7fb !important;
+    color: #0f172a !important;
+  }
+  section[data-testid="stSidebar"] {
+    background: #ffffff !important;
+    border-left: 1px solid #dbe3ee !important;
+    box-shadow: -4px 0 20px rgba(15, 23, 42, 0.08) !important;
+  }
+  .glow-container, [class*="st-key-glow"] {
+    background: #f8fafc !important;
+    border: 1px solid #dbe3ee !important;
+    border-radius: 14px !important;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
+  }
+  /* ?????? ?????? ?????? */
+  [data-testid="stHorizontalBlock"]:has(.bayyinah-cmd-bar) {
+    align-items: center !important;
+  }
+  html body .bayyinah-cmd-bar {
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%) !important;
+    border: 1.5px solid #dbe3ee !important;
+    border-right: 5px solid #155e95 !important;
+    border-radius: 14px !important;
+    padding: 10px 16px !important;
+    margin-bottom: 0 !important;
+    box-shadow: 0 3px 12px rgba(15, 23, 42, 0.05) !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px 12px !important;
+  }
+  html body .bayyinah-cmd-bar .bayyinah-cmd-title,
+  html body .bayyinah-cmd-bar .bayyinah-status-pill {
+    width: auto !important;
+  }
+  html body div#root :is(.st-key-_top_cmd_save, .st-key-_top_cmd_print_build, .st-key-_top_cmd_reset) button {
+    min-height: 48px !important;
+    border-radius: 12px !important;
+    font-weight: 800 !important;
+  }
+  html body div#root .st-key-_top_cmd_save button {
+    background: linear-gradient(135deg, #155e95 0%, #0f4c81 100%) !important;
+    border: 1.5px solid #0f4c81 !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+    box-shadow: 0 3px 10px rgba(21, 94, 149, 0.2) !important;
+  }
+  html body div#root .st-key-_top_cmd_save button * {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+  }
+  html body div#root .st-key-_top_cmd_reset button {
+    background: #fffbeb !important;
+    border: 1.5px solid #fcd34d !important;
+    color: #92400e !important;
+    -webkit-text-fill-color: #92400e !important;
+  }
+  html body div#root .st-key-_top_cmd_reset button * {
+    color: #92400e !important;
+    -webkit-text-fill-color: #92400e !important;
+  }
+  /* ???? ????? ??????? ???????  Segmented Step Bar */
+  html body .st-key-active_tab [role="radiogroup"] {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    border: 1.5px solid #dbe3ee !important;
+    border-radius: 14px !important;
+    padding: 6px !important;
+    margin: 6px 0 12px 0 !important;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04) !important;
+  }
+  @media (max-width: 960px) {
+    html body .st-key-active_tab [role="radiogroup"] {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+  }
+  html body .st-key-active_tab [role="radiogroup"] label {
+    width: 100% !important;
+    min-height: 46px !important;
+    justify-content: center !important;
+    text-align: center !important;
+    background: #f8fafc !important;
+    border: 1.5px solid #e2e8f0 !important;
+    border-radius: 10px !important;
+    padding: 8px 10px !important;
+    transition: all 0.14s ease !important;
+  }
+  html body .st-key-active_tab [role="radiogroup"] label:hover {
+    border-color: #155e95 !important;
+    background: #f0f7ff !important;
+  }
+  html body .st-key-active_tab [role="radiogroup"] label:has(input:checked) {
+    background: linear-gradient(135deg, #155e95 0%, #0f4c81 100%) !important;
+    border-color: #0f4c81 !important;
+    box-shadow: 0 4px 12px rgba(21, 94, 149, 0.22) !important;
+  }
+  /* ??????? ??????? ???? ???? ????? ??????? */
+  html body [data-testid="stExpander"] {
+    background: #ffffff !important;
+    border: 1.5px solid #dbe3ee !important;
+    border-right: 4px solid #155e95 !important;
+    border-radius: 13px !important;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03) !important;
+    overflow: hidden !important;
+  }
+  html body [data-testid="stExpander"] summary {
+    background: #f8fafc !important;
+    padding: 10px 14px !important;
+  }
+  html body [data-testid="stExpander"] summary :is(p, span, svg) {
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+    fill: #155e95 !important;
+    font-weight: 800 !important;
+  }
+  html body .st-key-bayyinah_arch_outer .st-key-bayyinah_archive_panel {
+    border: none !important;
+    padding: 4px 2px 6px !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+  }
+  html body .st-key-bayyinah_arch_maint_box [data-testid="stExpander"] {
+    background: #f8fafc !important;
+    border: 1px dashed #cbd5e1 !important;
+    border-right: 4px solid #64748b !important;
+    box-shadow: none !important;
+    margin-top: 10px !important;
+  }
+  html body .st-key-bayyinah_arch_maint_box [data-testid="stExpander"] summary :is(p, span, svg) {
+    color: #475569 !important;
+    -webkit-text-fill-color: #475569 !important;
+    fill: #64748b !important;
+    font-size: 13.5px !important;
+  }
+  /* ???????? ??????? ?????? ????? ????????? */
+  [data-testid="stMainBlockContainer"] [data-testid="stHeading"] :is(h2, h3) {
+    border-right: 4px solid #155e95 !important;
+    padding-right: 10px !important;
+  }
+  :is([data-baseweb="input"], [data-baseweb="textarea"], [data-baseweb="select"] > div) {
+    border-radius: 10px !important;
+  }
+  :is([data-baseweb="input"], [data-baseweb="textarea"], [data-baseweb="select"] > div):focus-within {
+    border-color: #155e95 !important;
+    box-shadow: 0 0 0 3px rgba(21, 94, 149, 0.12) !important;
+  }
+  html body div#root :is(.st-key-_bayyinah_archive_delete_btn, .st-key-_remove_aerial_sketch, .st-key-_dept_logout_btn) button {
+    background: #fff5f5 !important;
+    border: 1.5px solid #fecaca !important;
+    color: #991b1b !important;
+    -webkit-text-fill-color: #991b1b !important;
+  }
+  html body div#root :is(.st-key-_bayyinah_archive_delete_btn, .st-key-_remove_aerial_sketch, .st-key-_dept_logout_btn) button * {
+    color: #991b1b !important;
+    -webkit-text-fill-color: #991b1b !important;
+  }
+}
+</style>
+""",
+        unsafe_allow_html=True,
+    )
+# === BAYYINAH_SCREEN_POLISH_V1_END ===
+
 inject_bayyinah_blue_styles()
+inject_bayyinah_screen_polish_v1()
 if 'parties' not in st.session_state:
     st.session_state.parties = _clone_page1_value(st.session_state.get("p1_parties_records") or _blank_parties())
 if 'vehicles' not in st.session_state:
@@ -18689,3 +18865,4 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+inject_bayyinah_screen_polish_v1()
