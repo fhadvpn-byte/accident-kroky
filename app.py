@@ -19338,3 +19338,71 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+# مسافات ومحاذاة RTL على الشاشة فقط — لا تمس قالب A4.
+st.markdown(
+    """
+<style id="bayyinah-screen-rtl-spacing">
+@media screen {
+  [data-testid="stMainBlockContainer"] [data-testid="stHeading"] {
+    margin-bottom: 12px !important;
+  }
+  [data-testid="stMainBlockContainer"] [data-testid="stWidgetLabel"],
+  [data-testid="stMainBlockContainer"] [data-testid="stWidgetLabel"] p,
+  section[data-testid="stSidebar"] [data-testid="stWidgetLabel"],
+  section[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p,
+  #hijri-lux-trigger {
+    text-align: right !important;
+    direction: rtl !important;
+  }
+  [data-testid="stTextInput"] input,
+  [data-testid="stNumberInput"] input,
+  [data-testid="stTextArea"] textarea,
+  [data-testid="stSelectbox"] input {
+    text-align: right !important;
+    direction: rtl !important;
+  }
+  div[data-testid="stElementContainer"]:has(#hijri-lux-trigger):not(:has(button)):not(:has(input)) {
+    margin-bottom: 6px !important;
+    padding: 0 !important;
+  }
+  [data-testid="stVerticalBlock"]:has(#hijri-lux-trigger) [data-testid="stPopoverButton"],
+  [data-testid="stVerticalBlock"]:has(#hijri-lux-trigger) [data-testid="stPopoverButton"] * {
+    direction: rtl !important;
+  }
+  [data-testid="stVerticalBlock"]:has(#hijri-lux-trigger) [data-testid="stPopoverButton"] {
+    width: 100% !important;
+    justify-content: space-between !important;
+    padding-inline: 12px 14px !important;
+  }
+  [data-testid="stVerticalBlock"]:has(#hijri-lux-trigger) [data-testid="stPopoverButton"] > div {
+    width: 100% !important;
+    justify-content: space-between !important;
+  }
+  [data-testid="stVerticalBlock"]:has(#hijri-lux-trigger) [data-testid="stPopoverButton"] > div > div:first-child,
+  [data-testid="stVerticalBlock"]:has(#hijri-lux-trigger) [data-testid="stPopoverButton"] > div > div:first-child * {
+    justify-content: flex-start !important;
+    text-align: right !important;
+  }
+  [data-testid="stMarkdownContainer"]:has(.bayyinah-cmd-bar) {
+    margin-bottom: 0 !important;
+  }
+  html body .bayyinah-cmd-bar {
+    margin-bottom: 0 !important;
+  }
+  @media (min-width: 992px) {
+    [data-testid="stHorizontalBlock"]:has(.bayyinah-cmd-bar) {
+      align-items: center !important;
+    }
+  }
+  @media (max-width: 991px) {
+    [data-testid="stHorizontalBlock"]:has(.bayyinah-cmd-bar) {
+      gap: 12px !important;
+      row-gap: 12px !important;
+    }
+  }
+}
+</style>
+    """,
+    unsafe_allow_html=True,
+)
