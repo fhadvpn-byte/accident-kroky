@@ -37,6 +37,12 @@
         display: flex; gap: 6px; align-items: center; justify-content: space-between;
         margin-bottom: 8px; flex-wrap: wrap;
     }
+    .coord-row label {
+        color: #e0f2fe;
+        font-size: 12px;
+        font-weight: 800;
+        white-space: nowrap;
+    }
     .coord-in {
         flex: 1; min-width: 180px; background: #061224; color: #fff;
         border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 7px;
@@ -79,7 +85,8 @@
         <button class="tool-btn commit" id="btnCommit" type="button">✅ اعتماد التصوير الجوي في التقرير</button>
     </div>
     <div class="coord-row">
-        <input class="coord-in" id="coordBox" value="" placeholder="17.0369, 43.0983"/>
+        <label for="coordBox">الإحداثيات</label>
+        <input class="coord-in" id="coordBox" value="" placeholder="17.0369, 43.0983" aria-label="الإحداثيات"/>
         <button class="tool-btn" id="btnJumpCoords" type="button">📍 انتقال للإحداثيات</button>
         <button class="tool-btn" id="btnClearPin" type="button">📌 إزالة الدبوس</button>
         <button class="tool-btn" id="btnProvider" type="button">🛰️ القمر: Google HD</button>

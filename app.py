@@ -9321,7 +9321,7 @@ def render_signature_setup_panel() -> None:
                     st.warning(f"تعذر حفظ {label}.")
             preview = _signature_data_url(f"{stem}.png", f"{stem}.jpg", f"{stem}.jpeg")
             if preview:
-                st.image(preview, width=160)
+                st.image(preview, width=160, alt=label)
 
 def _is_liability_preamble_line(raw: str) -> bool:
     """ديباجة الصندوق أو أسطر تمهيدية لا تُدرج كبنود أ/ب/ج."""
@@ -11296,6 +11296,12 @@ def _render_department_login_gate() -> None:
             opacity: 1 !important;
             -webkit-text-fill-color: #475569 !important;
         }
+        .st-key-bayyinah_login_card [data-testid="stTextInput"] button {
+            min-width: 44px !important;
+            min-height: 44px !important;
+            width: 44px !important;
+            height: 44px !important;
+        }
         .st-key-bayyinah_login_card [data-testid="stFormSubmitButton"] button,
         .st-key-bayyinah_login_card button[kind="primaryFormSubmit"],
         .st-key-bayyinah_login_card [data-testid="stBaseButton-primaryFormSubmit"] {
@@ -11337,6 +11343,27 @@ def _render_department_login_gate() -> None:
     doc.documentElement.lang = "ar";
     doc.documentElement.dir = "rtl";
     if (doc.body) doc.body.setAttribute("dir", "rtl");
+    function localizeLoginChrome() {
+      var map = {
+        "Show password": "إظهار الرمز",
+        "Hide password": "إخفاء الرمز",
+        "Fullscreen": "ملء الشاشة"
+      };
+      doc.querySelectorAll("button[aria-label]").forEach(function (btn) {
+        var current = btn.getAttribute("aria-label") || "";
+        if (map[current]) btn.setAttribute("aria-label", map[current]);
+        else if (current.indexOf("Fullscreen:") === 0) {
+          btn.setAttribute("aria-label", "ملء الشاشة:" + current.slice(11));
+        }
+      });
+      var skip = doc.querySelector('a[href="#stMain"], a[href="#main"]');
+      if (skip && (skip.textContent || "").indexOf("Skip to main content") !== -1) {
+        skip.textContent = "تخطي إلى المحتوى";
+      }
+    }
+    localizeLoginChrome();
+    setTimeout(localizeLoginChrome, 400);
+    setTimeout(localizeLoginChrome, 1200);
   } catch (err) {}
 })();
 </script>
@@ -12112,6 +12139,32 @@ st.components.v1.html("""
           el.setAttribute('aria-label', 'رفع');
         }
       });
+      var ariaMap = {
+        'Show password': 'إظهار الرمز',
+        'Hide password': 'إخفاء الرمز',
+        'Open': 'فتح القائمة',
+        'Clear value': 'مسح القيمة',
+        'Clear all': 'مسح الكل',
+        'Increment': 'زيادة',
+        'Decrement': 'إنقاص',
+        'Fullscreen': 'ملء الشاشة'
+      };
+      doc.querySelectorAll('button[aria-label], a[aria-label], [role="button"][aria-label]').forEach(function(el) {
+        var current = el.getAttribute('aria-label') || '';
+        if (ariaMap[current]) {
+          el.setAttribute('aria-label', ariaMap[current]);
+          return;
+        }
+        if (current.indexOf('Remove ') === 0) {
+          el.setAttribute('aria-label', 'إزالة ' + current.slice(7));
+        } else if (current.indexOf('Fullscreen:') === 0) {
+          el.setAttribute('aria-label', 'ملء الشاشة:' + current.slice(11));
+        }
+      });
+      var skip = doc.querySelector('a[href="#stMain"], a[href="#main"]');
+      if (skip && (skip.textContent || '').indexOf('Skip to main content') !== -1) {
+        skip.textContent = 'تخطي إلى المحتوى';
+      }
       doc.querySelectorAll('button').forEach(function(btn) {
         if ((btn.innerText || '').trim() === '✖') {
           var row = btn.closest('[data-testid="stHorizontalBlock"]');
@@ -15362,7 +15415,11 @@ def _render_aerial_reference():
     if aerial_preview.startswith("data:image/"):
         st.success("✅ التصوير الجوي محفوظ ومعتمد في التقرير")
         try:
-            st.image(base64.b64decode(aerial_preview.split(",", 1)[-1]), width=280)
+            st.image(
+                base64.b64decode(aerial_preview.split(",", 1)[-1]),
+                width=280,
+                alt="لقطة التصوير الجوي المعتمدة في التقرير",
+            )
         except Exception:
             pass
         if st.button("🗑️ حذف التصوير الجوي المعتمد", key="_remove_aerial_sketch"):
@@ -15395,7 +15452,11 @@ def render_interactive_asphalt_studio(
     if preview.startswith("data:image/"):
         with st.expander("👁️ معاينة الكروكي المعتمد حالياً في ورقة الطباعة A4", expanded=False):
             encoded = preview.split(",", 1)[-1]
-            st.image(base64.b64decode(encoded), use_container_width=True)
+            st.image(
+                base64.b64decode(encoded),
+                use_container_width=True,
+                alt="معاينة الكروكي المعتمد في ورقة الطباعة",
+            )
 
 if st.session_state.active_tab == MAIN_TAB_OPTIONS[1]:
     _load_remembered_sketch()
@@ -15802,7 +15863,8 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[3]:
                 st.session_state[cap_key] = entry.get("caption") or ""
             with cols[offset]:
                 preview_b64 = entry["b64"].split(",", 1)[-1]
-                st.image(base64.b64decode(preview_b64), width=320)
+                photo_alt = str(entry.get("caption") or "").strip() or f"صورة موقع الحادث رقم {number}"
+                st.image(base64.b64decode(preview_b64), width=320, alt=photo_alt)
                 if st.button("🗑️ حذف هذه الصورة", key=f"del_photo_{entry['id']}"):
                     pending_remove = entry["id"]
                 entry["caption"] = st.text_input("تعليق الصورة", key=cap_key)
@@ -18886,9 +18948,13 @@ st.markdown(
     direction: rtl !important;
   }
   [data-testid="stSelectbox"] button[aria-label="Open"],
+  [data-testid="stSelectbox"] button[aria-label="فتح القائمة"],
   [data-testid="stSelectbox"] button[aria-label="Clear value"],
+  [data-testid="stSelectbox"] button[aria-label="مسح القيمة"],
   [data-testid="stMultiSelect"] button[aria-label="Open"],
+  [data-testid="stMultiSelect"] button[aria-label="فتح القائمة"],
   [data-testid="stMultiSelect"] button[aria-label="Clear all"],
+  [data-testid="stMultiSelect"] button[aria-label="مسح الكل"],
   div[data-baseweb="select"] [data-baseweb="icon"],
   div[data-baseweb="select"] svg {
     order: 3 !important;
@@ -18943,12 +19009,13 @@ st.markdown(
     background: transparent !important;
   }
   [data-testid="stMultiSelect"] button[aria-label^="Remove"],
+  [data-testid="stMultiSelect"] button[aria-label^="إزالة"],
   [data-baseweb="tag"] button,
   [data-baseweb="tag"] [role="presentation"] {
-    min-width: 22px !important;
-    min-height: 22px !important;
-    width: 22px !important;
-    height: 22px !important;
+    min-width: 24px !important;
+    min-height: 24px !important;
+    width: 24px !important;
+    height: 24px !important;
     margin-inline: 6px 0 !important;
     color: #0c4a6e !important;
     fill: #0c4a6e !important;
@@ -19174,6 +19241,16 @@ st.markdown(
   [data-testid="stDataFrame"],
   [data-testid="stDataEditor"] {
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
+  }
+  .st-key-bayyinah_login_card [data-testid="stTextInput"] button,
+  [data-testid="stTextInput"] button[aria-label="Show password"],
+  [data-testid="stTextInput"] button[aria-label="Hide password"],
+  [data-testid="stTextInput"] button[aria-label="إظهار الرمز"],
+  [data-testid="stTextInput"] button[aria-label="إخفاء الرمز"] {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    width: 44px !important;
+    height: 44px !important;
   }
 }
 </style>
