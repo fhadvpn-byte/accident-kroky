@@ -235,6 +235,13 @@ HIJRI_MONTHS = {
 HIJRI_YEAR_MIN = 1430
 HIJRI_YEAR_MAX = 1455
 
+def hijri_month_day_count(year: int, month: int) -> int:
+    try:
+        from hijridate import Hijri
+        return int(Hijri(int(year), int(month), 1).month_length())
+    except Exception:
+        return 30
+
 def get_today_hijri_parts() -> tuple[int, int, int]:
     try:
         from hijridate import Gregorian
@@ -252,7 +259,7 @@ def parse_hijri_string(raw: str) -> tuple[int, int, int] | None:
     cleaned = raw.strip().translate(digits_trans)
     if re.fullmatch(r"\d{8}", cleaned):
         year, month, day = int(cleaned[:4]), int(cleaned[4:6]), int(cleaned[6:8])
-        if HIJRI_YEAR_MIN <= year <= HIJRI_YEAR_MAX and 1 <= month <= 12 and 1 <= day <= 30:
+        if HIJRI_YEAR_MIN <= year <= HIJRI_YEAR_MAX and 1 <= month <= 12 and 1 <= day <= hijri_month_day_count(year, month):
             return year, month, day
     parts = [part for part in re.split(r"[/\-\.\s]+", cleaned) if part.isdigit()]
     if len(parts) == 3:
@@ -263,36 +270,88 @@ def parse_hijri_string(raw: str) -> tuple[int, int, int] | None:
             day, month, year = first, second, third
         else:
             return None
-        if HIJRI_YEAR_MIN <= year <= HIJRI_YEAR_MAX and 1 <= month <= 12 and 1 <= day <= 30:
+        if HIJRI_YEAR_MIN <= year <= HIJRI_YEAR_MAX and 1 <= month <= 12 and 1 <= day <= hijri_month_day_count(year, month):
             return year, month, day
     return None
+
+
+def parse_ksa_accident_time(raw: str) -> tuple[str, str, str] | None:
+    if not raw:
+        return None
+    digits_trans = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+    text = str(raw).strip().translate(digits_trans)
+    text = (
+        text.replace("صباحاً", "ص")
+        .replace("مساءً", "م")
+        .replace("AM", "ص")
+        .replace("PM", "م")
+        .replace("am", "ص")
+        .replace("pm", "م")
+    )
+    matched = re.fullmatch(r"(\d{1,2}):(\d{2})\s*([صم])?", text)
+    if matched:
+        hour = int(matched.group(1))
+        minute = int(matched.group(2))
+        period = matched.group(3)
+        if period is None:
+            if not (0 <= hour <= 23 and 0 <= minute <= 59):
+                return None
+            period = "م" if hour >= 12 else "ص"
+            hour = hour % 12 or 12
+        elif not (1 <= hour <= 12 and 0 <= minute <= 59):
+            return None
+        return f"{hour:02d}", f"{minute:02d}", period
+    if re.fullmatch(r"\d{3,4}", text):
+        compact = text.zfill(4)
+        hour, minute = int(compact[:2]), int(compact[2:])
+        if 0 <= hour <= 23 and 0 <= minute <= 59:
+            period = "م" if hour >= 12 else "ص"
+            hour12 = hour % 12 or 12
+            return f"{hour12:02d}", f"{minute:02d}", period
+    return None
+
+
+def render_action_confirm(flag_key: str, message: str, confirm_label: str, confirm_key: str, cancel_key: str) -> bool:
+    if not st.session_state.get(flag_key):
+        return False
+    st.warning(message)
+    confirm_col, cancel_col = st.columns(2)
+    confirmed = False
+    with confirm_col:
+        if st.button(confirm_label, key=confirm_key, type="primary", width="stretch"):
+            st.session_state.pop(flag_key, None)
+            confirmed = True
+    with cancel_col:
+        if st.button("إلغاء", key=cancel_key, width="stretch"):
+            st.session_state.pop(flag_key, None)
+            st.rerun()
+    return confirmed
 
 @st.cache_data(show_spinner=False)
 def _luxury_hijri_css_markup() -> str:
     return """
         <style>
-        /* تصميم الزر الرئيسي لمنتقي التاريخ الهجري وإظهار نصه بالأبيض الواضح */
+        @media screen {
         html body div:has(> [data-testid="stElementContainer"] #hijri-lux-trigger) [data-testid="stPopover"] > button {
-            background: linear-gradient(135deg, #0a192f 0%, #112a4e 100%) !important;
-            border: 1.5px solid rgba(56, 189, 248, 0.55) !important;
+            background: #ffffff !important;
+            border: 1px solid #dbe3ee !important;
             border-radius: 10px !important;
             padding: 8px 14px !important;
-            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3) !important;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
         }
         html body div:has(> [data-testid="stElementContainer"] #hijri-lux-trigger) [data-testid="stPopover"] > button,
         html body div:has(> [data-testid="stElementContainer"] #hijri-lux-trigger) [data-testid="stPopover"] > button * {
-            color: #ffffff !important;
-            -webkit-text-fill-color: #ffffff !important;
+            color: #0f172a !important;
+            -webkit-text-fill-color: #0f172a !important;
             font-weight: 700 !important;
             font-size: 14.5px !important;
             opacity: 1 !important;
         }
-        /* تصميم النافذة المنبثقة الزجاجية الفاخرة */
         html body :is([data-testid="stPopoverBody"], [data-baseweb="popover"]):has(#hijri-lux-scope) {
-            background: linear-gradient(160deg, #071324 0%, #0d223d 100%) !important;
-            border: 1.5px solid rgba(56, 189, 248, 0.45) !important;
+            background: #ffffff !important;
+            border: 1px solid #dbe3ee !important;
             border-radius: 16px !important;
-            box-shadow: 0 20px 45px rgba(0, 0, 0, 0.7), 0 0 25px rgba(14, 165, 233, 0.2) !important;
+            box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08) !important;
             padding: 12px 14px !important;
             width: 380px !important;
             max-width: 94vw !important;
@@ -304,24 +363,22 @@ def _luxury_hijri_css_markup() -> str:
         html body :is([data-testid="stPopoverBody"], [data-baseweb="popover"]):has(#hijri-lux-scope) [data-testid="stHorizontalBlock"] {
             gap: 0.35rem !important;
         }
-        /* أزرار الأيام والأزرار السريعة: خلفية كحلية مؤطرة وأرقام بيضاء ناصعة وعريضة */
         html body :is([data-testid="stPopoverBody"], [data-baseweb="popover"]):has(#hijri-lux-scope) .stButton > button:not([kind="primary"]) {
-            background: rgba(18, 48, 86, 0.95) !important;
-            border: 1px solid rgba(56, 189, 248, 0.45) !important;
+            background: #f8fafc !important;
+            border: 1px solid #dbe3ee !important;
             border-radius: 9px !important;
-            height: 38px !important;
-            min-height: 38px !important;
+            height: 44px !important;
+            min-height: 44px !important;
             padding: 0 4px !important;
             display: flex !important;
             align-items: center !important;
             justify-content: center !important;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
-            transition: all 0.15s ease !important;
+            box-shadow: none !important;
         }
         html body :is([data-testid="stPopoverBody"], [data-baseweb="popover"]):has(#hijri-lux-scope) .stButton > button:not([kind="primary"]),
         html body :is([data-testid="stPopoverBody"], [data-baseweb="popover"]):has(#hijri-lux-scope) .stButton > button:not([kind="primary"]) * {
-            color: #ffffff !important;
-            -webkit-text-fill-color: #ffffff !important;
+            color: #0f172a !important;
+            -webkit-text-fill-color: #0f172a !important;
             font-size: 15px !important;
             font-weight: 800 !important;
             line-height: 1 !important;
@@ -329,28 +386,26 @@ def _luxury_hijri_css_markup() -> str:
             margin: 0 !important;
             padding: 0 !important;
             opacity: 1 !important;
-            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65) !important;
+            text-shadow: none !important;
         }
         html body :is([data-testid="stPopoverBody"], [data-baseweb="popover"]):has(#hijri-lux-scope) .stButton > button:not([kind="primary"]):hover {
-            background: rgba(14, 116, 174, 0.95) !important;
-            border-color: #7dd3fc !important;
-            box-shadow: 0 0 12px rgba(56, 189, 248, 0.45) !important;
-            transform: translateY(-1px) !important;
+            background: #e8eef6 !important;
+            border-color: #155e95 !important;
+            box-shadow: none !important;
         }
-        /* زر اليوم المختار فعلياً: خلفية سماوية مضيئة ورقم كحلي داكن واضح */
         html body :is([data-testid="stPopoverBody"], [data-baseweb="popover"]):has(#hijri-lux-scope) .stButton > button[kind="primary"] {
-            background: linear-gradient(135deg, #38bdf8 0%, #00e5ff 100%) !important;
-            border: 1.5px solid #ffffff !important;
+            background: #155e95 !important;
+            border: 1.5px solid #0f4c81 !important;
             border-radius: 9px !important;
-            height: 38px !important;
-            min-height: 38px !important;
+            height: 44px !important;
+            min-height: 44px !important;
             padding: 0 4px !important;
-            box-shadow: 0 0 15px rgba(0, 229, 255, 0.6) !important;
+            box-shadow: none !important;
         }
         html body :is([data-testid="stPopoverBody"], [data-baseweb="popover"]):has(#hijri-lux-scope) .stButton > button[kind="primary"],
         html body :is([data-testid="stPopoverBody"], [data-baseweb="popover"]):has(#hijri-lux-scope) .stButton > button[kind="primary"] * {
-            color: #020c1b !important;
-            -webkit-text-fill-color: #020c1b !important;
+            color: #ffffff !important;
+            -webkit-text-fill-color: #ffffff !important;
             font-size: 16px !important;
             font-weight: 900 !important;
             line-height: 1 !important;
@@ -360,7 +415,7 @@ def _luxury_hijri_css_markup() -> str:
             opacity: 1 !important;
             text-shadow: none !important;
         }
-        
+        }
 </style>
         """
 
@@ -412,7 +467,7 @@ def render_luxury_hijri_picker(state_key: str = "hijri_date", label: str = "تا
         btn_label = "📅  اختر التاريخ الهجري..."
     safe_label = html.escape(str(label or ""))
     st.markdown(
-        f"<div id='hijri-lux-trigger' style='font-size:13.5px; font-weight:600; color:#bae6fd; margin-bottom:4px; text-align:right;'>{safe_label}</div>",
+        f"<div id='hijri-lux-trigger' style='font-size:13.5px; font-weight:600; color:#0f172a; margin-bottom:4px; text-align:right;'>{safe_label}</div>",
         unsafe_allow_html=True,
     )
     with st.popover(btn_label, use_container_width=True):
@@ -437,14 +492,14 @@ def render_luxury_hijri_picker(state_key: str = "hijri_date", label: str = "تا
         )
         st.markdown(
             f"""
-            <div style="background:rgba(2,132,199,0.12); border:1px solid rgba(56,189,248,0.28);
+            <div style="background:#e8eef6; border:1px solid #dbe3ee;
                         border-radius:11px; padding:8px 12px; margin-bottom:4px;
-                        display:flex; justify-content:space-between; align-items:center;">
+                        display:flex; justify-content:space-between; align-items:center; direction:rtl;">
                 <div>
-                    <div style="font-size:11px; color:#7dd3fc;">التاريخ الهجري المعتمد</div>
-                    <div style="font-size:16px; font-weight:800; color:#f8fafc; letter-spacing:0.6px;">{preview_txt}</div>
+                    <div style="font-size:11px; color:#334155;">التاريخ الهجري المعتمد</div>
+                    <div style="font-size:16px; font-weight:800; color:#0f172a;">{preview_txt}</div>
                 </div>
-                <div style="font-size:12px; font-weight:600; color:#38bdf8; background:rgba(56,189,248,0.12);
+                <div style="font-size:12px; font-weight:600; color:#0c4a6e; background:#e0f2fe;
                             padding:4px 9px; border-radius:7px;">
                     {sub_txt}
                 </div>
@@ -509,26 +564,41 @@ def render_luxury_hijri_picker(state_key: str = "hijri_date", label: str = "تا
             st.session_state[sel_m_key] = chosen_m
             st.session_state[sel_y_key] = chosen_y
             if st.session_state.get(sel_d_key):
-                commit_date(chosen_y, chosen_m, int(st.session_state[sel_d_key]))
+                max_for_month = hijri_month_day_count(chosen_y, chosen_m)
+                day_to_keep = min(int(st.session_state[sel_d_key]), max_for_month)
+                commit_date(chosen_y, chosen_m, day_to_keep)
                 st.rerun()
-        for row_start in range(1, 31, 6):
+        max_day = hijri_month_day_count(chosen_y, chosen_m)
+        selected_day = st.session_state.get(sel_d_key)
+        if selected_day and int(selected_day) > max_day:
+            st.session_state[sel_d_key] = max_day
+        day_num = 1
+        while day_num <= max_day:
             day_cols = st.columns(6)
-            for idx, day_num in enumerate(range(row_start, row_start + 6)):
-                is_selected = st.session_state.get(sel_d_key) == day_num
+            for idx in range(6):
                 with day_cols[idx]:
-                    if st.button(
-                        f"{day_num:02d}",
-                        key=f"{state_key}_d_{day_num}",
-                        type="primary" if is_selected else "secondary",
-                        use_container_width=True,
-                    ):
-                        commit_date(chosen_y, chosen_m, day_num)
-                        st.rerun()
+                    if day_num <= max_day:
+                        is_selected = st.session_state.get(sel_d_key) == day_num
+                        if st.button(
+                            f"{day_num:02d}",
+                            key=f"{state_key}_d_{day_num}",
+                            type="primary" if is_selected else "secondary",
+                            width="stretch",
+                        ):
+                            commit_date(chosen_y, chosen_m, day_num)
+                            st.rerun()
+                        day_num += 1
 
         def _on_manual_change():
-            parsed_manual = parse_hijri_string(st.session_state.get(manual_key, ""))
+            raw_manual = str(st.session_state.get(manual_key, "") or "").strip()
+            parsed_manual = parse_hijri_string(raw_manual)
+            error_key = f"{state_key}_manual_error"
             if parsed_manual:
+                st.session_state.pop(error_key, None)
                 commit_date(*parsed_manual)
+            elif raw_manual:
+                st.session_state[error_key] = "صيغة التاريخ غير صحيحة. استخدم 1448/06/01"
+                st.session_state[manual_key] = current_val
 
         st.text_input(
             "إدخال رقمي سريع",
@@ -537,6 +607,9 @@ def render_luxury_hijri_picker(state_key: str = "hijri_date", label: str = "تا
             on_change=_on_manual_change,
             label_visibility="collapsed",
         )
+        hijri_error = st.session_state.pop(f"{state_key}_manual_error", None)
+        if hijri_error:
+            st.error(str(hijri_error))
     return str(st.session_state.get(state_key, ""))
 
 def get_dept_staff_path(dept_id: str | None = None) -> Path:
@@ -790,17 +863,21 @@ def render_signatory_card(
             break
         on_commit()
 
+    role_label = re.sub(r"^[0-9]+️⃣\s*", "", str(title or "")).strip() or "المعدّ"
     with st.container(key=card_key):
-        if show_key:
-            if show_key in st.session_state:
-                st.checkbox("إظهار في التقرير", key=show_key)
-            else:
-                st.checkbox("إظهار في التقرير", value=True, key=show_key)
         st.markdown(
             f'<div class="officer-role-card"><div class="officer-role-title">{html.escape(title)}</div></div>',
             unsafe_allow_html=True,
         )
-        picked_label = st.selectbox("الاسم", options=options, key=pick_key, on_change=_on_pick)
+        if show_key:
+            if show_key in st.session_state:
+                st.checkbox(f"إظهار {role_label} في التقرير", key=show_key)
+            else:
+                st.checkbox(f"إظهار {role_label} في التقرير", value=True, key=show_key)
+        if saved:
+            picked_label = st.selectbox(f"اسم {role_label}", options=options, key=pick_key, on_change=_on_pick)
+        else:
+            picked_label = MANUAL_OFFICER_OPTION
         if picked_label != MANUAL_OFFICER_OPTION:
             for item in saved:
                 if item["label"] == picked_label and st.session_state.get(name_key) != item["name"]:
@@ -808,7 +885,7 @@ def render_signatory_card(
                     break
         else:
             st.text_input(
-                "كتابة الاسم",
+                f"كتابة اسم {role_label}",
                 key=name_key,
                 on_change=on_commit,
                 placeholder="اكتب الاسم المعتمد",
@@ -819,7 +896,7 @@ def render_signatory_card(
                 key=report_title_key,
                 on_change=on_commit,
             )
-        st.selectbox("الرتبة", options=list(RANKS_LIST), key=rank_key, on_change=on_commit)
+        st.selectbox(f"رتبة {role_label}", options=list(RANKS_LIST), key=rank_key, on_change=on_commit)
 
 def render_persistent_sidebar_settings():
     """إعدادات القسم والمنسوبين: ملف محلي + localStorage، ولا يمسحها حادث جديد."""
@@ -965,6 +1042,18 @@ def render_persistent_sidebar_settings():
 
 def render_smart_time_picker(state_key: str = "p1_acc_time", label: str = "الوقت") -> str:
     current_val = str(st.session_state.get(state_key, "") or "").strip()
+    hour_key = f"{state_key}_h"
+    minute_key = f"{state_key}_m"
+    period_key = f"{state_key}_p"
+    seed_key = f"{state_key}_seeded"
+    parsed_time = parse_ksa_accident_time(current_val)
+    if parsed_time and st.session_state.get(seed_key) != current_val:
+        st.session_state[hour_key], st.session_state[minute_key], st.session_state[period_key] = parsed_time
+        st.session_state[seed_key] = current_val
+    elif not parsed_time:
+        st.session_state.setdefault(hour_key, "01")
+        st.session_state.setdefault(minute_key, "00")
+        st.session_state.setdefault(period_key, "ص")
 
     def set_ksa_now():
         now_ksa = datetime.now(KSA_TZ)
@@ -974,50 +1063,54 @@ def render_smart_time_picker(state_key: str = "p1_acc_time", label: str = "ال�
         formatted = f"{hr_12:02d}:{now_ksa.minute:02d} {period}"
         st.session_state[state_key] = formatted
         st.session_state[f"{state_key}_manual"] = formatted
+        st.session_state[seed_key] = formatted
 
     btn_text = f"🕒  {current_val}" if current_val else "🕒  حدد وقت الحادث..."
     safe_label = html.escape(str(label or ""))
     st.markdown(
-        f"<div id='hijri-lux-trigger' style='font-size:13.5px; font-weight:600; color:#bae6fd; margin-bottom:4px; text-align:right;'>{safe_label}</div>",
+        f"<div id='hijri-lux-trigger' style='font-size:13.5px; font-weight:600; color:#0f172a; margin-bottom:4px; text-align:right;'>{safe_label}</div>",
         unsafe_allow_html=True,
     )
-    with st.popover(btn_text, use_container_width=True):
+    with st.popover(btn_text, width="stretch"):
         st.markdown("<div id='hijri-lux-scope'></div>", unsafe_allow_html=True)
         t_c1, t_c2 = st.columns([2.2, 1])
         with t_c1:
-            if st.button("⚡ وقت الآن (توقيت المملكة)", key=f"{state_key}_now_btn", use_container_width=True):
+            if st.button("⚡ وقت الآن (توقيت المملكة)", key=f"{state_key}_now_btn", width="stretch"):
                 set_ksa_now()
                 st.rerun()
         with t_c2:
-            if st.button("✖ مسح", key=f"{state_key}_clr_btn", use_container_width=True):
+            if st.button("✖ مسح", key=f"{state_key}_clr_btn", width="stretch"):
                 st.session_state[state_key] = ""
                 st.session_state[f"{state_key}_manual"] = ""
+                st.session_state.pop(seed_key, None)
                 st.rerun()
         hc1, hc2, hc3 = st.columns([1, 1, 1])
         with hc1:
-            sel_h = st.selectbox("الساعة", [f"{h:02d}" for h in range(1, 13)], key=f"{state_key}_h", label_visibility="collapsed")
+            sel_h = st.selectbox("الساعة", [f"{h:02d}" for h in range(1, 13)], key=hour_key)
         with hc2:
-            sel_m = st.selectbox("الدقيقة", [f"{m:02d}" for m in range(0, 60, 5)], key=f"{state_key}_m", label_visibility="collapsed")
+            sel_m = st.selectbox("الدقيقة", [f"{m:02d}" for m in range(0, 60)], key=minute_key)
         with hc3:
-            sel_p = st.selectbox("الفترة", ["ص", "م"], key=f"{state_key}_p", label_visibility="collapsed")
-        if st.button("✓ اعتماد الوقت المحدد", key=f"{state_key}_apply_btn", type="primary", use_container_width=True):
+            sel_p = st.selectbox("الفترة", ["ص", "م"], key=period_key)
+        if st.button("✓ اعتماد الوقت المحدد", key=f"{state_key}_apply_btn", type="primary", width="stretch"):
             chosen_time = f"{sel_h}:{sel_m} {sel_p}"
             st.session_state[state_key] = chosen_time
             st.session_state[f"{state_key}_manual"] = chosen_time
+            st.session_state[seed_key] = chosen_time
             st.rerun()
 
         def _on_manual_time():
             raw = str(st.session_state.get(f"{state_key}_manual", "")).strip()
-            digits = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
-            raw_clean = raw.translate(digits)
-            if re.fullmatch(r"\d{3,4}", raw_clean):
-                raw_clean = raw_clean.zfill(4)
-                hh, mm = int(raw_clean[:2]), int(raw_clean[2:])
-                if 0 <= hh <= 23 and 0 <= mm <= 59:
-                    per = "م" if hh >= 12 else "ص"
-                    h12 = hh % 12 or 12
-                    raw_clean = f"{h12:02d}:{mm:02d} {per}"
-            st.session_state[state_key] = raw_clean
+            parsed_manual = parse_ksa_accident_time(raw)
+            error_key = f"{state_key}_manual_error"
+            if parsed_manual:
+                formatted = f"{parsed_manual[0]}:{parsed_manual[1]} {parsed_manual[2]}"
+                st.session_state[state_key] = formatted
+                st.session_state[f"{state_key}_manual"] = formatted
+                st.session_state[seed_key] = formatted
+                st.session_state.pop(error_key, None)
+            elif raw:
+                st.session_state[error_key] = "صيغة الوقت غير صحيحة. استخدم 04:30 م أو 1630"
+                st.session_state[f"{state_key}_manual"] = current_val
 
         manual_key = f"{state_key}_manual"
         if manual_key not in st.session_state:
@@ -1027,8 +1120,10 @@ def render_smart_time_picker(state_key: str = "p1_acc_time", label: str = "ال�
             placeholder="كتابة سريعة مثل: 04:30 م أو 1630 ثم Enter",
             key=manual_key,
             on_change=_on_manual_time,
-            label_visibility="collapsed",
         )
+        time_error = st.session_state.pop(f"{state_key}_manual_error", None)
+        if time_error:
+            st.error(str(time_error))
     return str(st.session_state.get(state_key, ""))
 
 def fill_smart_table_defaults(df, defaults_map: dict):
@@ -3649,6 +3744,15 @@ def inject_rtl_tab_for_data_editors():
             parentWin.addEventListener("pointerdown", commitOpenCellBeforeSubmit, true);
             parentWin.__bayyinahRtlTabHandler = rtlTabHandler;
             parentWin.addEventListener("keydown", rtlTabHandler, true);
+            function scrollEditorsToRtlStart() {
+                parentWin.document.querySelectorAll('[data-testid="stDataEditor"] .dvn-scroller, [data-testid="stDataFrame"] .dvn-scroller').forEach(function (scroller) {
+                    if (scroller.scrollWidth > scroller.clientWidth + 8) {
+                        scroller.scrollLeft = scroller.scrollWidth;
+                    }
+                });
+            }
+            parentWin.setTimeout(scrollEditorsToRtlStart, 250);
+            parentWin.setTimeout(scrollEditorsToRtlStart, 900);
         })();
         </script>
         """,
@@ -7674,7 +7778,16 @@ def render_compact_command_header(on_save_callback=None, on_reset_callback=None,
             st.session_state["_araq_build_print_html"] = True
             st.rerun()
     with col_new:
-        if st.button("🆕 حادث جديد", key="_top_cmd_reset", use_container_width=True):
+        if st.button("حادث جديد", key="_top_cmd_reset", width="stretch"):
+            st.session_state["_confirm_new_accident"] = True
+            st.rerun()
+        if render_action_confirm(
+            "_confirm_new_accident",
+            "سيُمسح ملف الحادث الحالي غير المحفوظ. هل تريد بدء حادث جديد؟",
+            "تأكيد حادث جديد",
+            "_top_cmd_reset_yes",
+            "_top_cmd_reset_no",
+        ):
             _clear_bayyinah_saved_state()
             if callable(on_reset_callback):
                 on_reset_callback()
@@ -8859,159 +8972,185 @@ def render_bayyinah_archive_panel() -> None:
     flash_error = st.session_state.pop("_archive_flash_error", None)
     open_id = st.session_state.get("_bayyinah_open_archive_id")
     with st.container(key="bayyinah_archive_panel"):
-        st.markdown("### أرشيف ملفات بيّنة")
-        if open_id:
-            st.caption(f"الملف المفتوح حالياً من الأرشيف: {open_id}")
         if flash:
             st.success(str(flash))
         if flash_error:
             st.error(str(flash_error))
-        if st.session_state.pop("_pending_clear_archive_delete_confirm", False):
-            st.session_state.pop("_bayyinah_archive_delete_confirm", None)
-        custom_title = st.text_input(
-            "عنوان الملف (اختياري)",
-            key="_bayyinah_archive_custom_title",
-            placeholder="يُولَّد تلقائياً من رقم الحادث والموقع إن تُرك فارغاً",
+        archive_box = st.expander(
+            "أرشيف ملفات بيّنة",
+            expanded=False,
+            key="_bayyinah_archive_expander",
+            on_change="rerun",
         )
-        btn_save, btn_new, btn_delete = st.columns(3)
-        with btn_save:
-            if st.button("حفظ / تحديث الملف في الأرشيف", key="_bayyinah_archive_save_btn", type="primary", width="stretch"):
-                try:
-                    apply_page1_editor_deltas_to_session(write_disk=True)
-                except Exception:
-                    pass
-                try:
-                    perform_manual_save(show_toast=False)
-                except Exception:
-                    pass
-                try:
-                    saved_id = _bayyinah_persist.save_archive_record(
-                        custom_title=custom_title,
-                        open_archive_id=open_id,
-                    )
-                    st.session_state["_bayyinah_open_archive_id"] = int(saved_id)
-                    st.session_state["_archive_flash"] = f"تم حفظ الملف في الأرشيف برقم {saved_id}."
-                except Exception as error:
-                    st.session_state["_archive_flash_error"] = f"تعذر حفظ الأرشيف: {error}"
-                st.rerun()
-        with btn_new:
-            if st.button("ملف حادث جديد", key="_bayyinah_archive_new_btn", width="stretch"):
-                st.session_state["_pending_archive_new_file"] = True
-                st.rerun()
-        with btn_delete:
-            confirm_delete = st.checkbox(
-                "تأكيد حذف الملف المحدد",
-                key="_bayyinah_archive_delete_confirm",
-            )
-            if st.button("حذف الملف المحدد من الأرشيف", key="_bayyinah_archive_delete_btn", width="stretch"):
-                if not confirm_delete:
-                    st.warning("فعّل خانة التأكيد قبل حذف الملف من الأرشيف.")
-                else:
-                    choice_label = str(st.session_state.get("_bayyinah_archive_open_choice") or "")
-                    target_id = None
-                    if choice_label:
-                        try:
-                            target_id = int(str(choice_label).split(" - ", 1)[0])
-                        except (TypeError, ValueError):
-                            target_id = None
-                    if target_id is None and open_id:
-                        target_id = int(open_id)
-                    if not target_id:
-                        st.warning("اختر ملفاً من القائمة قبل الحذف.")
-                    elif _bayyinah_persist.delete_archive_record(int(target_id)):
-                        if int(open_id or 0) == int(target_id):
-                            st.session_state.pop("_bayyinah_open_archive_id", None)
-                        st.session_state["_archive_flash"] = f"تم حذف الملف رقم {target_id} من الأرشيف."
-                        st.session_state["_pending_clear_archive_delete_confirm"] = True
-                        st.rerun()
-                    else:
-                        st.error("تعذر حذف الملف من الأرشيف.")
-        if st.button("جلب الملفات والمسودات السابقة", key="_bayyinah_archive_migrate_btn", width="stretch"):
-            try:
-                migrated = _bayyinah_persist.migrate_legacy_files_to_archive()
-                brought = int(migrated.get("inserted") or 0)
-                brought_numbers = "، ".join(str(item) for item in (migrated.get("inserted_accidents") or []))
-                st.session_state["_archive_flash"] = (
-                    f"تم جلب {brought} ملفاً من الملفات والمسودات السابقة."
-                    + (f" الأرقام: {brought_numbers}." if brought_numbers else "")
+        if archive_box.open:
+            with archive_box:
+                if open_id:
+                    st.caption(f"الملف المفتوح حالياً من الأرشيف: {open_id}")
+                if st.session_state.pop("_pending_clear_archive_delete_confirm", False):
+                    st.session_state.pop("_bayyinah_archive_delete_confirm", None)
+                custom_title = st.text_input(
+                    "عنوان الملف (اختياري)",
+                    key="_bayyinah_archive_custom_title",
+                    placeholder="يُولَّد تلقائياً من رقم الحادث والموقع إن تُرك فارغاً",
                 )
-            except Exception as error:
-                st.session_state["_archive_flash_error"] = f"تعذر جلب الملفات السابقة: {error}"
-            st.rerun()
-        external_archive = st.file_uploader(
-            "استيراد من ملف خارجي (.db / .json)",
-            type=["db", "json", "sqlite"],
-            key="_bayyinah_archive_external_upload",
-            width="stretch",
-        )
-        if st.button("جلب بيانات الحوادث من الملف الخارجي", key="_bayyinah_archive_external_import_btn", width="stretch"):
-            if external_archive is None:
-                st.warning("اختر ملف .db أو .json قبل الاستيراد.")
-            else:
-                try:
-                    imported = _bayyinah_persist.import_external_archive_bytes(
-                        external_archive.getvalue(),
-                        external_archive.name,
+                btn_save, btn_new, btn_delete = st.columns(3)
+                with btn_save:
+                    if st.button("حفظ / تحديث الملف في الأرشيف", key="_bayyinah_archive_save_btn", type="primary", width="stretch"):
+                        try:
+                            apply_page1_editor_deltas_to_session(write_disk=True)
+                        except Exception:
+                            pass
+                        try:
+                            perform_manual_save(show_toast=False)
+                        except Exception:
+                            pass
+                        try:
+                            saved_id = _bayyinah_persist.save_archive_record(
+                                custom_title=custom_title,
+                                open_archive_id=open_id,
+                            )
+                            st.session_state["_bayyinah_open_archive_id"] = int(saved_id)
+                            st.session_state["_archive_flash"] = f"تم حفظ الملف في الأرشيف برقم {saved_id}."
+                        except Exception as error:
+                            st.session_state["_archive_flash_error"] = f"تعذر حفظ الأرشيف: {error}"
+                        st.rerun()
+                with btn_new:
+                    if st.button("حادث جديد", key="_bayyinah_archive_new_btn", width="stretch"):
+                        st.session_state["_confirm_archive_new"] = True
+                        st.rerun()
+                    if render_action_confirm(
+                        "_confirm_archive_new",
+                        "سيُمسح ملف الحادث الحالي غير المحفوظ. هل تريد بدء حادث جديد؟",
+                        "تأكيد حادث جديد",
+                        "_bayyinah_archive_new_yes",
+                        "_bayyinah_archive_new_no",
+                    ):
+                        st.session_state["_pending_archive_new_file"] = True
+                        st.rerun()
+                with btn_delete:
+                    confirm_delete = st.checkbox(
+                        "تأكيد حذف الملف المحدد",
+                        key="_bayyinah_archive_delete_confirm",
                     )
-                    if imported.get("error"):
-                        st.session_state["_archive_flash_error"] = str(imported["error"])
-                    else:
-                        brought = int(imported.get("inserted") or 0)
-                        brought_numbers = "، ".join(str(item) for item in (imported.get("inserted_accidents") or []))
+                    if st.button("حذف الملف المحدد من الأرشيف", key="_bayyinah_archive_delete_btn", width="stretch"):
+                        if not confirm_delete:
+                            st.warning("فعّل خانة التأكيد قبل حذف الملف من الأرشيف.")
+                        else:
+                            choice_label = str(st.session_state.get("_bayyinah_archive_open_choice") or "")
+                            target_id = None
+                            if choice_label:
+                                try:
+                                    target_id = int(str(choice_label).rsplit(" — ", 1)[-1])
+                                except (TypeError, ValueError):
+                                    target_id = None
+                            if target_id is None and open_id:
+                                target_id = int(open_id)
+                            if not target_id:
+                                st.warning("اختر ملفاً من القائمة قبل الحذف.")
+                            elif _bayyinah_persist.delete_archive_record(int(target_id)):
+                                if int(open_id or 0) == int(target_id):
+                                    st.session_state.pop("_bayyinah_open_archive_id", None)
+                                st.session_state["_archive_flash"] = f"تم حذف الملف رقم {target_id} من الأرشيف."
+                                st.session_state["_pending_clear_archive_delete_confirm"] = True
+                                st.rerun()
+                            else:
+                                st.error("تعذر حذف الملف من الأرشيف.")
+                if st.button("جلب الملفات والمسودات السابقة", key="_bayyinah_archive_migrate_btn", width="stretch"):
+                    try:
+                        migrated = _bayyinah_persist.migrate_legacy_files_to_archive()
+                        brought = int(migrated.get("inserted") or 0)
+                        brought_numbers = "، ".join(str(item) for item in (migrated.get("inserted_accidents") or []))
                         st.session_state["_archive_flash"] = (
-                            f"تم جلب {brought} ملفاً من الملف الخارجي."
+                            f"تم جلب {brought} ملفاً من الملفات والمسودات السابقة."
                             + (f" الأرقام: {brought_numbers}." if brought_numbers else "")
                         )
+                    except Exception as error:
+                        st.session_state["_archive_flash_error"] = f"تعذر جلب الملفات السابقة: {error}"
                     st.rerun()
-                except Exception as error:
-                    st.session_state["_archive_flash_error"] = f"تعذر استيراد الملف الخارجي: {error}"
-                    st.rerun()
-        st.markdown("##### بحث في أرشيف ملفات بيّنة")
-        query = st.text_input(
-            "بحث في أرشيف ملفات بيّنة",
-            key="_bayyinah_archive_query",
-            placeholder="العنوان أو رقم الحادث أو الرقم الأمني أو أسماء الأطراف أو التاريخ",
-            label_visibility="collapsed",
-        )
-        rows = _bayyinah_persist.list_archive_records(query)
-        if rows:
-            view = pd.DataFrame(rows)[
-                ["id", "title", "accident_number", "security_number", "party_names", "updated_at"]
-            ]
-            st.dataframe(
-                view,
-                hide_index=True,
-                width="stretch",
-                alt="أرشيف ملفات بيّنة المحفوظة",
-                column_config={
-                    "id": "م",
-                    "title": "عنوان الملف",
-                    "accident_number": "رقم الحادث",
-                    "security_number": "الرقم الأمني",
-                    "party_names": "أسماء الأطراف",
-                    "updated_at": "آخر تحديث",
-                },
-            )
-        else:
-            st.info("لا توجد ملفات مطابقة في أرشيف هذا القسم.")
-        st.markdown("##### فتح ملف محفوظ من الأرشيف")
-        labels = [
-            f"{row.get('id')} - {row.get('accident_number') or ''} - {row.get('title') or 'ملف بيّنة'}"
-            for row in rows
-        ]
-        mapping = {label: int(row["id"]) for label, row in zip(labels, rows)}
-        if labels:
-            choice = st.selectbox(
-                "فتح ملف محفوظ من الأرشيف",
-                labels,
-                key="_bayyinah_archive_open_choice",
-                label_visibility="collapsed",
-            )
-            if st.button("فتح الملف المحدد من الأرشيف", key="_bayyinah_archive_open_btn", type="primary", width="stretch"):
-                st.session_state["_pending_archive_load_id"] = mapping.get(choice)
-                st.rerun()
-        else:
-            st.caption("لا يوجد ملف لفتحه ضمن نتائج البحث الحالية.")
+                external_archive = st.file_uploader(
+                    "استيراد من ملف خارجي (.db / .json)",
+                    type=["db", "json", "sqlite"],
+                    key="_bayyinah_archive_external_upload",
+                    width="stretch",
+                )
+                if st.button("جلب بيانات الحوادث من الملف الخارجي", key="_bayyinah_archive_external_import_btn", width="stretch"):
+                    if external_archive is None:
+                        st.warning("اختر ملف .db أو .json قبل الاستيراد.")
+                    else:
+                        try:
+                            imported = _bayyinah_persist.import_external_archive_bytes(
+                                external_archive.getvalue(),
+                                external_archive.name,
+                            )
+                            if imported.get("error"):
+                                st.session_state["_archive_flash_error"] = str(imported["error"])
+                            else:
+                                brought = int(imported.get("inserted") or 0)
+                                brought_numbers = "، ".join(str(item) for item in (imported.get("inserted_accidents") or []))
+                                st.session_state["_archive_flash"] = (
+                                    f"تم جلب {brought} ملفاً من الملف الخارجي."
+                                    + (f" الأرقام: {brought_numbers}." if brought_numbers else "")
+                                )
+                            st.rerun()
+                        except Exception as error:
+                            st.session_state["_archive_flash_error"] = f"تعذر استيراد الملف الخارجي: {error}"
+                            st.rerun()
+                st.markdown("##### بحث في أرشيف ملفات بيّنة")
+                query = st.text_input(
+                    "بحث في أرشيف ملفات بيّنة",
+                    key="_bayyinah_archive_query",
+                    placeholder="العنوان أو رقم الحادث أو أسماء الأطراف",
+                    label_visibility="collapsed",
+                )
+                rows = _bayyinah_persist.list_archive_records(query)
+                if rows:
+                    view = pd.DataFrame(rows)[
+                        ["id", "title", "accident_number", "security_number", "party_names", "updated_at"]
+                    ]
+                    st.dataframe(
+                        view,
+                        hide_index=True,
+                        width="stretch",
+                        alt="أرشيف ملفات بيّنة المحفوظة",
+                        column_config={
+                            "id": "م",
+                            "title": "عنوان الملف",
+                            "accident_number": "رقم الحادث",
+                            "security_number": "الرقم الأمني",
+                            "party_names": "أسماء الأطراف",
+                            "updated_at": "آخر تحديث",
+                        },
+                    )
+                else:
+                    st.info("لا توجد ملفات مطابقة في أرشيف هذا القسم.")
+                st.markdown("##### فتح ملف محفوظ من الأرشيف")
+                labels = [
+                    f"{row.get('title') or 'ملف بيّنة'} — {row.get('accident_number') or 'بلا رقم'} — {row.get('id')}"
+                    for row in rows
+                ]
+                mapping = {label: int(row["id"]) for label, row in zip(labels, rows)}
+                if labels:
+                    choice = st.selectbox(
+                        "فتح ملف محفوظ من الأرشيف",
+                        labels,
+                        key="_bayyinah_archive_open_choice",
+                        label_visibility="collapsed",
+                    )
+                    if st.button("فتح الملف المحدد من الأرشيف", key="_bayyinah_archive_open_btn", type="primary", width="stretch"):
+                        st.session_state["_confirm_archive_open"] = True
+                        st.session_state["_confirm_archive_open_id"] = mapping.get(choice)
+                        st.rerun()
+                    if render_action_confirm(
+                        "_confirm_archive_open",
+                        "فتح ملف الأرشيف يستبدل بيانات الحادث الحالية. هل تريد المتابعة؟",
+                        "تأكيد فتح الملف",
+                        "_bayyinah_archive_open_yes",
+                        "_bayyinah_archive_open_no",
+                    ):
+                        st.session_state["_pending_archive_load_id"] = st.session_state.pop("_confirm_archive_open_id", None)
+                        st.rerun()
+                else:
+                    st.caption("لا يوجد ملف لفتحه ضمن نتائج البحث الحالية.")
 
 
 def _absorb_groq_env():
@@ -11069,11 +11208,18 @@ def _render_department_login_gate() -> None:
         [data-testid="stMain"] {
             direction: rtl !important;
         }
-        /* بوابة الدخول فقط: إخفاء القائمة أثناء شاشة PIN */
+        /* بوابة الدخول فقط: إخفاء القائمة وشريط الأدوات أثناء شاشة الرمز */
         [data-testid="stSidebar"],
         [data-testid="stSidebarCollapsedControl"],
         [data-testid="collapsedControl"] { display: none !important; }
-        [data-testid="stHeader"] { background: transparent !important; }
+        [data-testid="stToolbar"],
+        [data-testid="stDecoration"],
+        #MainMenu,
+        [data-testid="stHeader"] {
+            display: none !important;
+            height: 0 !important;
+            background: transparent !important;
+        }
         .stApp, [data-testid="stAppViewContainer"] {
             background: #f4f7fb !important;
         }
@@ -11128,9 +11274,9 @@ def _render_department_login_gate() -> None:
         }
         .st-key-bayyinah_login_card [data-testid="stForm"] {
             width: 100% !important;
-            border: 1px solid #dbe3ee !important;
-            background: #f8fafc !important;
-            padding: 12px !important;
+            border: 0 !important;
+            background: transparent !important;
+            padding: 0 !important;
         }
         .st-key-bayyinah_login_card,
         .st-key-bayyinah_login_card input,
@@ -11213,7 +11359,7 @@ def _render_department_login_gate() -> None:
         st.markdown("<p>بوابة الدخول الرسمية — أدخل رمز القسم المعتمد</p>", unsafe_allow_html=True)
         with st.form("dept_pin_login_form", clear_on_submit=False):
             pin_value = st.text_input(
-                "رمز الدخول الخاص بالقسم (PIN)",
+                "رمز الدخول الخاص بالقسم",
                 type="password",
             )
             submitted = st.form_submit_button("دخول", type="primary", width="stretch")
@@ -11241,8 +11387,10 @@ def _render_department_login_gate() -> None:
                 st.query_params["cid"] = cid
                 configure_department_workspace(matched, cid)
                 st.rerun()
+            elif not entered:
+                st.error("أدخل رمز القسم.")
             else:
-                st.error("رمز الدخول غير صحيح. تحقق من PIN الخاص بقسمك.")
+                st.error("رمز الدخول غير صحيح. تحقق من رمز قسمك.")
 
 
 def logout_department_session() -> None:
@@ -11265,14 +11413,26 @@ def render_department_sidebar_badge() -> None:
     st.markdown(
         f"""
         <div style="margin:4px 0 12px;padding:10px 12px;border-radius:12px;
-        background:linear-gradient(135deg,rgba(14,116,144,0.35),rgba(8,47,73,0.55));
-        border:1px solid rgba(56,189,248,0.4);color:#e0f2fe;font-weight:700;text-align:center;">
+        background:#e8eef6;
+        border:1px solid #dbe3ee;color:#0f172a;font-weight:700;text-align:center;">
         🏛️ {html.escape(str(name))}
         </div>
         """,
         unsafe_allow_html=True,
     )
-    if st.button("🚪 تسجيل الخروج / تبديل الجهة", key="_dept_logout_btn", use_container_width=True):
+
+
+def render_department_logout_control() -> None:
+    if st.button("تسجيل الخروج / تبديل الجهة", key="_dept_logout_btn", width="stretch"):
+        st.session_state["_confirm_dept_logout"] = True
+        st.rerun()
+    if render_action_confirm(
+        "_confirm_dept_logout",
+        "تسجيل الخروج يمسح جلسة العمل الحالية. احفظ الملف في الأرشيف إن لزم قبل المتابعة.",
+        "تأكيد الخروج",
+        "_dept_logout_yes",
+        "_dept_logout_no",
+    ):
         logout_department_session()
         st.rerun()
 
@@ -11895,7 +12055,7 @@ st.components.v1.html("""
         var closed = doc.body.classList.contains('bayanah-sb-closed');
         btn.innerHTML = closed ? '☰ بيانات القسم' : '✕ إخفاء القائمة';
       }
-      btn.style.cssText = 'position:fixed;top:10px;right:12px;z-index:9999999;padding:7px 14px;border-radius:10px;font-family:Tajawal,Arial,sans-serif;font-weight:700;font-size:13px;cursor:pointer;background:#ffffff;color:#0f172a;border:1px solid #0284c7;box-shadow:0 4px 12px rgba(15,23,42,0.12);';
+      btn.style.cssText = 'position:fixed;top:10px;right:12px;z-index:9999999;min-height:44px;padding:10px 14px;border-radius:10px;font-family:Tajawal,Arial,sans-serif;font-weight:700;font-size:13px;cursor:pointer;background:#ffffff;color:#0f172a;border:1px solid #0284c7;box-shadow:0 4px 12px rgba(15,23,42,0.12);';
       updateLabel();
       btn.onclick = function() {
         doc.body.classList.toggle('bayanah-sb-closed');
@@ -11907,6 +12067,18 @@ st.components.v1.html("""
         }
       };
       doc.body.appendChild(btn);
+    }
+    if (!window.parent.__bayanahSidebarResizeBound) {
+      window.parent.__bayanahSidebarResizeBound = true;
+      window.parent.addEventListener('resize', function() {
+        try {
+          if (window.parent.innerWidth < 992) {
+            doc.body.classList.add('bayanah-sb-closed');
+            var toggleBtn = doc.getElementById('bayanah-right-menu-toggle');
+            if (toggleBtn) toggleBtn.innerHTML = '☰ بيانات القسم';
+          }
+        } catch (e) {}
+      });
     }
     if (!doc.getElementById('bayanah-top-shield')) {
       var shield = doc.createElement('div');
@@ -12750,7 +12922,7 @@ with st.sidebar:
     render_department_sidebar_badge()
     if _bayyinah_logo_ready():
         try:
-            st.image(str(_bayyinah_logo_path), width=148)
+            st.image(str(_bayyinah_logo_path), width=148, alt="شعار بينة")
         except OSError:
             pass
     st.markdown("### بَيِّنَةُ الذكي للحوادث")
@@ -12765,6 +12937,7 @@ with st.sidebar:
         manager_rank,
     ) = render_persistent_sidebar_settings()
     render_bayyinah_install_sidebar()
+    render_department_logout_control()
 header_slot = st.container()
 if "active_tab" not in st.session_state:
     st.session_state.active_tab = MAIN_TAB_OPTIONS[0]
@@ -13049,10 +13222,19 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
         st.warning(_queued_unqual_warn)
     # زر سريع: طرف أول هارب / مركبة مجهولة (خارج النموذج لإعادة الرسم فوراً)
     if st.button(
-        "🚨 تسجيل طرف أول هارب (مركبة مجهولة البيانات)",
+        "تسجيل طرف أول هارب (مركبة مجهولة البيانات)",
         key="flee_unknown_party1_btn",
-        use_container_width=True,
-        help="تعبئة الطرف الأول ومركبته كسائق/مركبة مجهولة هاربة من موقع الحادث ثم إعادة الرسم.",
+        width="stretch",
+    ):
+        st.session_state["_confirm_fleeing_party1"] = True
+        st.rerun()
+    st.caption("يملأ الطرف الأول ومركبته كسائق ومركبة مجهولين هاربين من موقع الحادث.")
+    if render_action_confirm(
+        "_confirm_fleeing_party1",
+        "تسجيل الطرف الهارب يستبدل بيانات الطرف الأول ومركبته. هل تريد المتابعة؟",
+        "تأكيد الطرف الهارب",
+        "flee_unknown_party1_yes",
+        "flee_unknown_party1_no",
     ):
         _apply_fleeing_unknown_fill(1)
         st.rerun()
@@ -13116,7 +13298,24 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
             ),
         },
     )
-    page1_submitted = st.button("💾 اعتماد بيانات الحادث والأطراف", key="p1_adopt_parties_btn", width="stretch")
+    _picker_rows = _frame_records(parties_df) if isinstance(parties_df, pd.DataFrame) else list(st.session_state.get("parties") or [])
+    _render_companion_vehicle_pickers(_picker_rows)
+    _owner_vehicle_rows = _frame_records(vehicles_df) if isinstance(vehicles_df, pd.DataFrame) else list(st.session_state.get("vehicles") or [])
+    _render_vehicle_owner_fields(_owner_vehicle_rows)
+    _missing_adopt = []
+    if not str(_read_core_accident_value("p1_acc_number") or st.session_state.get("p1_acc_number") or "").strip():
+        _missing_adopt.append("رقم الحادث")
+    if not str(st.session_state.get("hijri_date") or st.session_state.get("p1_acc_date") or "").strip():
+        _missing_adopt.append("تاريخ الحادث")
+    if not str(st.session_state.get("p1_acc_time") or "").strip():
+        _missing_adopt.append("وقت الحادث")
+    if not str(_read_core_accident_value("p1_acc_location") or st.session_state.get("p1_acc_location") or "").strip():
+        _missing_adopt.append("موقع الحادث")
+    if not str(st.session_state.get("p1_acc_type_choice") or st.session_state.get("p1_acc_type") or "").strip():
+        _missing_adopt.append("نوع الحادث")
+    if _missing_adopt:
+        st.warning("قبل الاعتماد أكمل: " + "، ".join(_missing_adopt))
+    page1_submitted = st.button("اعتماد بيانات الحادث والأطراف", key="p1_adopt_parties_btn", width="stretch")
 
     inject_rtl_tab_for_data_editors()
     _do_p1_submit_rerun = False
@@ -13206,20 +13405,6 @@ if st.session_state.active_tab == MAIN_TAB_OPTIONS[0]:
         acc_deaths = st.session_state.get("p1_acc_deaths", 0)
         acc_cause = st.session_state.get("p1_acc_cause", "")
 
-    _picker_rows = list(st.session_state.get("parties") or [])
-    _editor_parties_now = st.session_state.get("p1_parties_editor")
-    if isinstance(_editor_parties_now, pd.DataFrame) and not _editor_parties_now.empty:
-        _picker_rows = _frame_records(_editor_parties_now)
-    elif isinstance(parties_df, pd.DataFrame) and not parties_df.empty:
-        _picker_rows = _frame_records(parties_df)
-    _render_companion_vehicle_pickers(_picker_rows)
-    _owner_vehicle_rows = list(st.session_state.get("vehicles") or [])
-    _editor_vehicles_now = st.session_state.get("p1_vehicles_editor")
-    if isinstance(_editor_vehicles_now, pd.DataFrame) and not _editor_vehicles_now.empty:
-        _owner_vehicle_rows = _frame_records(_editor_vehicles_now)
-    elif isinstance(vehicles_df, pd.DataFrame) and not vehicles_df.empty:
-        _owner_vehicle_rows = _frame_records(vehicles_df)
-    _render_vehicle_owner_fields(_owner_vehicle_rows)
     try:
         apply_page1_editor_deltas_to_session(write_disk=False)
     except Exception:
@@ -18640,6 +18825,7 @@ st.markdown(
     color: #0f172a !important;
     -webkit-text-fill-color: #0f172a !important;
     border: 1px solid #0284c7 !important;
+    min-height: 44px !important;
   }
   .bayyinah-cmd-bar {
     display: flex !important;
@@ -18959,6 +19145,35 @@ st.markdown(
   [role="tab"]:focus-visible {
     outline: 3px solid rgba(21, 94, 149, 0.35) !important;
     outline-offset: 2px !important;
+  }
+  [data-testid="stTextInput"] [data-baseweb="input"],
+  [data-testid="stNumberInput"] [data-baseweb="input"],
+  [data-testid="stTextArea"] [data-baseweb="textarea"],
+  [data-testid="stSelectbox"] [data-baseweb="select"] > div,
+  [data-testid="stTextInputRootElement"],
+  [data-testid="stTextAreaRootElement"],
+  [data-testid="stNumberInputContainer"] {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #dbe3ee !important;
+    box-shadow: none !important;
+  }
+  [data-testid="stTextInput"] input::placeholder,
+  [data-testid="stTextArea"] textarea::placeholder,
+  [data-testid="stNumberInput"] input::placeholder,
+  [data-testid="stSelectbox"] input::placeholder,
+  [data-testid="stMultiSelect"] input::placeholder,
+  input::placeholder,
+  textarea::placeholder {
+    color: #475569 !important;
+    -webkit-text-fill-color: #475569 !important;
+    opacity: 1 !important;
+  }
+  [data-testid="stVerticalBlockBorderWrapper"],
+  [data-testid="stExpander"],
+  [data-testid="stDataFrame"],
+  [data-testid="stDataEditor"] {
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
   }
 }
 </style>
