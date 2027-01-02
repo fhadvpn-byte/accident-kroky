@@ -7534,9 +7534,9 @@ def render_direct_print_button(
             .instant-print-btn {{
                 width: 100%;
                 height: 42px;
-                background: linear-gradient(135deg, #38bdf8 0%, #00e5ff 100%);
-                color: #031527 !important;
-                border: 1.5px solid #bae6fd;
+                background: #155e95;
+                color: #ffffff !important;
+                border: 1.5px solid #0f4c81;
                 border-radius: 10px;
                 font-size: 14px;
                 font-weight: 900;
@@ -7546,7 +7546,7 @@ def render_direct_print_button(
                 justify-content: center;
                 gap: 6px;
                 white-space: nowrap;
-                box-shadow: 0 4px 14px rgba(0, 229, 255, 0.28);
+                box-shadow: 0 3px 10px rgba(21, 94, 149, 0.2);
                 transition: 0.15s ease;
             }}
             .instant-print-btn:hover {{ filter: brightness(1.07); }}
@@ -11064,6 +11064,11 @@ def _render_department_login_gate() -> None:
         """
         <style>
         @media screen {
+        html, body, .stApp,
+        [data-testid="stAppViewContainer"],
+        [data-testid="stMain"] {
+            direction: rtl !important;
+        }
         /* بوابة الدخول فقط: إخفاء القائمة أثناء شاشة PIN */
         [data-testid="stSidebar"],
         [data-testid="stSidebarCollapsedControl"],
@@ -11127,9 +11132,23 @@ def _render_department_login_gate() -> None:
             background: #f8fafc !important;
             padding: 12px !important;
         }
+        .st-key-bayyinah_login_card,
+        .st-key-bayyinah_login_card input,
+        .st-key-bayyinah_login_card label,
+        .st-key-bayyinah_login_card [data-testid="stTextInput"] {
+            direction: rtl !important;
+            text-align: right !important;
+        }
         .st-key-bayyinah_login_card [data-testid="stTextInput"] input {
             min-height: 44px !important;
             font-size: 16px !important;
+            direction: rtl !important;
+            text-align: right !important;
+        }
+        .st-key-bayyinah_login_card [data-testid="stTextInput"] input::placeholder {
+            color: #475569 !important;
+            opacity: 1 !important;
+            -webkit-text-fill-color: #475569 !important;
         }
         .st-key-bayyinah_login_card [data-testid="stFormSubmitButton"] button,
         .st-key-bayyinah_login_card button[kind="primaryFormSubmit"],
@@ -11162,6 +11181,22 @@ def _render_department_login_gate() -> None:
         }
         </style>
         """
+    )
+    components.html(
+        """
+<script>
+(function () {
+  try {
+    var doc = window.parent && window.parent.document ? window.parent.document : document;
+    doc.documentElement.lang = "ar";
+    doc.documentElement.dir = "rtl";
+    if (doc.body) doc.body.setAttribute("dir", "rtl");
+  } catch (err) {}
+})();
+</script>
+        """,
+        height=0,
+        width=0,
     )
     with st.container(key="bayyinah_login_card"):
         if traffic_logo.is_file():
@@ -11519,6 +11554,29 @@ def render_device_bootstrap():
     }
   } catch (eCollapse) {}
 
+  function hardenParentChrome(doc) {
+    try {
+      if (!doc || !doc.documentElement) return;
+      doc.documentElement.lang = "ar";
+      doc.documentElement.dir = "rtl";
+      if (doc.body) {
+        doc.body.setAttribute("dir", "rtl");
+      }
+      var frames = doc.querySelectorAll('iframe[title="st.iframe"]');
+      for (var i = 0; i < frames.length; i++) {
+        var frame = frames[i];
+        var rect = frame.getBoundingClientRect();
+        if (rect.height > 0 && rect.height <= 4) {
+          frame.style.cssText = "height:0!important;min-height:0!important;border:0!important;box-shadow:none!important;opacity:0!important;pointer-events:none!important;";
+          var wrap = frame.closest('[data-testid="stElementContainer"], .element-container');
+          if (wrap) {
+            wrap.style.cssText = "height:0!important;min-height:0!important;margin:0!important;padding:0!important;overflow:hidden!important;border:0!important;";
+          }
+        }
+      }
+    } catch (errChrome) {}
+  }
+
   function hideStreamlitCloudBadges(doc) {
     try {
       if (!doc || !doc.head) return;
@@ -11561,9 +11619,16 @@ def render_device_bootstrap():
     var topWin = null;
     try { parentWin = window.parent; } catch (eP) { parentWin = null; }
     try { topWin = window.top; } catch (eT) { topWin = null; }
-    if (parentWin && parentWin.document) hideStreamlitCloudBadges(parentWin.document);
+    if (parentWin && parentWin.document) {
+      hideStreamlitCloudBadges(parentWin.document);
+      hardenParentChrome(parentWin.document);
+      setTimeout(function () { hardenParentChrome(parentWin.document); }, 400);
+      setTimeout(function () { hardenParentChrome(parentWin.document); }, 1200);
+      setTimeout(function () { hardenParentChrome(parentWin.document); }, 2500);
+    }
     if (topWin && topWin.document && (!parentWin || topWin.document !== parentWin.document)) {
       hideStreamlitCloudBadges(topWin.document);
+      hardenParentChrome(topWin.document);
     }
   } catch (errDocs) {}
 
@@ -18858,6 +18923,42 @@ st.markdown(
     [data-testid="stRadio"] [role="radiogroup"] {
       gap: 6px !important;
     }
+  }
+  iframe[title="st.iframe"] {
+    background: transparent !important;
+    border-color: #dbe3ee !important;
+    box-shadow: none !important;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: #475569 !important;
+    opacity: 1 !important;
+    -webkit-text-fill-color: #475569 !important;
+  }
+  [data-testid="stDataFrame"],
+  [data-testid="stDataEditor"],
+  [data-testid="stTable"] {
+    --gdg-text-dark: #0f172a;
+    --gdg-text-medium: #1e293b;
+    --gdg-text-light: #334155;
+    --gdg-bg-cell: #ffffff;
+    --gdg-bg-header: #f8fafc;
+    --gdg-border-color: #dbe3ee;
+    color: #0f172a !important;
+  }
+  .st-key-active_tab label p,
+  [data-testid="stRadioOption"] p {
+    pointer-events: none !important;
+  }
+  button:focus-visible,
+  [data-testid="stBaseButton-primary"]:focus-visible,
+  [data-testid="stBaseButton-secondary"]:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  [role="radio"]:focus-visible,
+  [role="tab"]:focus-visible {
+    outline: 3px solid rgba(21, 94, 149, 0.35) !important;
+    outline-offset: 2px !important;
   }
 }
 </style>

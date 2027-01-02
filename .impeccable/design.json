@@ -1,0 +1,224 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2027-01-02T11:05:00.000Z",
+  "title": "Design System: منظومة بينة الذكي للحوادث المرورية",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "أزرق المحقق",
+        "canonical": "#155e95",
+        "tonalRamp": [
+          "#071422",
+          "#0f4c81",
+          "#155e95",
+          "#1d6fad",
+          "#3b8fc4",
+          "#7eb6d8",
+          "#c5dced",
+          "#e8eef6"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "حبر النص",
+        "canonical": "#0f172a",
+        "tonalRamp": [
+          "#020617",
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#e2e8f0"
+        ]
+      },
+      "canvas": {
+        "role": "neutral",
+        "displayName": "قماش الصفحة",
+        "canonical": "#f4f7fb",
+        "tonalRamp": [
+          "#0f172a",
+          "#334155",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#dbe3ee",
+          "#e8eef6",
+          "#f4f7fb"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "عنوان البوابة",
+        "purpose": "عنوان منظومة بينة في بطاقة الدخول."
+      },
+      "headline": {
+        "displayName": "عنوان القسم",
+        "purpose": "عناوين الأقسام داخل صفحات العمل."
+      },
+      "title": {
+        "displayName": "عنوان البطاقة",
+        "purpose": "عناوين البطاقات وشريط الأوامر."
+      },
+      "body": {
+        "displayName": "النص",
+        "purpose": "الوصف والنصوص المساعدة."
+      },
+      "label": {
+        "displayName": "التسمية",
+        "purpose": "تسميات الحقول والأزرار والتبويبات."
+      }
+    },
+    "shadows": [
+      {
+        "name": "login-card",
+        "value": "0 12px 28px rgba(15, 23, 42, 0.08)",
+        "purpose": "رفع بطاقة الدخول عن قماش الصفحة."
+      },
+      {
+        "name": "work-card",
+        "value": "0 2px 8px rgba(15, 23, 42, 0.04)",
+        "purpose": "فصل بطاقات العمل عن الخلفية."
+      },
+      {
+        "name": "command-bar",
+        "value": "0 3px 12px rgba(15, 23, 42, 0.05)",
+        "purpose": "تمييز شريط الأوامر."
+      },
+      {
+        "name": "primary-button",
+        "value": "0 3px 10px rgba(21, 94, 149, 0.2)",
+        "purpose": "عمق محدود لزر الحفظ."
+      }
+    ],
+    "motion": [
+      {
+        "name": "step-hover",
+        "value": "all 0.14s ease",
+        "purpose": "استجابة تبويب الخطوة عند التمرير."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "768px"
+      },
+      {
+        "name": "tablet",
+        "value": "960px"
+      },
+      {
+        "name": "compact-header",
+        "value": "991px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "الإجراء الأساسي مثل الدخول والحفظ.",
+      "html": "<button class=\"ds-btn-primary\">دخول</button>",
+      "css": ".ds-btn-primary { background: #155e95; color: #ffffff; border: 1px solid #155e95; border-radius: 10px; padding: 8px 14px; font: 800 0.9rem Tajawal, Tahoma, sans-serif; min-height: 44px; } .ds-btn-primary:hover { background: #0f4c81; border-color: #0f4c81; } .ds-btn-primary:focus-visible { outline: 3px solid rgba(21, 94, 149, 0.28); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "إجراء ثانوي على سطح أبيض.",
+      "html": "<button class=\"ds-btn-secondary\">إلغاء</button>",
+      "css": ".ds-btn-secondary { background: #ffffff; color: #0f172a; border: 1px solid #dbe3ee; border-radius: 10px; padding: 8px 14px; font: 700 0.9rem Tajawal, Tahoma, sans-serif; min-height: 40px; } .ds-btn-secondary:hover { border-color: #155e95; } .ds-btn-secondary:focus-visible { outline: 3px solid rgba(21, 94, 149, 0.28); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "حقل عربي باتجاه RTL.",
+      "html": "<label class=\"ds-field\"><span>رمز الدخول الخاص بالقسم (PIN)</span><input class=\"ds-input\" dir=\"rtl\" /></label>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 6px; color: #0f172a; font: 700 0.9rem Tajawal, Tahoma, sans-serif; direction: rtl; text-align: right; } .ds-input { min-height: 44px; border: 1px solid #dbe3ee; border-radius: 10px; background: #ffffff; color: #0f172a; padding: 8px 12px; font: 400 16px Tajawal, Tahoma, sans-serif; } .ds-input:focus { border-color: #155e95; box-shadow: 0 0 0 3px rgba(21, 94, 149, 0.12); outline: none; }"
+    },
+    {
+      "name": "Article Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "وسم مادة نظامية داخل قائمة متعددة.",
+      "html": "<span class=\"ds-chip\">المادة المحددة</span>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 10px; background: #e0f2fe; color: #0c4a6e; border: 1px solid #0284c7; border-radius: 10px; font: 700 0.85rem Tajawal, Tahoma, sans-serif; direction: rtl; }"
+    },
+    {
+      "name": "Work Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "حاوية بيضاء لأقسام العمل.",
+      "html": "<section class=\"ds-card\"><h2>البيانات والأطراف</h2><p>أدخل بيانات الواقعة.</p></section>",
+      "css": ".ds-card { background: #ffffff; color: #0f172a; border: 1px solid #dbe3ee; border-radius: 14px; padding: 14px 16px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04); direction: rtl; text-align: right; font-family: Tajawal, Tahoma, sans-serif; } .ds-card h2 { margin: 0 0 8px; font-size: 1.15rem; font-weight: 800; } .ds-card p { margin: 0; color: #334155; }"
+    },
+    {
+      "name": "Login Card",
+      "kind": "card",
+      "refersTo": "login-card",
+      "description": "بطاقة بوابة الدخول الرسمية.",
+      "html": "<section class=\"ds-login\"><h1>منظومة بينة الذكي للحوادث المرورية</h1><p>بوابة الدخول الرسمية — أدخل رمز القسم المعتمد</p><button class=\"ds-btn-primary\">دخول</button></section>",
+      "css": ".ds-login { width: min(420px, 100%); margin: 0 auto; padding: 26px 22px 22px; background: #ffffff; color: #0f172a; border: 1px solid #dbe3ee; border-radius: 18px; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08); direction: rtl; text-align: center; font-family: Tajawal, Tahoma, sans-serif; } .ds-login h1 { font-size: 1.28rem; font-weight: 800; line-height: 1.45; } .ds-login p { color: #334155; } .ds-login .ds-btn-primary { width: 100%; background: #155e95; color: #ffffff; border: 1px solid #155e95; border-radius: 10px; min-height: 44px; font-weight: 800; }"
+    },
+    {
+      "name": "Step Tab",
+      "kind": "nav",
+      "refersTo": "button-primary",
+      "description": "خطوة محددة في شريط المراحل الأربع.",
+      "html": "<div class=\"ds-steps\"><button class=\"ds-step is-active\">البيانات والأطراف</button><button class=\"ds-step\">الموقع واستوديو الكروكي</button></div>",
+      "css": ".ds-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 6px; background: #ffffff; border: 1.5px solid #dbe3ee; border-radius: 14px; direction: rtl; } .ds-step { min-height: 46px; border: 1.5px solid #e2e8f0; border-radius: 10px; background: #f8fafc; color: #0f172a; font: 700 0.9rem Tajawal, Tahoma, sans-serif; } .ds-step.is-active { background: #155e95; border-color: #0f4c81; color: #ffffff; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "مكتب المحقق",
+    "overview": "الواجهة شاشة عمل لقسم مرور: خلفية فاتحة، بطاقات بيضاء، ونص داكن يُقرأ بسرعة أثناء تعبئة التقرير. الاتجاه عربي من اليمين إلى اليسار، والخط Tajawal يحمل العناوين والحقول والأزرار. الأزرق الرسمي يحدد الإجراء الحالي والتبويب النشط دون أن يطغى على بيانات الحادث.\n\nالطباعة سطح مستقل: ورقة A4 بيضاء بهوامش ثابتة، ولا تُنقل إليها ألوان الشاشة أو ظلال البطاقات. أي عمل لاحق يحافظ على الواجهة العربية، وسير العمل الحالي، وصلاحيات الأقسام، وقالب الطباعة.",
+    "keyCharacteristics": [
+      "خلفية `#f4f7fb` وبطاقات بيضاء بحد `#dbe3ee`",
+      "أزرق أساسي `#155e95` للإجراء النشط والتبويب المحدد",
+      "خط Tajawal واتجاه RTL على الشاشة",
+      "كثافة تشغيلية: حقول كثيرة، تبويبات أربع، وشريط أوامر أعلى الصفحة",
+      "ورقة A4 للمعاينة والطباعة بعرض `210mm` وارتفاع `295mm`"
+    ],
+    "rules": [
+      {
+        "name": "The Screen-Only Color Rule",
+        "body": "ألوان الشاشة تعيش داخل `@media screen`. ورقة A4 تبقى بيضاء بحبر داكن وهوامش الطباعة الحالية.",
+        "section": "colors"
+      },
+      {
+        "name": "The Active Blue Rule",
+        "body": "الأزرق `#155e95` يظهر على الإجراء الأساسي والتبويب المحدد فقط، ولا يُستخدم كخلفية عامة للصفحة.",
+        "section": "colors"
+      },
+      {
+        "name": "The Quiet Depth Rule",
+        "body": "الظل يفصل السطح عن القماش. الحدود `#dbe3ee` هي الإشارة الأولى، والظل يأتي بعدها.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do أبقِ قواعد الشاشة داخل `@media screen` حتى لا تمس `@media print` أو `@page`.",
+      "Do حافظ على الاتجاه RTL والنص العربي في الحقول والقوائم والتبويبات.",
+      "Do استخدم `#155e95` للإجراء النشط و`#0f172a` للنص على الأسطح الفاتحة.",
+      "Do أبقِ ورقة A4 بعرض `210mm` وهوامش الطباعة الحالية.",
+      "Do احفظ أيقونات Material Symbols بخطها واتجاه LTR حتى لا تنقلب مع النص."
+    ],
+    "donts": [
+      "Don't تغيّر قالب تقرير A4 أو هوامش الطباعة أو قواعد `@media print`.",
+      "Don't تفرض خطاً عاماً على كل العناصر إذا كان ذلك يكسر أيقونات الواجهة.",
+      "Don't تُدخل ألوان الشاشة أو ظلال البطاقات إلى ورقة الطباعة.",
+      "Don't تغيّر سير العمل الحالي أو صلاحيات دخول الأقسام من أجل الشكل.",
+      "Don't تستخدم نصاً فاتحاً على خلفية فاتحة أو نصاً داكناً على التبويب الأزرق المحدد."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "3e42ec504e4bbcf5935a22189d8fef1e5b2a6e1ea78d9c202ed7db3b046d2e8a"
+  }
+}
