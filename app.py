@@ -19259,3 +19259,82 @@ st.markdown(
 )
 
 inject_bayyinah_screen_polish_v1()
+
+# عناوين وبطاقات العرض على الشاشة فقط — لا تمس قالب A4.
+st.markdown(
+    """
+<style id="bayyinah-screen-bolder-cards-headings">
+@media screen {
+  [data-testid="stMain"] [data-testid="stHeading"] h2,
+  [data-testid="stMain"] [data-testid="stHeading"] h3,
+  [data-testid="stMainBlockContainer"] [data-testid="stHeading"] h2,
+  [data-testid="stMainBlockContainer"] [data-testid="stHeading"] h3,
+  section[data-testid="stSidebar"] [data-testid="stHeading"] h1,
+  section[data-testid="stSidebar"] [data-testid="stHeading"] h2,
+  section[data-testid="stSidebar"] [data-testid="stHeading"] h3,
+  section[data-testid="stSidebar"] h2,
+  section[data-testid="stSidebar"] h3 {
+    font-weight: 800 !important;
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+  }
+  [data-testid="stMainBlockContainer"] [data-testid="stHeading"] :is(h2, h3) {
+    border-right: 5px solid #155e95 !important;
+    padding-right: 12px !important;
+    margin-top: 8px !important;
+  }
+  @media screen and (max-width: 640px) {
+    [data-testid="stMainBlockContainer"] [data-testid="stHeading"] :is(h2, h3) {
+      font-size: 1.15rem !important;
+      line-height: 1.4 !important;
+    }
+  }
+  .st-key-glow-dept,
+  .st-key-glow-officers,
+  .st-key-glow-install-bayyinah,
+  .st-key-bayyinah_archive_panel,
+  .glow-container,
+  section[data-testid="stSidebar"] .st-key-glow-dept,
+  section[data-testid="stSidebar"] .st-key-glow-officers,
+  section[data-testid="stSidebar"] .st-key-glow-install-bayyinah {
+    background: #ffffff !important;
+    border: 1.5px solid #dbe3ee !important;
+    border-right: 5px solid #155e95 !important;
+    border-radius: 14px !important;
+    box-shadow: 0 3px 12px rgba(15, 23, 42, 0.05) !important;
+    padding: 14px 16px !important;
+  }
+  .st-key-officer_role_mubasher,
+  .st-key-officer_role_supervisor,
+  .st-key-officer_role_manager,
+  section[data-testid="stSidebar"] .st-key-officer_role_mubasher,
+  section[data-testid="stSidebar"] .st-key-officer_role_supervisor,
+  section[data-testid="stSidebar"] .st-key-officer_role_manager {
+    background: #ffffff !important;
+    border: 1.5px solid #dbe3ee !important;
+    border-right: 4px solid #0284c7 !important;
+    border-radius: 12px !important;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
+    padding: 10px 12px 8px !important;
+  }
+  .st-key-officer_role_mubasher .officer-role-card,
+  .st-key-officer_role_supervisor .officer-role-card,
+  .st-key-officer_role_manager .officer-role-card,
+  .officer-role-card {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 0 6px 0 !important;
+  }
+  .officer-role-title {
+    font-size: 1rem !important;
+    font-weight: 800 !important;
+    color: #0f4c81 !important;
+    -webkit-text-fill-color: #0f4c81 !important;
+  }
+}
+</style>
+    """,
+    unsafe_allow_html=True,
+)
